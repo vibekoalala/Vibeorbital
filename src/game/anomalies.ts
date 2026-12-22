@@ -1,7 +1,11 @@
 import type { SoundEngine } from '../audio/soundEngine';
 import type { CelestialBody, Vec2 } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
-import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
+import {
+  circularSpeed,
+  computeGravitationalAccelerationInto,
+  type PhysicsConfig,
+} from '../simulation/physics';
 import {
   getCargoCapacity,
   getCargoUsed,
@@ -12,8 +16,9 @@ import {
   getMaxShield,
 } from './catalog';
 import { spawnDebrisFromEnemy } from './debris';
+import { configureSpawnedEnemy, createEnemy } from './enemies';
 import { pushAlert, pushFloatingText, registerEnemyKillScore } from './progression';
-import { DIFFICULTIES, getPerkStacks, grantPlayerXp } from './roguelite';
+import { getPerkStacks, grantPlayerXp } from './roguelite';
 import type {
   Asteroid,
   Enemy,
@@ -35,12 +40,6 @@ const gravityScratch: Vec2 = { x: 0, y: 0 };
 
 function randRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
-}
-
-function circularSpeed(r: number, mass: number, config: PhysicsConfig): number {
-  const s2 = config.softening * config.softening;
-  const denom = Math.pow(r * r + s2, 0.75);
-  return (r * Math.sqrt(config.G * mass)) / denom;
 }
 
 function createAsteroidAroundSun(
@@ -232,6 +231,12 @@ export function awardEnemyKillRewards(
   if (enemy.type === 'boss') {
     player.bossKills++;
   }
+  if (
+    state.activeContract?.type === 'bounty' &&
+    state.activeContract.targetEnemyId === enemy.id
+  ) {
+    state.activeContract.targetDefeated = true;
+  }
 
   const xpAmount = Math.round(getEnemyXpValue(enemy.type) * (enemy.eliteAffix ? 1.8 : 1.0));
   grantPlayerXp(state, xpAmount, sound);
@@ -314,48 +319,26 @@ export function awardEnemyKillRewards(
 
   // Splitter elite affix: spawn 2 swarmer pursuers
   if (enemy.eliteAffix === 'splitter') {
-    const diff = DIFFICULTIES[state.difficulty];
-    const swarmerHp = Math.max(1, Math.round(2 * diff.enemyHpMul * state.threatLevel * 10) / 10);
     for (let s = 0; s < 2 && state.enemies.length < 95; s++) {
       const a = Math.random() * Math.PI * 2;
       const sx = enemy.position.x + Math.cos(a) * (enemy.radius + 8);
       const sy = enemy.position.y + Math.sin(a) * (enemy.radius + 8);
-      state.enemies.push({
-        id: `en-${state.nextEntityId++}`,
-        type: 'swarmer',
-        role: 'pursuer',
-        anchorBodyId: null,
-        orbitRadius: 0,
-        orbitAngle: 0,
-        orbitSpin: 1,
-        position: { x: sx, y: sy },
-        prevPosition: { x: sx, y: sy },
-        velocity: {
-          x: enemy.velocity.x + Math.cos(a) * 75,
-          y: enemy.velocity.y + Math.sin(a) * 75,
-        },
-        angle: a,
-        radius: 4.0,
-        hp: swarmerHp,
-        maxHp: swarmerHp,
-        thrust: 210 * diff.enemySpeedMul,
-        maxRelSpeed: 165 * diff.enemySpeedMul,
-        debrisValue: 7,
-        debrisCount: 2,
-        color: 0xff595e,
-        fireCooldown: 999,
-        hitFlashTimer: 0,
-        stunTimer: 0,
-        sniperChargeTimer: 0,
-        sniperAimAngle: 0,
-        minionSpawnCooldown: 999,
-        slowTimer: 0,
-        alerted: true,
-        alertRadius: 500,
-        evadeBodyId: null,
-        evadeSide: 1,
-        isEvading: false,
-      });
+      const child = configureSpawnedEnemy(
+        createEnemy(
+          `en-${state.nextEntityId++}`,
+          'swarmer',
+          'pursuer',
+          sx,
+          sy,
+          enemy.velocity.x + Math.cos(a) * 75,
+          enemy.velocity.y + Math.sin(a) * 75,
+        ),
+        state.difficulty,
+        state.threatLevel,
+        false,
+      );
+      child.angle = a;
+      state.enemies.push(child);
     }
   }
 }

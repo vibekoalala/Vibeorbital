@@ -199,23 +199,23 @@ async function main(): Promise<void> {
       metaProfile.quantumShards += breakdown.totalShards;
       metaProfile.totalShardsEarned += breakdown.totalShards;
     }
-    if (extracted) {
-      metaProfile.extractionsCount += 1;
-    }
-    if (gameState.player.score > metaProfile.bestScore) {
-      metaProfile.bestScore = gameState.player.score;
-      isNewRecordThisRun = true;
-    }
-    if (gameState.player.totalKills > metaProfile.bestKills) {
-      metaProfile.bestKills = gameState.player.totalKills;
-    }
-    if (gameState.player.survivalTimeSec > metaProfile.bestSurvivalSec) {
-      metaProfile.bestSurvivalSec = gameState.player.survivalTimeSec;
-    }
-    if (gameState.discoveredSystems.size > metaProfile.bestSystems) {
-      metaProfile.bestSystems = gameState.discoveredSystems.size;
-    }
     if (!gameState.player.usedInvincible && !gameState.player.invincible) {
+      if (extracted) {
+        metaProfile.extractionsCount += 1;
+      }
+      if (gameState.player.score > metaProfile.bestScore) {
+        metaProfile.bestScore = gameState.player.score;
+        isNewRecordThisRun = true;
+      }
+      if (gameState.player.totalKills > metaProfile.bestKills) {
+        metaProfile.bestKills = gameState.player.totalKills;
+      }
+      if (gameState.player.survivalTimeSec > metaProfile.bestSurvivalSec) {
+        metaProfile.bestSurvivalSec = gameState.player.survivalTimeSec;
+      }
+      if (gameState.discoveredSystems.size > metaProfile.bestSystems) {
+        metaProfile.bestSystems = gameState.discoveredSystems.size;
+      }
       metaProfile.totalLifetimeKills += gameState.player.totalKills;
       metaProfile.totalBossKills += gameState.player.bossKills;
     }
@@ -223,6 +223,7 @@ async function main(): Promise<void> {
   }
 
   function checkMidRunRecords(): void {
+    if (gameState.player.usedInvincible || gameState.player.invincible) return;
     let dirty = false;
     if (gameState.player.score > metaProfile.bestScore) {
       metaProfile.bestScore = gameState.player.score;
@@ -781,7 +782,8 @@ async function main(): Promise<void> {
       tickAlerts(gameState, realDt);
     }
 
-    const activeStepping = !paused && !gameState.shopOpen && !gameState.perkModalOpen;
+    const activeStepping =
+      !paused && !gameState.shopOpen && !gameState.perkModalOpen && !gameState.player.gameOver;
     if (activeStepping) {
       accumulator += realDt * timeScale;
       let substeps = 0;

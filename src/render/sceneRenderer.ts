@@ -1,5 +1,6 @@
 import { Container, Graphics, type Application } from 'pixi.js';
-import type { GameState, PlayerShip, Station } from '../game/types';
+import { SNIPER_CHARGE_DURATION } from '../game/enemies';
+import type { Enemy, GameState, PlayerShip, Station } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
 import type { TrajectoryPrediction } from '../simulation/prediction';
@@ -54,10 +55,13 @@ export class SceneRenderer {
 
   private lastScreenW = 0;
   private lastScreenH = 0;
+  private lastStarCamX = Number.NaN;
+  private lastStarCamY = Number.NaN;
   private animTime = 0;
   private trailOpacity = 0.75;
   private bhGraphic: Graphics | null = null;
   private bhId: string | null = null;
+  private readonly nearestEnemySlots: Array<{ e: Enemy; dSq: number }> = [];
 
   constructor(app: Application) {
     this.app = app;
@@ -326,7 +330,14 @@ export class SceneRenderer {
   }
 
   private drawStarfield(camera: CameraController, screenW: number, screenH: number): void {
-    if (this.lastScreenW !== screenW || this.lastScreenH !== screenH || this.stars.length > 0) {
+    if (
+      this.lastScreenW !== screenW ||
+      this.lastScreenH !== screenH ||
+      this.lastStarCamX !== camera.x ||
+      this.lastStarCamY !== camera.y
+    ) {
+      this.lastStarCamX = camera.x;
+      this.lastStarCamY = camera.y;
       const g = this.starfieldGraphics;
       g.clear();
       for (let i = 0; i < this.stars.length; i++) {
@@ -996,7 +1007,7 @@ export class SceneRenderer {
 
       if (e.type === 'sniper' && e.sniperChargeTimer > 0) {
         const nose = toWorld(1.55, 0);
-        const chargeProgress = clamp(1 - e.sniperChargeTimer / 1.5, 0, 1);
+        const chargeProgress = clamp(1 - e.sniperChargeTimer / SNIPER_CHARGE_DURATION, 0, 1);
         const flicker = 0.7 + 0.3 * Math.sin(this.animTime * 28);
         const sightAlpha = (0.18 + 0.75 * chargeProgress) * flicker;
         const endX = nose[0] + Math.cos(e.sniperAimAngle) * 680;
@@ -1233,7 +1244,8 @@ export class SceneRenderer {
 
     // Hull-mounted directional thruster plumes driven by ship-relative localThrust.
     if (!p.dockedStationId) {
-      const flicker = 0.85 + Math.random() * 0.3;
+      const flicker =
+        0.96 + 0.1 * Math.sin(this.animTime * 47) + 0.06 * Math.sin(this.animTime * 83);
       const jetColor = p.isBoosting ? 0xffd166 : 0x56cfe1;
 
       // Main rear engine plume when thrusting forward.
@@ -1661,32 +1673,60 @@ export class SceneRenderer {
       }
     }
 
-    // Nearest 2 stations edge chevrons.
-    const sortedStations = [...game.stations]
-      .map((st) => ({
-        st,
-        dSq: (st.position.x - p.position.x) ** 2 + (st.position.y - p.position.y) ** 2,
-      }))
-      .sort((a, b) => a.dSq - b.dSq)
-      .slice(0, 2);
-
-    for (let i = 0; i < sortedStations.length; i++) {
-      const st = sortedStations[i].st;
-      this.drawEdgeChevron(g, st.position.x, st.position.y, camera, screenW, screenH, 0x52b788, 9);
+    // Nearest 2 stations edge chevrons (allocation-free O(N) scan).
+    let st1: Station | null = null;
+    let st1DistSq = Infinity;
+    let st2: Station | null = null;
+    let st2DistSq = Infinity;
+    for (let i = 0; i < game.stations.length; i++) {
+      const st = game.stations[i];
+      const dx = st.position.x - p.position.x;
+      const dy = st.position.y - p.position.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < st1DistSq) {
+        st2 = st1;
+        st2DistSq = st1DistSq;
+        st1 = st;
+        st1DistSq = dSq;
+      } else if (dSq < st2DistSq) {
+        st2 = st;
+        st2DistSq = dSq;
+      }
+    }
+    if (st1) {
+      this.drawEdgeChevron(g, st1.position.x, st1.position.y, camera, screenW, screenH, 0x52b788, 9);
+    }
+    if (st2) {
+      this.drawEdgeChevron(g, st2.position.x, st2.position.y, camera, screenW, screenH, 0x52b788, 9);
     }
 
-    // Nearest 6 nearby enemies edge chevrons.
-    const nearbyEnemies = game.enemies
-      .map((e) => ({
-        e,
-        dSq: (e.position.x - p.position.x) ** 2 + (e.position.y - p.position.y) ** 2,
-      }))
-      .filter((item) => item.dSq < 1_800 * 1_800)
-      .sort((a, b) => a.dSq - b.dSq)
-      .slice(0, 6);
-
-    for (let i = 0; i < nearbyEnemies.length; i++) {
-      const e = nearbyEnemies[i].e;
+    // Nearest 6 nearby enemies edge chevrons (allocation-free insertion into reusable buffer).
+    const maxEnemyDistSq = 1_800 * 1_800;
+    const slots = this.nearestEnemySlots;
+    slots.length = 0;
+    for (let i = 0; i < game.enemies.length; i++) {
+      const e = game.enemies[i];
+      const dx = e.position.x - p.position.x;
+      const dy = e.position.y - p.position.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq >= maxEnemyDistSq) continue;
+      if (slots.length === 6 && dSq >= slots[5].dSq) continue;
+      let insertAt = slots.length;
+      while (insertAt > 0 && dSq < slots[insertAt - 1].dSq) {
+        insertAt--;
+      }
+      if (slots.length < 6) {
+        slots.push({ e, dSq });
+      }
+      for (let k = slots.length - 1; k > insertAt; k--) {
+        slots[k].e = slots[k - 1].e;
+        slots[k].dSq = slots[k - 1].dSq;
+      }
+      slots[insertAt].e = e;
+      slots[insertAt].dSq = dSq;
+    }
+    for (let i = 0; i < slots.length; i++) {
+      const e = slots[i].e;
       this.drawEdgeChevron(
         g,
         e.position.x,

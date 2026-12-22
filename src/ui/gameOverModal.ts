@@ -1,24 +1,12 @@
+import { getComboMultiplier } from '../game/progression';
 import type { MetaProfile, ShardRewardBreakdown } from '../game/roguelite';
 import type { GameState } from '../game/types';
+import { formatDuration, formatInt, formatMultiplier } from './format';
 
 export interface GameOverCallbacks {
   onReturnToHangar: () => void;
   onRestartSurvival: () => void;
   onContinueInvincible: () => void;
-}
-
-function formatInt(value: number): string {
-  return Math.round(value)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-}
-
-function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds));
-  if (total < 60) return `${total} s`;
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${mins}m ${secs.toString().padStart(2, '0')}s`;
 }
 
 export class GameOverModalController {
@@ -150,7 +138,10 @@ export class GameOverModalController {
     this.bestScoreEl.textContent = formatInt(profile.bestScore);
     this.survivalEl.textContent = formatDuration(state.player.survivalTimeSec);
     this.killsEl.textContent = formatInt(state.player.totalKills);
-    this.maxComboEl.textContent = `×${state.player.maxCombo}`;
+    this.maxComboEl.textContent =
+      state.player.maxCombo >= 2
+        ? `×${formatMultiplier(getComboMultiplier(state.player.maxCombo))} (${state.player.maxCombo})`
+        : '×1';
     this.systemsEl.textContent = `${state.discoveredSystems.size} / ${state.totalSystemsCount}`;
     this.contractsEl.textContent = formatInt(state.player.contractsCompleted);
     this.slingshotsEl.textContent = formatInt(state.player.slingshotCount);

@@ -114,6 +114,7 @@ function makeMinimalState(projectiles: Projectile[], enemies: Enemy[]): GameStat
     xpToNextLevel: 100,
     level: 1,
     pendingPerkChoices: [],
+    pendingPerkDrafts: 0,
     perks: {},
     reactiveEmpCooldown: 0,
     hull: 100,
@@ -189,6 +190,7 @@ function makeMinimalState(projectiles: Projectile[], enemies: Enemy[]): GameStat
     customWaypoint: null,
     pendingShake: 0,
     orbitalStatusLabel: 'Test',
+    orbitalLabelElapsed: 0,
     alerts: [],
     nextWaveTimer: 60,
     waveCount: 1,
@@ -343,6 +345,8 @@ test('missile compensates for gravity and intercepts enemy falling in strong gra
     radius: 26,
     color: 0xffe484,
     trail: createTrailBuffer(4),
+    mergeCount: 0,
+    createdAt: 0,
   };
 
   // Enemy moving tangentially above the sun, curving strongly downward under full gravity (1.0x).

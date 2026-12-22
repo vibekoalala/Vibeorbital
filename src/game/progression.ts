@@ -6,50 +6,36 @@ import { getMaxEnergy } from './catalog';
 import { getPerkStacks, grantPlayerXp } from './roguelite';
 import type { GameState } from './types';
 
-export interface PersistentRecords {
-  bestScore: number;
-  bestKills: number;
-  bestSystems: number;
-  muted: boolean;
-  preferInvincible: boolean;
-}
-
-const RECORDS_STORAGE_KEY = 'vibeorbital_records_v1';
 const MAX_FLOATING_TEXTS = 24;
 
-let orbitalLabelElapsed = 0;
-
-export function loadRecords(): PersistentRecords {
-  const defaults: PersistentRecords = {
-    bestScore: 0,
-    bestKills: 0,
-    bestSystems: 0,
-    muted: false,
-    preferInvincible: false,
-  };
-  try {
-    const raw = localStorage.getItem(RECORDS_STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<PersistentRecords>;
-    return {
-      bestScore: typeof parsed.bestScore === 'number' && Number.isFinite(parsed.bestScore) ? parsed.bestScore : 0,
-      bestKills: typeof parsed.bestKills === 'number' && Number.isFinite(parsed.bestKills) ? parsed.bestKills : 0,
-      bestSystems:
-        typeof parsed.bestSystems === 'number' && Number.isFinite(parsed.bestSystems) ? parsed.bestSystems : 0,
-      muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
-      preferInvincible: typeof parsed.preferInvincible === 'boolean' ? parsed.preferInvincible : false,
-    };
-  } catch {
-    return defaults;
-  }
+export function getComboMultiplier(comboCount: number): number {
+  if (comboCount < 2) return 1;
+  return 1 + Math.min(2.0, Math.floor((comboCount - 1) / 2) * 0.25);
 }
 
-export function saveRecords(records: PersistentRecords): void {
-  try {
-    localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(records));
-  } catch {
-    // Ignore storage quota or security errors.
+export function discoverSystem(
+  state: GameState,
+  systemName: string | undefined,
+  x: number,
+  y: number,
+  sound: SoundEngine,
+): boolean {
+  if (!systemName || state.discoveredSystems.has(systemName)) return false;
+  state.discoveredSystems.add(systemName);
+  for (let s = 0; s < state.stations.length; s++) {
+    if (state.stations[s].systemName === systemName) {
+      state.stations[s].discovered = true;
+    }
   }
+  const player = state.player;
+  player.debris += 20;
+  player.totalDebrisCollected += 20;
+  player.score += 200;
+  grantPlayerXp(state, 45, sound);
+  pushAlert(state, `Système découvert : ${systemName} (+20 ◆)`, 'success', 4.5);
+  pushFloatingText(state, x, y - 22, `★ ${systemName} +20 ◆`, '#80ed99', 1.8);
+  sound.playDiscovery();
+  return true;
 }
 
 export function pushAlert(
@@ -105,7 +91,7 @@ export function registerEnemyKillScore(
   if (player.comboCount > player.maxCombo) {
     player.maxCombo = player.comboCount;
   }
-  const comboMul = 1 + Math.min(2.0, Math.floor((player.comboCount - 1) / 2) * 0.25);
+  const comboMul = getComboMultiplier(player.comboCount);
   const gained = Math.round(basePoints * comboMul);
   player.score += gained;
 
@@ -233,19 +219,7 @@ export function stepProgression(
     if (b.type === 'sun' && b.systemName && !state.discoveredSystems.has(b.systemName)) {
       const dist = Math.hypot(px - b.position.x, py - b.position.y);
       if (dist < 560) {
-        state.discoveredSystems.add(b.systemName);
-        for (let s = 0; s < state.stations.length; s++) {
-          if (state.stations[s].systemName === b.systemName) {
-            state.stations[s].discovered = true;
-          }
-        }
-        player.debris += 20;
-        player.totalDebrisCollected += 20;
-        player.score += 200;
-        grantPlayerXp(state, 45, sound);
-        pushAlert(state, `Système découvert : ${b.systemName} (+20 ◆)`, 'success', 4.5);
-        pushFloatingText(state, px, py - 22, `★ ${b.systemName} +20 ◆`, '#80ed99', 1.8);
-        sound.playDiscovery();
+        discoverSystem(state, b.systemName, px, py, sound);
       }
     }
 
@@ -294,9 +268,9 @@ export function stepProgression(
 
   state.totalSystemsCount = Math.max(state.discoveredSystems.size, systemSet.size);
 
-  orbitalLabelElapsed += dt;
-  if (orbitalLabelElapsed >= 0.25) {
-    orbitalLabelElapsed = 0;
+  state.orbitalLabelElapsed += dt;
+  if (state.orbitalLabelElapsed >= 0.25) {
+    state.orbitalLabelElapsed = 0;
     updateOrbitalStatusLabel(state, bodies, physics);
   }
 }

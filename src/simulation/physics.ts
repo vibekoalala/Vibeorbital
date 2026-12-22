@@ -7,12 +7,6 @@ export interface PhysicsConfig {
   softening: number;
 }
 
-export interface EnergySnapshot {
-  kinetic: number;
-  potential: number;
-  total: number;
-}
-
 // Reusable SoA scratch buffers to avoid allocations per physics substep.
 let bufferCapacity = 0;
 let posX = new Float64Array(0);
@@ -224,35 +218,10 @@ export function computeGravitationalAccelerationAt(
 }
 
 /**
- * Calcule l'énergie mécanique totale (cinétique + potentielle) du système.
+ * Exact softening-consistent circular orbital speed around a point mass M at distance r.
  */
-export function computeSystemEnergy(
-  bodies: CelestialBody[],
-  config: PhysicsConfig,
-): EnergySnapshot {
-  const { G, softening } = config;
-  const softeningSq = softening * softening;
-
-  let kinetic = 0;
-  let potential = 0;
-
-  for (let i = 0; i < bodies.length; i++) {
-    const a = bodies[i];
-    const vSq = a.velocity.x * a.velocity.x + a.velocity.y * a.velocity.y;
-    kinetic += 0.5 * a.mass * vSq;
-
-    for (let j = i + 1; j < bodies.length; j++) {
-      const b = bodies[j];
-      const dx = b.position.x - a.position.x;
-      const dy = b.position.y - a.position.y;
-      const dist = Math.sqrt(dx * dx + dy * dy + softeningSq);
-      potential -= (G * a.mass * b.mass) / dist;
-    }
-  }
-
-  return {
-    kinetic,
-    potential,
-    total: kinetic + potential,
-  };
+export function circularSpeed(r: number, mass: number, config: PhysicsConfig): number {
+  const s2 = config.softening * config.softening;
+  const denom = Math.pow(r * r + s2, 0.75);
+  return (r * Math.sqrt(config.G * mass)) / denom;
 }

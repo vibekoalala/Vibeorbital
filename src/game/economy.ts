@@ -4,7 +4,8 @@ import type { VisualEffectEvent } from '../simulation/collisions';
 import type { PhysicsConfig } from '../simulation/physics';
 import { COMMODITY_ORDER, getCargoCapacity, getCargoUsed } from './catalog';
 import { spawnBountyBoss } from './enemies';
-import { pushAlert, pushFloatingText } from './progression';
+import { discoverSystem, pushAlert, pushFloatingText } from './progression';
+import { grantPlayerXp } from './roguelite';
 import type {
   CommodityId,
   Contract,
@@ -390,12 +391,19 @@ export function completeActiveContract(state: GameState, sound: SoundEngine): vo
     2.0,
   );
   sound.playContractComplete();
+  grantPlayerXp(state, 90, sound);
   state.activeContract = null;
 }
 
 export function abandonActiveContract(state: GameState): void {
   if (!state.activeContract) return;
-  const title = state.activeContract.title;
+  const { title, targetEnemyId } = state.activeContract;
+  if (targetEnemyId) {
+    const target = state.enemies.find((e) => e.id === targetEnemyId);
+    if (target) {
+      target.isContractTarget = false;
+    }
+  }
   state.activeContract = null;
   pushAlert(state, `Contrat abandonné : ${title}`, 'warning', 3.0);
 }
@@ -412,7 +420,17 @@ export function stepContracts(
   if (c.type === 'bounty') {
     const alive = state.enemies.some((e) => e.id === c.targetEnemyId && e.hp > 0);
     if (!alive) {
-      completeActiveContract(state, sound);
+      if (c.targetDefeated) {
+        completeActiveContract(state, sound);
+      } else {
+        pushAlert(
+          state,
+          `Contrat annulé : ${c.bossName ?? 'la cible'} détruit hors combat.`,
+          'warning',
+          4.0,
+        );
+        state.activeContract = null;
+      }
     }
     return;
   }
@@ -486,9 +504,7 @@ export function executeHyperdriveJump(
   state.player.trail.head = 0;
   state.player.trail.count = 0;
   targetStation.discovered = true;
-  if (targetStation.systemName) {
-    state.discoveredSystems.add(targetStation.systemName);
-  }
+  discoverSystem(state, targetStation.systemName, destX, destY, sound);
 
   effects.push(
     {

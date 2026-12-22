@@ -106,7 +106,6 @@ export interface WeaponSpec {
   gravityScale: number;
   count: number;
   spread: number; // radians
-  lateralOffset: number; // parallel muzzle spacing for multi-barrel weapons
   radius: number;
   maxAge: number;
   pierce: number;
@@ -152,6 +151,7 @@ export interface Contract {
   targetBodyId?: string;
   targetBodyName?: string;
   targetEnemyId?: string;
+  targetDefeated?: boolean;
   bossName?: string;
   scanProgress: number;
   scanRequired: number;
@@ -234,6 +234,7 @@ export interface PlayerShip {
   xpToNextLevel: number;
   level: number;
   pendingPerkChoices: PerkId[];
+  pendingPerkDrafts: number;
   perks: Partial<Record<PerkId, number>>;
   reactiveEmpCooldown: number;
   hull: number;
@@ -433,6 +434,7 @@ export interface GameState {
   customWaypoint: CustomWaypoint | null;
   pendingShake: number;
   orbitalStatusLabel: string;
+  orbitalLabelElapsed: number;
   alerts: GameAlert[];
   nextWaveTimer: number;
   waveCount: number;

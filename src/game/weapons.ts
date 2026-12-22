@@ -14,7 +14,13 @@ import { getPerkStacks } from './roguelite';
 import { applyDamageToPlayer } from './ship';
 import type { Enemy, GameState, Projectile } from './types';
 
-const MAX_PROJECTILES = 240;
+export const MAX_PROJECTILES = 240;
+
+export function enforceProjectileCap(projectiles: Projectile[]): void {
+  if (projectiles.length > MAX_PROJECTILES) {
+    projectiles.splice(0, projectiles.length - MAX_PROJECTILES);
+  }
+}
 const HOMING_ACQUIRE_RANGE = 580;
 const HOMING_RETAIN_RANGE = 720;
 const HOMING_SPEED_BOOST = 1.15;
@@ -170,19 +176,12 @@ export function tryFirePlayerWeapon(
 
   const forwardX = Math.cos(player.angle);
   const forwardY = Math.sin(player.angle);
-  const perpX = -forwardY;
-  const perpY = forwardX;
   const noseDist = player.radius + 5;
 
   for (let i = 0; i < shotCount; i++) {
     let angleOffset = 0;
-    let latOffset = 0;
 
-    if (shotCount === 2 && spec.lateralOffset > 0) {
-      const side = i === 0 ? -1 : 1;
-      latOffset = side * spec.lateralOffset;
-      angleOffset = (Math.random() - 0.5) * shotSpread;
-    } else if (shotCount > 1) {
+    if (shotCount > 1) {
       const t = i / (shotCount - 1) - 0.5;
       angleOffset = t * shotSpread + (Math.random() - 0.5) * 0.04;
     } else if (shotSpread > 0) {
@@ -191,8 +190,8 @@ export function tryFirePlayerWeapon(
 
     const shotAngle = player.angle + angleOffset;
     const speed = spec.muzzleSpeed * speedMul;
-    const sx = player.position.x + forwardX * noseDist + perpX * latOffset;
-    const sy = player.position.y + forwardY * noseDist + perpY * latOffset;
+    const sx = player.position.x + forwardX * noseDist;
+    const sy = player.position.y + forwardY * noseDist;
     const isCrit = critChance > 0 && Math.random() < critChance;
 
     const proj: Projectile = {
@@ -226,9 +225,7 @@ export function tryFirePlayerWeapon(
     state.projectiles.push(proj);
   }
 
-  if (state.projectiles.length > MAX_PROJECTILES) {
-    state.projectiles.splice(0, state.projectiles.length - MAX_PROJECTILES);
-  }
+  enforceProjectileCap(state.projectiles);
 
   player.fireCooldown = 1 / (spec.fireRate * rateMul);
   sound.playShoot(spec.id);
@@ -602,16 +599,15 @@ export function stepProjectiles(
 
   projectiles.length = writeIdx;
 
-  // Compact projectiles eaten by singularities after main pass
-  if (consumedEnemyProjIds.size > 0) {
-    let w2 = 0;
-    for (let i = 0; i < projectiles.length; i++) {
-      if (!consumedEnemyProjIds.has(projectiles[i].id)) {
-        projectiles[w2++] = projectiles[i];
-      }
+  // Compact projectiles eaten by singularities or killed mid-pass (e.g. reactive_emp)
+  let w2 = 0;
+  for (let i = 0; i < projectiles.length; i++) {
+    const proj = projectiles[i];
+    if (!consumedEnemyProjIds.has(proj.id) && proj.age < proj.maxAge) {
+      projectiles[w2++] = proj;
     }
-    projectiles.length = w2;
   }
+  projectiles.length = w2;
 
   // Compact destroyed enemies after projectile hits.
   let eWrite = 0;

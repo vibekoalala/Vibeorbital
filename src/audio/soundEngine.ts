@@ -1,7 +1,5 @@
 import type { WeaponId } from '../game/types';
 
-const STORAGE_KEY = 'vibeorbital_records_v1';
-
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -9,22 +7,8 @@ export class SoundEngine {
   private muted = false;
   private readonly lastPlayedMs = new Map<string, number>();
 
-  constructor(initialMuted?: boolean) {
-    if (typeof initialMuted === 'boolean') {
-      this.muted = initialMuted;
-    } else {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as { muted?: boolean };
-          if (typeof parsed.muted === 'boolean') {
-            this.muted = parsed.muted;
-          }
-        }
-      } catch {
-        // Ignore storage errors in restricted environments.
-      }
-    }
+  constructor(initialMuted = false) {
+    this.muted = initialMuted;
   }
 
   public isMuted(): boolean {

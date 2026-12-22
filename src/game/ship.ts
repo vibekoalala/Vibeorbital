@@ -126,6 +126,7 @@ export function createPlayerShip(
     xpToNextLevel: 80,
     level: 1,
     pendingPerkChoices: [],
+    pendingPerkDrafts: 0,
     perks: {},
     reactiveEmpCooldown: 0,
     hull: 100,
@@ -202,23 +203,37 @@ function triggerEmpPulse(
   destroyProjectiles: boolean,
   effects: VisualEffectEvent[],
   sound: SoundEngine,
+  compact = true,
 ): void {
   const rSq = radius * radius;
 
   if (destroyProjectiles) {
-    let pWrite = 0;
-    for (let i = 0; i < state.projectiles.length; i++) {
-      const p = state.projectiles[i];
-      if (p.owner === 'enemy') {
-        const dx = p.position.x - px;
-        const dy = p.position.y - py;
-        if (dx * dx + dy * dy <= rSq) {
-          continue;
+    if (compact) {
+      let pWrite = 0;
+      for (let i = 0; i < state.projectiles.length; i++) {
+        const p = state.projectiles[i];
+        if (p.owner === 'enemy') {
+          const dx = p.position.x - px;
+          const dy = p.position.y - py;
+          if (dx * dx + dy * dy <= rSq) {
+            continue;
+          }
+        }
+        state.projectiles[pWrite++] = p;
+      }
+      state.projectiles.length = pWrite;
+    } else {
+      for (let i = 0; i < state.projectiles.length; i++) {
+        const p = state.projectiles[i];
+        if (p.owner === 'enemy') {
+          const dx = p.position.x - px;
+          const dy = p.position.y - py;
+          if (dx * dx + dy * dy <= rSq) {
+            p.age = p.maxAge;
+          }
         }
       }
-      state.projectiles[pWrite++] = p;
     }
-    state.projectiles.length = pWrite;
   }
 
   const scanLen = state.enemies.length;
@@ -243,13 +258,15 @@ function triggerEmpPulse(
     }
   }
 
-  let eWrite = 0;
-  for (let i = 0; i < state.enemies.length; i++) {
-    if (state.enemies[i].hp > 0) {
-      state.enemies[eWrite++] = state.enemies[i];
+  if (compact) {
+    let eWrite = 0;
+    for (let i = 0; i < state.enemies.length; i++) {
+      if (state.enemies[i].hp > 0) {
+        state.enemies[eWrite++] = state.enemies[i];
+      }
     }
+    state.enemies.length = eWrite;
   }
-  state.enemies.length = eWrite;
 
   effects.push({
     kind: 'emp_nova',
@@ -328,6 +345,7 @@ export function applyDamageToPlayer(
       true,
       effects,
       sound,
+      false,
     );
     sound.playEmp();
     pushFloatingText(state, player.position.x, player.position.y - 18, '◉ IEM RÉACTIF !', '#00f5d4', 1.3);

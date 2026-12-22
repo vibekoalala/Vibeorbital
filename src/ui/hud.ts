@@ -1,8 +1,10 @@
 import { WEAPON_ORDER, WEAPONS } from '../game/catalog';
+import { getComboMultiplier } from '../game/progression';
 import { PERKS } from '../game/roguelite';
 import type { GameState, PerkId, WeaponId } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
 import type { PredictedCollision } from '../simulation/prediction';
+import { formatInt, formatMultiplier } from './format';
 
 export interface HudStats {
   simTime: number;
@@ -47,12 +49,6 @@ export interface HudInitialValues {
   predictionDuration: number;
   trailOpacity: number;
   muted?: boolean;
-}
-
-function formatNumber(value: number): string {
-  return Math.round(value)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
 export class HudController {
@@ -113,6 +109,7 @@ export class HudController {
 
   private readonly hotbarBtns = new Map<WeaponId, HTMLButtonElement>();
   private readonly alertStackEl: HTMLDivElement;
+  private readonly alertEls = new Map<number, HTMLDivElement>();
   private readonly dockPanelEl: HTMLDivElement;
   private readonly dockNameEl: HTMLDivElement;
   private readonly dockDistEl: HTMLSpanElement;
@@ -557,11 +554,10 @@ export class HudController {
 
     // Debris, score & combo
     this.debrisValEl.textContent = `${Math.floor(player.debris)}`;
-    this.scoreValEl.textContent = formatNumber(player.score);
+    this.scoreValEl.textContent = formatInt(player.score);
     if (player.comboCount >= 2) {
-      const comboMul = 1 + Math.min(2.0, Math.floor((player.comboCount - 1) / 2) * 0.25);
-      const formattedMul = comboMul.toFixed(2).replace(/\.?0+$/, '');
-      this.comboPillEl.textContent = `Combo ×${formattedMul}`;
+      const comboMul = getComboMultiplier(player.comboCount);
+      this.comboPillEl.textContent = `Combo ×${formatMultiplier(comboMul)}`;
       this.comboPillEl.classList.remove('hidden');
     } else {
       this.comboPillEl.classList.add('hidden');
@@ -619,17 +615,18 @@ export class HudController {
     this.updateBossBanner(game);
 
     // Abilities
+    const abilitiesFree = player.invincible || player.overdriveTimer > 0;
     this.updateAbilityButton(
       this.warpBtn,
       this.warpStatusEl,
       player.warpCooldown,
-      !player.invincible && player.energy < 32,
+      !abilitiesFree && player.energy < 32,
     );
     this.updateAbilityButton(
       this.empBtn,
       this.empStatusEl,
       player.empCooldown,
-      !player.invincible && player.energy < 40,
+      !abilitiesFree && player.energy < 40,
     );
 
     // Weapon hotbar
@@ -644,16 +641,30 @@ export class HudController {
       btn.disabled = !owned;
     }
 
-    // Alerts stack
-    this.alertStackEl.innerHTML = '';
+    // Alerts stack (reconciled by id to avoid recreating DOM nodes each frame)
+    const activeAlertIds = new Set<number>();
     for (let i = 0; i < game.alerts.length; i++) {
       const a = game.alerts[i];
-      const el = document.createElement('div');
-      el.className = `alert-toast tone-${a.tone}`;
+      activeAlertIds.add(a.id);
+      let el = this.alertEls.get(a.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = `alert-toast tone-${a.tone}`;
+        el.textContent = a.message;
+        this.alertEls.set(a.id, el);
+        this.alertStackEl.appendChild(el);
+      }
       const fade = a.age > a.duration - 0.8 ? Math.max(0, (a.duration - a.age) / 0.8) : 1;
-      el.style.opacity = `${fade}`;
-      el.textContent = a.message;
-      this.alertStackEl.appendChild(el);
+      const opacityStr = fade.toFixed(3);
+      if (el.style.opacity !== opacityStr) {
+        el.style.opacity = opacityStr;
+      }
+    }
+    for (const [id, el] of this.alertEls.entries()) {
+      if (!activeAlertIds.has(id)) {
+        el.remove();
+        this.alertEls.delete(id);
+      }
     }
 
     // Docking prompt

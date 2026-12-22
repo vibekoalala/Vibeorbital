@@ -1,6 +1,7 @@
 import { createTrailBuffer, type CelestialBody } from './body';
 import type { VisualEffectEvent } from './collisions';
 import {
+  circularSpeed,
   computeAccelerations,
   computeGravitationalAccelerationAt,
   type PhysicsConfig,
@@ -82,15 +83,6 @@ function generateStarName(): string {
   const prefix = STAR_PREFIXES[idx % STAR_PREFIXES.length];
   const suffix = STAR_SUFFIXES[Math.floor(idx / STAR_PREFIXES.length + idx * 3) % STAR_SUFFIXES.length];
   return `${prefix}${suffix}-${10 + (idx % 89)}`;
-}
-
-/**
- * Exact softening-consistent circular orbital speed around a point mass M at distance r.
- */
-function circularSpeed(r: number, mass: number, config: PhysicsConfig): number {
-  const s2 = config.softening * config.softening;
-  const denom = Math.pow(r * r + s2, 0.75);
-  return (r * Math.sqrt(config.G * mass)) / denom;
 }
 
 function createStarSystemAt(

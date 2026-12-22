@@ -1,11 +1,16 @@
 import type { SoundEngine } from '../audio/soundEngine';
 import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
-import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
+import {
+  circularSpeed,
+  computeGravitationalAccelerationInto,
+  type PhysicsConfig,
+} from '../simulation/physics';
 import { spawnDebrisFromEnemy } from './debris';
 import { pushAlert } from './progression';
 import { DIFFICULTIES } from './roguelite';
 import { applyDamageToPlayer } from './ship';
+import { enforceProjectileCap } from './weapons';
 import type {
   DifficultyId,
   EliteAffix,
@@ -134,6 +139,8 @@ export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
   },
 };
 
+export const SNIPER_CHARGE_DURATION = 0.85;
+
 const MAX_ACTIVE_PURSUERS = 24;
 const MAX_TOTAL_ENEMIES = 95;
 const PURSUER_DESPAWN_DIST = 4_500;
@@ -141,13 +148,7 @@ const ELITE_AFFIXES: EliteAffix[] = ['berserk', 'shielded', 'splitter'];
 
 const gravityScratch: Vec2 = { x: 0, y: 0 };
 
-function circularSpeed(r: number, mass: number, config: PhysicsConfig): number {
-  const s2 = config.softening * config.softening;
-  const denom = Math.pow(r * r + s2, 0.75);
-  return (r * Math.sqrt(config.G * mass)) / denom;
-}
-
-function createEnemy(
+export function createEnemy(
   id: string,
   type: EnemyType,
   role: EnemyRole,
@@ -203,7 +204,7 @@ function createEnemy(
   };
 }
 
-function configureSpawnedEnemy(
+export function configureSpawnedEnemy(
   enemy: Enemy,
   difficulty: DifficultyId,
   threatLevel: number,
@@ -803,10 +804,10 @@ export function stepEnemies(
 
   const softeningSq = physics.softening * physics.softening;
   const enemies = state.enemies;
-  let writeIdx = 0;
+  const initialCount = enemies.length;
   let anyPursuerDisengaged = false;
 
-  for (let i = 0; i < enemies.length; i++) {
+  for (let i = 0; i < initialCount; i++) {
     const e = enemies[i];
     if (e.hp <= 0) continue;
 
@@ -829,6 +830,7 @@ export function stepEnemies(
 
     // Despawn very distant pursuers.
     if (e.role === 'pursuer' && !e.isContractTarget && distToPlayer > PURSUER_DESPAWN_DIST) {
+      e.hp = 0;
       continue;
     }
 
@@ -850,7 +852,6 @@ export function stepEnemies(
       e.velocity.y += gravityScratch.y * physDt;
       e.position.x += e.velocity.x * physDt;
       e.position.y += e.velocity.y * physDt;
-      enemies[writeIdx++] = e;
       continue;
     }
 
@@ -904,6 +905,7 @@ export function stepEnemies(
           e.alerted = true;
           e.fleeTimer = 0;
         } else if (distToPlayer > 2_800) {
+          e.hp = 0;
           continue;
         }
       }
@@ -1282,8 +1284,8 @@ export function stepEnemies(
     let totalSteerX = steerX * chaseWeight + evadeAccX;
     let totalSteerY = steerY * chaseWeight + evadeAccY;
 
-    // Boid separation between nearby enemies (scans all active enemies, cheap with <= 95 cap).
-    for (let j = 0; j < enemies.length; j++) {
+    // Boid separation between nearby enemies (reads consistent non-compacted initial slots).
+    for (let j = 0; j < initialCount; j++) {
       if (j === i) continue;
       const other = enemies[j];
       if (other.hp <= 0) continue;
@@ -1405,12 +1407,13 @@ export function stepEnemies(
               hitEnemyIds: new Set(),
               trail: createTrailBuffer(26),
             });
+            enforceProjectileCap(state.projectiles);
           }
         } else if (
           e.fireCooldown <= 0 &&
           hasClearLineOfFire(e.position.x, e.position.y, player.position.x, player.position.y, bodies)
         ) {
-          e.sniperChargeTimer = 0.85;
+          e.sniperChargeTimer = SNIPER_CHARGE_DURATION;
           e.sniperAimAngle = Math.atan2(toPy, toPx);
           sound.playSniperWarn();
         }
@@ -1457,6 +1460,7 @@ export function stepEnemies(
             trail: createTrailBuffer(20),
           });
         }
+        enforceProjectileCap(state.projectiles);
       }
     } else if (e.sniperChargeTimer > 0) {
       e.sniperChargeTimer = 0;
@@ -1487,7 +1491,10 @@ export function stepEnemies(
         break;
       }
     }
-    if (crashed) continue;
+    if (crashed) {
+      e.hp = 0;
+      continue;
+    }
 
     // Collision against player ship.
     if (!player.dockedStationId && !player.gameOver) {
@@ -1515,10 +1522,15 @@ export function stepEnemies(
         );
       }
     }
-
-    enemies[writeIdx++] = e;
   }
 
+  // Single compaction pass after loop (preserves minions and splitter children spawned at >= initialCount).
+  let writeIdx = 0;
+  for (let i = 0; i < enemies.length; i++) {
+    if (enemies[i].hp > 0) {
+      enemies[writeIdx++] = enemies[i];
+    }
+  }
   enemies.length = writeIdx;
 
   if (anyPursuerDisengaged) {

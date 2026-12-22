@@ -644,6 +644,20 @@ export function rollPerkChoices(player: PlayerShip, count = 3): PerkId[] {
   return picked;
 }
 
+function openNextPerkDraft(state: GameState): void {
+  const player = state.player;
+  if (player.pendingPerkDrafts <= 0 || player.pendingPerkChoices.length > 0 || player.gameOver) {
+    return;
+  }
+  const choices = rollPerkChoices(player, 3);
+  if (choices.length > 0) {
+    player.pendingPerkChoices = choices;
+    state.perkModalOpen = true;
+  } else {
+    player.pendingPerkDrafts = 0;
+  }
+}
+
 export function grantPlayerXp(state: GameState, amount: number, sound: SoundEngine): void {
   const player = state.player;
   if (amount <= 0 || player.gameOver) return;
@@ -654,15 +668,11 @@ export function grantPlayerXp(state: GameState, amount: number, sound: SoundEngi
     player.xp -= player.xpToNextLevel;
     player.level++;
     player.xpToNextLevel = Math.round(player.xpToNextLevel * 1.32 + 25);
+    player.pendingPerkDrafts++;
     leveledUp = true;
-    if (player.pendingPerkChoices.length === 0) {
-      const choices = rollPerkChoices(player, 3);
-      if (choices.length > 0) {
-        player.pendingPerkChoices = choices;
-        state.perkModalOpen = true;
-      }
-    }
   }
+
+  openNextPerkDraft(state);
 
   if (leveledUp) {
     sound.playLevelUp();
@@ -682,14 +692,12 @@ export function selectPerkChoice(state: GameState, perkId: PerkId, sound: SoundE
     player.hull += 35;
   }
 
+  player.pendingPerkDrafts = Math.max(0, player.pendingPerkDrafts - 1);
   player.pendingPerkChoices = [];
   state.perkModalOpen = false;
   sound.playPowerup();
 
-  // If the player earned extra XP to immediately trigger another draft, roll next choices.
-  if (player.xp >= player.xpToNextLevel) {
-    grantPlayerXp(state, 0, sound);
-  }
+  openNextPerkDraft(state);
   return true;
 }
 

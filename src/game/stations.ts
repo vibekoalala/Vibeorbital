@@ -1,6 +1,10 @@
 import type { CelestialBody, Vec2 } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
-import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
+import {
+  circularSpeed,
+  computeGravitationalAccelerationInto,
+  type PhysicsConfig,
+} from '../simulation/physics';
 import { getDockTolerances } from './catalog';
 import { createStationMarket, SPECIALTY_ORDER } from './economy';
 import type { DockingStatus, PlayerShip, Station } from './types';
@@ -14,12 +18,6 @@ const gravityScratch: Vec2 = { x: 0, y: 0 };
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
-}
-
-function circularSpeed(r: number, mass: number, config: PhysicsConfig): number {
-  const s2 = config.softening * config.softening;
-  const denom = Math.pow(r * r + s2, 0.75);
-  return (r * Math.sqrt(config.G * mass)) / denom;
 }
 
 function createStationAroundPlanet(

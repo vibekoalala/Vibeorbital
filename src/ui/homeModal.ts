@@ -14,6 +14,7 @@ import type {
   MetaUpgradeId,
   ShipClassId,
 } from '../game/types';
+import { formatDuration, formatInt } from './format';
 
 export interface HomeModalCallbacks {
   onLaunchRun: (sandboxInvincible: boolean) => void;
@@ -25,20 +26,6 @@ export interface HomeModalCallbacks {
 }
 
 type HomeTabId = 'deploy' | 'meta' | 'archives';
-
-function formatInt(value: number): string {
-  return Math.round(value)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-}
-
-function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds));
-  if (total < 60) return `${total} s`;
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${mins}m ${secs.toString().padStart(2, '0')}s`;
-}
 
 function hexColor(color: number): string {
   return `#${color.toString(16).padStart(6, '0')}`;

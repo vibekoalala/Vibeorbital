@@ -35,8 +35,13 @@ import {
   stepEnemies,
   stepEnemySpawner,
 } from './enemies';
-import { pushAlert, stepProgression, updateOrbitalStatusLabel } from './progression';
-import { createDefaultShipRunBonuses, grantPlayerXp } from './roguelite';
+import {
+  discoverSystem,
+  pushAlert,
+  stepProgression,
+  updateOrbitalStatusLabel,
+} from './progression';
+import { createDefaultShipRunBonuses } from './roguelite';
 import { createPlayerShip, stepPlayerShip } from './ship';
 import {
   evaluateDocking,
@@ -157,6 +162,7 @@ export function createGameState(
     customWaypoint: null,
     pendingShake: 0,
     orbitalStatusLabel: 'Transit galactique',
+    orbitalLabelElapsed: 0,
     alerts: [],
     nextWaveTimer: 9.0,
     waveCount: 0,
@@ -247,11 +253,7 @@ export function stepGameWorld(
     sound.playPickup(state.player.comboCount);
   }
 
-  const prevContracts = state.player.contractsCompleted;
   stepContracts(state, bodies, dt, sound);
-  if (state.player.contractsCompleted > prevContracts) {
-    grantPlayerXp(state, 90 * (state.player.contractsCompleted - prevContracts), sound);
-  }
   stepProgression(state, bodies, dt, physics, effects, sound);
 
   state.dockingStatus = evaluateDocking(state.player, state.stations);
@@ -315,9 +317,7 @@ export function dockAtNearestStation(
 
   const st = status.station;
   st.discovered = true;
-  if (st.systemName) {
-    state.discoveredSystems.add(st.systemName);
-  }
+  discoverSystem(state, st.systemName, st.position.x, st.position.y, sound);
   if (st.contracts.length === 0) {
     st.contracts = generateContractsForStation(
       st,
@@ -364,11 +364,7 @@ export function dockAtNearestStation(
   pushAlert(state, `Arrimé à ${st.name} — Coque & énergie restaurées`, 'success', 3.0);
 
   if (state.activeContract?.type === 'delivery' && state.activeContract.targetStationId === st.id) {
-    const prevContracts = state.player.contractsCompleted;
     completeActiveContract(state, sound);
-    if (state.player.contractsCompleted > prevContracts) {
-      grantPlayerXp(state, 90 * (state.player.contractsCompleted - prevContracts), sound);
-    }
   }
 
   return true;
