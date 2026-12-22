@@ -17,6 +17,7 @@ import {
 } from './catalog';
 import { spawnDebrisFromEnemy } from './debris';
 import { configureSpawnedEnemy, createEnemy } from './enemies';
+import { ENEMY_BALANCE, ENEMY_SPECS } from './enemyConfig';
 import { pushAlert, pushFloatingText, registerEnemyKillScore } from './progression';
 import { getPerkStacks, grantPlayerXp } from './roguelite';
 import type {
@@ -180,37 +181,11 @@ export function spawnRichAsteroidNearPlayer(
 }
 
 function getEnemyXpValue(type: EnemyType): number {
-  switch (type) {
-    case 'boss':
-      return 240;
-    case 'dreadnought':
-      return 75;
-    case 'gunship':
-      return 38;
-    case 'sniper':
-      return 32;
-    case 'interceptor':
-      return 22;
-    default:
-      return 12;
-  }
+  return ENEMY_SPECS[type].xpValue;
 }
 
 function getEnemyScoreValue(type: EnemyType): number {
-  switch (type) {
-    case 'boss':
-      return 800;
-    case 'dreadnought':
-      return 220;
-    case 'gunship':
-      return 110;
-    case 'sniper':
-      return 95;
-    case 'interceptor':
-      return 60;
-    default:
-      return 30;
-  }
+  return ENEMY_SPECS[type].scoreValue;
 }
 
 export function awardEnemyKillRewards(
@@ -238,7 +213,8 @@ export function awardEnemyKillRewards(
     state.activeContract.targetDefeated = true;
   }
 
-  const xpAmount = Math.round(getEnemyXpValue(enemy.type) * (enemy.eliteAffix ? 1.8 : 1.0));
+  const eliteCfg = ENEMY_BALANCE.elites;
+  const xpAmount = Math.round(getEnemyXpValue(enemy.type) * (enemy.eliteAffix ? eliteCfg.xpMul : 1.0));
   grantPlayerXp(state, xpAmount, sound);
 
   const leechStacks = getPerkStacks(player, 'shield_leech');
@@ -247,12 +223,12 @@ export function awardEnemyKillRewards(
   }
 
   const basePts = getEnemyScoreValue(enemy.type);
-  const pts = enemy.eliteAffix ? Math.round(basePts * 1.6) : basePts;
+  const pts = enemy.eliteAffix ? Math.round(basePts * eliteCfg.scoreMul) : basePts;
   registerEnemyKillScore(state, pts, enemy.position.x, enemy.position.y);
 
   const hyperMagnetStacks = getPerkStacks(player, 'hyper_magnet');
   const debrisMul =
-    (enemy.eliteAffix ? 2.0 : 1.0) *
+    (enemy.eliteAffix ? eliteCfg.debrisMul : 1.0) *
     player.bonuses.lootMul *
     (1 + hyperMagnetStacks * 0.25);
   spawnDebrisFromEnemy(enemy, state.debris, () => `db-${state.nextEntityId++}`, debrisMul);
@@ -317,12 +293,16 @@ export function awardEnemyKillRewards(
     }
   }
 
-  // Splitter elite affix: spawn 2 swarmer pursuers
+  // Splitter elite affix: spawn swarmer pursuers
   if (enemy.eliteAffix === 'splitter') {
-    for (let s = 0; s < 2 && state.enemies.length < 95; s++) {
+    for (
+      let s = 0;
+      s < eliteCfg.splitterChildCount && state.enemies.length < ENEMY_BALANCE.limits.maxTotalEnemies;
+      s++
+    ) {
       const a = Math.random() * Math.PI * 2;
-      const sx = enemy.position.x + Math.cos(a) * (enemy.radius + 8);
-      const sy = enemy.position.y + Math.sin(a) * (enemy.radius + 8);
+      const sx = enemy.position.x + Math.cos(a) * (enemy.radius + eliteCfg.splitterSpawnOffset);
+      const sy = enemy.position.y + Math.sin(a) * (enemy.radius + eliteCfg.splitterSpawnOffset);
       const child = configureSpawnedEnemy(
         createEnemy(
           `en-${state.nextEntityId++}`,
@@ -330,8 +310,8 @@ export function awardEnemyKillRewards(
           'pursuer',
           sx,
           sy,
-          enemy.velocity.x + Math.cos(a) * 75,
-          enemy.velocity.y + Math.sin(a) * 75,
+          enemy.velocity.x + Math.cos(a) * eliteCfg.splitterLaunchSpeed,
+          enemy.velocity.y + Math.sin(a) * eliteCfg.splitterLaunchSpeed,
         ),
         state.difficulty,
         state.threatLevel,

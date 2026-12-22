@@ -110,7 +110,10 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
   - **Invincible** : le vaisseau rebondit sur les astres avec un flash de bouclier et ne peut pas être détruit.
 - **Score, Combo & Records persistants** : suivis dans le HUD et récapitulés en fin de partie avec badge **Nouveau Record** (`.new-record-badge`). Les records (score, éliminations, survie, systèmes, extractions, totaux de carrière) et les `✦` ne sont jamais mis à jour si le mode Invincible a été utilisé pendant la run. La simulation s'arrête dès que la run est terminée (`gameOver`).
 
-### 5.2 Ennemis, Élites & Niveau de menace
+### 5.2 Ennemis, Élites & Niveau de menace ([enemyConfig.ts](src/game/enemyConfig.ts))
+- L'ensemble des paramètres de configuration et d'équilibrage des ennemis (avec unités explicites) est isolé dans [`src/game/enemyConfig.ts`](src/game/enemyConfig.ts) :
+  - `ENEMY_ORDER`, `ENEMY_SPECS` et `ELITE_AFFIXES` : caractéristiques individuelles de chaque classe (PV, rayon, propulsion, vitesse max, distance d'engagement, dégâts de collision et de tir, cadence, portée, récompenses XP/score/débris) ;
+  - `ENEMY_BALANCE` : paramètres globaux regroupés par domaine (`limits`, `elites`, `scaling`, `spawning`, `aggro`, `combat`, `navigation`, `dodge`).
 - **6 classes d'ennemis** (`EnemyType`) :
   1. **Essaimeur** (`swarmer`) — assaut rapide en nuée ;
   2. **Intercepteur** (`interceptor`) — chasseur maniable ;
