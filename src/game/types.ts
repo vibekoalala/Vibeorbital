@@ -345,6 +345,12 @@ export interface Enemy {
   evadeBodyId: string | null;
   evadeSide: number;
   isEvading: boolean;
+  dodgeCooldown?: number;
+  dodgeTimer?: number;
+  dodgeDirX?: number;
+  dodgeDirY?: number;
+  fleeTimer?: number;
+  strafePhase?: number;
 }
 
 export interface DebrisPiece {
