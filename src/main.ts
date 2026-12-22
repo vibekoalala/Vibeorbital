@@ -69,8 +69,9 @@ import { PerkModalController } from './ui/perkModal';
 import { ShopModalController } from './ui/shopModal';
 
 const FIXED_DT = 1 / 120;
+const PHYSICS_TIME_SCALE = 0.35;
 const MAX_SUBSTEPS_PER_FRAME = 32;
-const TRAIL_SAMPLE_INTERVAL = 3;
+const TRAIL_SAMPLE_INTERVAL = 8;
 const RESPAWN_DELAY_SECONDS = 4.0;
 const HUD_STATS_INTERVAL_SEC = 0.2;
 
@@ -105,7 +106,7 @@ async function main(): Promise<void> {
     G: DEFAULT_PHYSICS_CONFIG.G,
     softening: DEFAULT_PHYSICS_CONFIG.softening,
   };
-  let timeScale = 0.35;
+  let timeScale = 1.0;
   let targetObjectCount = DEFAULT_TARGET_OBJECT_COUNT;
   let blackHoleMassScale = 1.0;
   let predictionDuration = 5.0;
@@ -785,8 +786,10 @@ async function main(): Promise<void> {
       accumulator += realDt * timeScale;
       let substeps = 0;
 
+      const physDt = FIXED_DT * PHYSICS_TIME_SCALE;
+
       while (accumulator >= FIXED_DT && substeps < MAX_SUBSTEPS_PER_FRAME) {
-        stepVelocityVerlet(bodies, FIXED_DT, physicsConfig);
+        stepVelocityVerlet(bodies, physDt, physicsConfig);
 
         const colResult = resolveCollisionsAndEscapes(bodies, physicsConfig, null);
 
@@ -823,6 +826,7 @@ async function main(): Promise<void> {
             bodies,
             colResult.destroyedIds,
             FIXED_DT,
+            physDt,
             physicsConfig,
             sound,
           );
@@ -881,13 +885,15 @@ async function main(): Promise<void> {
       }
     }
 
+    const renderAlpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
+
     if (inHomeScreen) {
       // Gentle cinematic panoramic camera drift around the galactic core
       camera.followShip = false;
       camera.x = Math.cos(simTime * 0.08) * 1_600;
       camera.y = Math.sin(simTime * 0.06) * 1_100;
       cachedPrediction = null;
-      renderer.render(realDt, bodies, gameState, camera, null);
+      renderer.render(realDt, bodies, gameState, camera, null, renderAlpha);
       return;
     }
 
@@ -899,7 +905,15 @@ async function main(): Promise<void> {
 
     perkModal.sync(gameState);
 
-    camera.update(realDt, gameState.player.position);
+    const interpShipPos = {
+      x:
+        gameState.player.prevPosition.x +
+        (gameState.player.position.x - gameState.player.prevPosition.x) * renderAlpha,
+      y:
+        gameState.player.prevPosition.y +
+        (gameState.player.position.y - gameState.player.prevPosition.y) * renderAlpha,
+    };
+    camera.update(realDt, interpShipPos);
 
     // Always compute forward trajectory prediction for the player ship.
     if (!gameState.player.dockedStationId && !gameState.player.gameOver) {
@@ -908,12 +922,13 @@ async function main(): Promise<void> {
         bodies,
         predictionDuration,
         physicsConfig,
+        PHYSICS_TIME_SCALE,
       );
     } else {
       cachedPrediction = null;
     }
 
-    renderer.render(realDt, bodies, gameState, camera, cachedPrediction);
+    renderer.render(realDt, bodies, gameState, camera, cachedPrediction, renderAlpha);
     minimap.render(bodies, gameState);
     hud.updateGameHud(gameState, bodies);
 

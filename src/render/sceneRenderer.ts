@@ -24,6 +24,10 @@ function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
 function mod1(v: number): number {
   const m = v % 1;
   return m < 0 ? m + 1 : m;
@@ -273,6 +277,7 @@ export class SceneRenderer {
     game: GameState,
     camera: CameraController,
     prediction: TrajectoryPrediction | null,
+    alpha = 1,
   ): void {
     this.animTime += realDt;
     const screenW = this.app.screen.width;
@@ -296,7 +301,9 @@ export class SceneRenderer {
       const g = this.bodyGraphics.get(b.id);
       if (!g) continue;
 
-      g.position.set(b.position.x, b.position.y);
+      const bx = lerp(b.prevPosition.x, b.position.x, alpha);
+      const by = lerp(b.prevPosition.y, b.position.y, alpha);
+      g.position.set(bx, by);
 
       if (b.type === 'sun' && b.radius < sunMinWorldR) {
         g.scale.set(sunMinWorldR / b.radius);
@@ -307,9 +314,9 @@ export class SceneRenderer {
       }
     }
 
-    this.drawBatchedTrails(bodies, game.player, bounds, zoom);
+    this.drawBatchedTrails(bodies, game.player, bounds, zoom, alpha);
     this.drawPrediction(prediction, zoom);
-    this.drawGameEntities(game, bodies, bounds, zoom);
+    this.drawGameEntities(game, bodies, bounds, zoom, alpha);
     this.drawEffects(realDt, zoom);
     this.drawOverlay(game, bodies, camera, screenW, screenH);
     this.updateFloatingTexts(game, camera, screenW, screenH);
@@ -336,6 +343,7 @@ export class SceneRenderer {
     player: PlayerShip,
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    alpha: number,
   ): void {
     const g = this.trailGraphics;
     g.clear();
@@ -403,6 +411,10 @@ export class SceneRenderer {
         const idx = (startIdx + k) % pTrail.capacity;
         g.lineTo(pTrail.xs[idx], pTrail.ys[idx]);
       }
+      g.lineTo(
+        lerp(player.prevPosition.x, player.position.x, alpha),
+        lerp(player.prevPosition.y, player.position.y, alpha),
+      );
       g.stroke({ width, color: 0x56cfe1, alpha: 0.42 * this.trailOpacity });
     }
   }
@@ -470,21 +482,22 @@ export class SceneRenderer {
     bodies: CelestialBody[],
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    alpha: number,
   ): void {
     const g = this.entityGraphics;
     g.clear();
 
     const activeDockStation = game.dockingStatus?.station ?? null;
-    this.drawSolarStormCoronas(g, game, bodies, bounds, zoom);
-    this.drawStellarScanZone(g, game, bodies, zoom);
-    this.drawWormholes(g, game, bounds, zoom);
-    this.drawStations(g, game, activeDockStation, bounds, zoom);
-    this.drawAsteroids(g, game, bounds, zoom);
-    this.drawPowerUps(g, game, bounds, zoom);
-    this.drawDebris(g, game, bounds, zoom);
-    this.drawProjectiles(g, game, zoom);
-    this.drawEnemies(g, game, bounds, zoom);
-    this.drawPlayer(g, game, zoom);
+    this.drawSolarStormCoronas(g, game, bodies, bounds, zoom, alpha);
+    this.drawStellarScanZone(g, game, bodies, zoom, alpha);
+    this.drawWormholes(g, game, bounds, zoom, alpha);
+    this.drawStations(g, game, activeDockStation, bounds, zoom, alpha);
+    this.drawAsteroids(g, game, bounds, zoom, alpha);
+    this.drawPowerUps(g, game, bounds, zoom, alpha);
+    this.drawDebris(g, game, bounds, zoom, alpha);
+    this.drawProjectiles(g, game, zoom, alpha);
+    this.drawEnemies(g, game, bounds, zoom, alpha);
+    this.drawPlayer(g, game, zoom, alpha);
   }
 
   private drawSolarStormCoronas(
@@ -493,6 +506,7 @@ export class SceneRenderer {
     bodies: CelestialBody[],
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    alpha: number,
   ): void {
     if (game.solarStormTimer <= 0) return;
 
@@ -503,15 +517,17 @@ export class SceneRenderer {
       const b = bodies[i];
       if (b.type !== 'sun') continue;
       const coronaR = b.radius * pulse;
+      const bx = lerp(b.prevPosition.x, b.position.x, alpha);
+      const by = lerp(b.prevPosition.y, b.position.y, alpha);
       if (
-        b.position.x < bounds.minX - coronaR ||
-        b.position.x > bounds.maxX + coronaR ||
-        b.position.y < bounds.minY - coronaR ||
-        b.position.y > bounds.maxY + coronaR
+        bx < bounds.minX - coronaR ||
+        bx > bounds.maxX + coronaR ||
+        by < bounds.minY - coronaR ||
+        by > bounds.maxY + coronaR
       ) {
         continue;
       }
-      g.circle(b.position.x, b.position.y, coronaR).stroke({
+      g.circle(bx, by, coronaR).stroke({
         width,
         color: 0xffbe55,
         alpha: 0.25,
@@ -524,6 +540,7 @@ export class SceneRenderer {
     game: GameState,
     bodies: CelestialBody[],
     zoom: number,
+    alpha: number,
   ): void {
     const contract = game.activeContract;
     if (!contract || contract.type !== 'stellar_scan' || !contract.targetBodyId) return;
@@ -537,8 +554,8 @@ export class SceneRenderer {
     }
     if (!targetBody) return;
 
-    const bx = targetBody.position.x;
-    const by = targetBody.position.y;
+    const bx = lerp(targetBody.prevPosition.x, targetBody.position.x, alpha);
+    const by = lerp(targetBody.prevPosition.y, targetBody.position.y, alpha);
     const zoneR = targetBody.radius * 5.8 + 75;
     const pulse = 1 + Math.sin(this.animTime * 4.2) * 0.03;
     const strokeW = Math.max(1.8 / zoom, 1.5);
@@ -566,22 +583,23 @@ export class SceneRenderer {
     game: GameState,
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    alpha: number,
   ): void {
     const strokeW = Math.max(1.5 / zoom, 1.2);
 
     for (let i = 0; i < game.wormholes.length; i++) {
       const wh = game.wormholes[i];
+      const x = lerp(wh.prevPosition.x, wh.position.x, alpha);
+      const y = lerp(wh.prevPosition.y, wh.position.y, alpha);
       if (
-        wh.position.x < bounds.minX - 180 ||
-        wh.position.x > bounds.maxX + 180 ||
-        wh.position.y < bounds.minY - 180 ||
-        wh.position.y > bounds.maxY + 180
+        x < bounds.minX - 180 ||
+        x > bounds.maxX + 180 ||
+        y < bounds.minY - 180 ||
+        y > bounds.maxY + 180
       ) {
         continue;
       }
 
-      const x = wh.position.x;
-      const y = wh.position.y;
       const r = Math.max(wh.radius, 8 / zoom);
 
       g.circle(x, y, r * 1.48).fill({ color: wh.color, alpha: 0.13 });
@@ -628,23 +646,24 @@ export class SceneRenderer {
     activeDockStation: Station | null,
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    alpha: number,
   ): void {
     const strokeMin = 1.4 / zoom;
     const dockStatus = game.dockingStatus;
 
     for (let i = 0; i < game.stations.length; i++) {
       const st = game.stations[i];
+      const x = lerp(st.prevPosition.x, st.position.x, alpha);
+      const y = lerp(st.prevPosition.y, st.position.y, alpha);
       if (
-        st.position.x < bounds.minX - 200 ||
-        st.position.x > bounds.maxX + 200 ||
-        st.position.y < bounds.minY - 200 ||
-        st.position.y > bounds.maxY + 200
+        x < bounds.minX - 200 ||
+        x > bounds.maxX + 200 ||
+        y < bounds.minY - 200 ||
+        y > bounds.maxY + 200
       ) {
         continue;
       }
 
-      const x = st.position.x;
-      const y = st.position.y;
       const r = Math.max(st.radius, 5 / zoom);
       const isActive = activeDockStation?.id === st.id;
 
@@ -699,22 +718,23 @@ export class SceneRenderer {
     game: GameState,
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    alpha: number,
   ): void {
     const strokeW = Math.max(1.1 / zoom, 0.9);
 
     for (let i = 0; i < game.asteroids.length; i++) {
       const a = game.asteroids[i];
+      const x = lerp(a.prevPosition.x, a.position.x, alpha);
+      const y = lerp(a.prevPosition.y, a.position.y, alpha);
       if (
-        a.position.x < bounds.minX - 100 ||
-        a.position.x > bounds.maxX + 100 ||
-        a.position.y < bounds.minY - 100 ||
-        a.position.y > bounds.maxY + 100
+        x < bounds.minX - 100 ||
+        x > bounds.maxX + 100 ||
+        y < bounds.minY - 100 ||
+        y > bounds.maxY + 100
       ) {
         continue;
       }
 
-      const x = a.position.x;
-      const y = a.position.y;
       const r = Math.max(a.radius, 3.5 / zoom);
       const verts = a.vertices;
       const n = verts.length;
@@ -780,16 +800,19 @@ export class SceneRenderer {
     game: GameState,
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    interpAlpha: number,
   ): void {
     const strokeW = Math.max(1.1 / zoom, 0.9);
 
     for (let i = 0; i < game.powerups.length; i++) {
       const pu = game.powerups[i];
+      const x = lerp(pu.prevPosition.x, pu.position.x, interpAlpha);
+      const y = lerp(pu.prevPosition.y, pu.position.y, interpAlpha);
       if (
-        pu.position.x < bounds.minX - 60 ||
-        pu.position.x > bounds.maxX + 60 ||
-        pu.position.y < bounds.minY - 60 ||
-        pu.position.y > bounds.maxY + 60
+        x < bounds.minX - 60 ||
+        x > bounds.maxX + 60 ||
+        y < bounds.minY - 60 ||
+        y > bounds.maxY + 60
       ) {
         continue;
       }
@@ -803,8 +826,6 @@ export class SceneRenderer {
               ? 0x64dfdf
               : 0xc77dff;
 
-      const x = pu.position.x;
-      const y = pu.position.y;
       const r = Math.max(pu.radius, 4.5 / zoom);
       const pulse = 1 + Math.sin(this.animTime * 5.5 + pu.phase) * 0.16;
       const alpha = pu.age > pu.maxAge - 4 ? clamp((pu.maxAge - pu.age) / 4, 0.25, 1) : 1;
@@ -832,45 +853,48 @@ export class SceneRenderer {
     game: GameState,
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    alpha: number,
   ): void {
     const player = game.player;
+    const px = lerp(player.prevPosition.x, player.position.x, alpha);
+    const py = lerp(player.prevPosition.y, player.position.y, alpha);
     const strokeW = Math.max(1 / zoom, 0.8);
 
     for (let i = 0; i < game.debris.length; i++) {
       const d = game.debris[i];
+      const x = lerp(d.prevPosition.x, d.position.x, alpha);
+      const y = lerp(d.prevPosition.y, d.position.y, alpha);
       if (
-        d.position.x < bounds.minX - 40 ||
-        d.position.x > bounds.maxX + 40 ||
-        d.position.y < bounds.minY - 40 ||
-        d.position.y > bounds.maxY + 40
+        x < bounds.minX - 40 ||
+        x > bounds.maxX + 40 ||
+        y < bounds.minY - 40 ||
+        y > bounds.maxY + 40
       ) {
         continue;
       }
 
       if (d.magnetized) {
-        g.moveTo(d.position.x, d.position.y)
-          .lineTo(player.position.x, player.position.y)
+        g.moveTo(x, y)
+          .lineTo(px, py)
           .stroke({ width: strokeW * 0.75, color: 0xffd166, alpha: 0.25 });
       }
 
       const r = Math.max(d.radius, 2.2 / zoom);
       const ca = Math.cos(d.rotation);
       const sa = Math.sin(d.rotation);
-      const x = d.position.x;
-      const y = d.position.y;
-      const alpha = d.age > d.maxAge - 5 ? clamp((d.maxAge - d.age) / 5, 0.2, 1) : 1;
+      const fadeAlpha = d.age > d.maxAge - 5 ? clamp((d.maxAge - d.age) / 5, 0.2, 1) : 1;
 
       g.moveTo(x + ca * r, y + sa * r)
         .lineTo(x - sa * r * 0.75, y + ca * r * 0.75)
         .lineTo(x - ca * r, y - sa * r)
         .lineTo(x + sa * r * 0.75, y - ca * r * 0.75)
         .closePath()
-        .fill({ color: d.color, alpha: 0.9 * alpha })
-        .stroke({ width: strokeW * 0.6, color: 0xffffff, alpha: 0.55 * alpha });
+        .fill({ color: d.color, alpha: 0.9 * fadeAlpha })
+        .stroke({ width: strokeW * 0.6, color: 0xffffff, alpha: 0.55 * fadeAlpha });
     }
   }
 
-  private drawProjectiles(g: Graphics, game: GameState, zoom: number): void {
+  private drawProjectiles(g: Graphics, game: GameState, zoom: number, interpAlpha: number): void {
     const minStroke = 1.2 / zoom;
     const BANDS = 6;
 
@@ -905,9 +929,11 @@ export class SceneRenderer {
         }
       }
 
+      const px = lerp(p.prevPosition.x, p.position.x, interpAlpha);
+      const py = lerp(p.prevPosition.y, p.position.y, interpAlpha);
       const drawR = Math.max(p.radius, 1.8 / zoom);
       if (p.vortexPullRadius > 0) {
-        g.circle(p.position.x, p.position.y, p.vortexPullRadius)
+        g.circle(px, py, p.vortexPullRadius)
           .fill({ color: 0x7b2cbf, alpha: 0.06 })
           .stroke({ width: Math.max(minStroke, 1.3), color: 0x9d4edd, alpha: 0.36 });
 
@@ -917,20 +943,20 @@ export class SceneRenderer {
           const a0 = swirlSpin + (k * Math.PI * 2) / 3;
           const a1 = a0 + Math.PI * 0.45;
           g.moveTo(
-            p.position.x + Math.cos(a0) * swirlR,
-            p.position.y + Math.sin(a0) * swirlR,
+            px + Math.cos(a0) * swirlR,
+            py + Math.sin(a0) * swirlR,
           )
-            .arc(p.position.x, p.position.y, swirlR, a0, a1)
+            .arc(px, py, swirlR, a0, a1)
             .stroke({ width: Math.max(minStroke * 1.15, 1.5), color: 0xc77dff, alpha: 0.75 });
         }
 
-        g.circle(p.position.x, p.position.y, drawR * 2.1).fill({ color: 0x9d4edd, alpha: 0.35 });
-        g.circle(p.position.x, p.position.y, drawR * 1.35)
+        g.circle(px, py, drawR * 2.1).fill({ color: 0x9d4edd, alpha: 0.35 });
+        g.circle(px, py, drawR * 1.35)
           .fill({ color: 0x10002b, alpha: 0.96 })
           .stroke({ width: Math.max(minStroke, 1.2), color: 0xe0aaff, alpha: 0.92 });
       } else {
-        g.circle(p.position.x, p.position.y, drawR * 1.9).fill({ color: p.color, alpha: 0.28 });
-        g.circle(p.position.x, p.position.y, drawR).fill({ color: 0xffffff, alpha: 0.95 });
+        g.circle(px, py, drawR * 1.9).fill({ color: p.color, alpha: 0.28 });
+        g.circle(px, py, drawR).fill({ color: 0xffffff, alpha: 0.95 });
       }
     }
   }
@@ -940,23 +966,24 @@ export class SceneRenderer {
     game: GameState,
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
+    alpha: number,
   ): void {
     const strokeW = Math.max(1.2 / zoom, 1.0);
 
     for (let i = 0; i < game.enemies.length; i++) {
       const e = game.enemies[i];
+      const x = lerp(e.prevPosition.x, e.position.x, alpha);
+      const y = lerp(e.prevPosition.y, e.position.y, alpha);
       const cullMargin = e.type === 'boss' ? 200 : e.type === 'sniper' ? 140 : 60;
       if (
-        e.position.x < bounds.minX - cullMargin ||
-        e.position.x > bounds.maxX + cullMargin ||
-        e.position.y < bounds.minY - cullMargin ||
-        e.position.y > bounds.maxY + cullMargin
+        x < bounds.minX - cullMargin ||
+        x > bounds.maxX + cullMargin ||
+        y < bounds.minY - cullMargin ||
+        y > bounds.maxY + cullMargin
       ) {
         continue;
       }
 
-      const x = e.position.x;
-      const y = e.position.y;
       const r = Math.max(e.radius, 4.0 / zoom);
       const c = Math.cos(e.angle);
       const s = Math.sin(e.angle);
@@ -1164,12 +1191,12 @@ export class SceneRenderer {
     }
   }
 
-  private drawPlayer(g: Graphics, game: GameState, zoom: number): void {
+  private drawPlayer(g: Graphics, game: GameState, zoom: number, alpha: number): void {
     const p = game.player;
     if (p.gameOver) return;
 
-    const x = p.position.x;
-    const y = p.position.y;
+    const x = lerp(p.prevPosition.x, p.position.x, alpha);
+    const y = lerp(p.prevPosition.y, p.position.y, alpha);
     const r = Math.max(p.radius, 5 / zoom);
     const strokeW = Math.max(1.2 / zoom, 1.0);
 

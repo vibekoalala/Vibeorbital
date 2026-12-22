@@ -65,6 +65,7 @@ export function predictTrajectory(
   selectedId: string,
   horizonSeconds: number,
   config: PhysicsConfig,
+  physicsTimeScale = 1.0,
 ): TrajectoryPrediction | null {
   const selected = bodies.find((b) => b.id === selectedId);
   if (!selected) return null;
@@ -133,9 +134,10 @@ export function predictTrajectory(
     ay[i] = ayi;
   }
 
-  const rawSteps = Math.max(1, Math.ceil(horizonSeconds / BASE_PRED_DT));
+  const rawSteps = Math.max(1, Math.ceil((horizonSeconds * physicsTimeScale) / BASE_PRED_DT));
   const steps = Math.min(MAX_PRED_STEPS, rawSteps);
-  const dt = horizonSeconds / steps;
+  const realStepDt = horizonSeconds / steps;
+  const dt = realStepDt * physicsTimeScale;
   const halfDt = 0.5 * dt;
   const halfDtSq = 0.5 * dt * dt;
   const sampleStride = Math.max(1, Math.ceil(steps / MAX_STORED_POINTS));
@@ -146,7 +148,7 @@ export function predictTrajectory(
   let collision: PredictedCollision | null = null;
 
   for (let step = 1; step <= steps; step++) {
-    const t = step * dt;
+    const t = step * realStepDt;
 
     for (let i = 0; i < n; i++) {
       pax[i] = ax[i];
@@ -234,6 +236,7 @@ export function predictShipTrajectory(
   bodies: CelestialBody[],
   horizonSeconds: number,
   config: PhysicsConfig,
+  physicsTimeScale = 1.0,
 ): TrajectoryPrediction {
   const shipX = ship.position.x;
   const shipY = ship.position.y;
@@ -308,9 +311,10 @@ export function predictShipTrajectory(
     ay[i] = ayi;
   }
 
-  const rawSteps = Math.max(1, Math.ceil(horizonSeconds / BASE_PRED_DT));
+  const rawSteps = Math.max(1, Math.ceil((horizonSeconds * physicsTimeScale) / BASE_PRED_DT));
   const steps = Math.min(MAX_PRED_STEPS, rawSteps);
-  const dt = horizonSeconds / steps;
+  const realStepDt = horizonSeconds / steps;
+  const dt = realStepDt * physicsTimeScale;
   const halfDt = 0.5 * dt;
   const halfDtSq = 0.5 * dt * dt;
   const sampleStride = Math.max(1, Math.ceil(steps / MAX_STORED_POINTS));
@@ -321,7 +325,7 @@ export function predictShipTrajectory(
   let collision: PredictedCollision | null = null;
 
   for (let step = 1; step <= steps; step++) {
-    const t = step * dt;
+    const t = step * realStepDt;
 
     for (let i = 0; i < n; i++) {
       pax[i] = ax[i];

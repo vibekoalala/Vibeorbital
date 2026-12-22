@@ -431,8 +431,8 @@ export function tryTriggerWarpDash(
     }
   }
 
-  player.prevPosition.x = startX;
-  player.prevPosition.y = startY;
+  player.prevPosition.x = destX;
+  player.prevPosition.y = destY;
   player.position.x = destX;
   player.position.y = destY;
   player.velocity.x += dirX * 135;
@@ -578,6 +578,7 @@ export function stepPlayerShip(
   bodies: CelestialBody[],
   stations: Station[],
   dt: number,
+  physDt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
   sound: SoundEngine,
@@ -743,10 +744,10 @@ export function stepPlayerShip(
   const ay0 = gravityScratch.y + ty * thrustMag;
 
   // Velocity-Verlet advance
-  const halfDtSq = 0.5 * dt * dt;
-  const halfDt = 0.5 * dt;
-  player.position.x += player.velocity.x * dt + ax0 * halfDtSq;
-  player.position.y += player.velocity.y * dt + ay0 * halfDtSq;
+  const halfDtSq = 0.5 * physDt * physDt;
+  const halfDt = 0.5 * physDt;
+  player.position.x += player.velocity.x * physDt + ax0 * halfDtSq;
+  player.position.y += player.velocity.y * physDt + ay0 * halfDtSq;
 
   computeGravitationalAccelerationInto(
     player.position.x,
@@ -767,7 +768,7 @@ export function stepPlayerShip(
     const dvx = player.velocity.x - refVel.x;
     const dvy = player.velocity.y - refVel.y;
     const relSpeed = Math.hypot(dvx, dvy);
-    const maxDeltaV = getShipBrakeAccel(player) * dt;
+    const maxDeltaV = getShipBrakeAccel(player) * physDt;
 
     if (relSpeed <= maxDeltaV) {
       player.velocity.x = refVel.x;

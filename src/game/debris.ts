@@ -63,6 +63,7 @@ export function stepDebris(
   player: PlayerShip,
   bodies: CelestialBody[],
   dt: number,
+  physDt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
   state?: GameState,
@@ -83,7 +84,7 @@ export function stepDebris(
 
     d.prevPosition.x = d.position.x;
     d.prevPosition.y = d.position.y;
-    d.rotation += d.rotSpeed * dt;
+    d.rotation += d.rotSpeed * physDt;
 
     const toPlayerX = player.position.x - d.position.x;
     const toPlayerY = player.position.y - d.position.y;
@@ -126,7 +127,7 @@ export function stepDebris(
       const pullFactor = 1.1 - 0.5 * (dist / magnetRadius);
       const targetVx = player.velocity.x + (toPlayerX / dist) * magnetSpeed * pullFactor;
       const targetVy = player.velocity.y + (toPlayerY / dist) * magnetSpeed * pullFactor;
-      const blend = Math.min(1, dt * 8.5);
+      const blend = Math.min(1, physDt * 8.5);
       d.velocity.x += (targetVx - d.velocity.x) * blend;
       d.velocity.y += (targetVy - d.velocity.y) * blend;
     } else {
@@ -138,19 +139,19 @@ export function stepDebris(
         physics,
         gravityScratch,
       );
-      d.velocity.x += gravityScratch.x * 0.75 * dt;
-      d.velocity.y += gravityScratch.y * 0.75 * dt;
+      d.velocity.x += gravityScratch.x * 0.75 * physDt;
+      d.velocity.y += gravityScratch.y * 0.75 * physDt;
 
       // Gentle damping relative to player only when close, or subtle drag in orbit.
-      const damp = Math.exp(-dt * 0.12);
+      const damp = Math.exp(-physDt * 0.12);
       if (distSq < 1_200 * 1_200) {
         d.velocity.x = player.velocity.x + (d.velocity.x - player.velocity.x) * damp;
         d.velocity.y = player.velocity.y + (d.velocity.y - player.velocity.y) * damp;
       }
     }
 
-    d.position.x += d.velocity.x * dt;
-    d.position.y += d.velocity.y * dt;
+    d.position.x += d.velocity.x * physDt;
+    d.position.y += d.velocity.y * physDt;
 
     // Destroy if swallowed by a sun or black hole.
     let consumed = false;

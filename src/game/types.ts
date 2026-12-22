@@ -179,6 +179,7 @@ export interface Wormhole {
   pairId: string;
   label: string;
   position: Vec2;
+  prevPosition: Vec2;
   velocity: Vec2;
   radius: number;
   color: number;
@@ -189,6 +190,7 @@ export interface PowerUpPickup {
   id: string;
   kind: PowerUpKind;
   position: Vec2;
+  prevPosition: Vec2;
   velocity: Vec2;
   radius: number;
   age: number;

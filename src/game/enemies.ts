@@ -550,7 +550,7 @@ export function stepEnemySpawner(
   if (state.nextWaveTimer > 0) return;
 
   const diff = DIFFICULTIES[state.difficulty];
-  state.nextWaveTimer = (10 + Math.random() * 5) * diff.waveIntervalMul;
+  state.nextWaveTimer = (15 + Math.random() * 8) * diff.waveIntervalMul;
 
   let activePursuers = 0;
   for (let i = 0; i < state.enemies.length; i++) {
@@ -753,6 +753,7 @@ export function stepEnemies(
   state: GameState,
   bodies: CelestialBody[],
   dt: number,
+  physDt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
   sound: SoundEngine,
@@ -807,10 +808,10 @@ export function stepEnemies(
         physics,
         gravityScratch,
       );
-      e.velocity.x += gravityScratch.x * dt;
-      e.velocity.y += gravityScratch.y * dt;
-      e.position.x += e.velocity.x * dt;
-      e.position.y += e.velocity.y * dt;
+      e.velocity.x += gravityScratch.x * physDt;
+      e.velocity.y += gravityScratch.y * physDt;
+      e.position.x += e.velocity.x * physDt;
+      e.position.y += e.velocity.y * physDt;
       enemies[writeIdx++] = e;
       continue;
     }
@@ -846,7 +847,7 @@ export function stepEnemies(
       const safeR = Math.max(e.orbitRadius, anchor.radius + e.radius + 26);
       const circV = circularSpeed(safeR, anchor.mass, physics);
       const omega = (circV / Math.max(safeR, 1)) * e.orbitSpin;
-      e.orbitAngle += omega * dt;
+      e.orbitAngle += omega * physDt;
       targetX = anchor.position.x + Math.cos(e.orbitAngle) * safeR;
       targetY = anchor.position.y + Math.sin(e.orbitAngle) * safeR;
       targetVx = anchor.velocity.x - Math.sin(e.orbitAngle) * circV * e.orbitSpin;
@@ -1108,7 +1109,7 @@ export function stepEnemies(
           evadeAccY += ny * escapeClimb;
 
           if (closing > 0) {
-            const emergencyBrake = closing / Math.max(dt * 4, 0.06);
+            const emergencyBrake = closing / Math.max(physDt * 4, 0.06);
             evadeAccX += nx * Math.min(emergencyBrake, 2_200);
             evadeAccY += ny * Math.min(emergencyBrake, 2_200);
           }
@@ -1169,10 +1170,10 @@ export function stepEnemies(
       physics,
       gravityScratch,
     );
-    e.velocity.x += (gravityScratch.x + totalSteerX) * dt;
-    e.velocity.y += (gravityScratch.y + totalSteerY) * dt;
-    e.position.x += e.velocity.x * dt;
-    e.position.y += e.velocity.y * dt;
+    e.velocity.x += (gravityScratch.x + totalSteerX) * physDt;
+    e.velocity.y += (gravityScratch.y + totalSteerY) * physDt;
+    e.position.x += e.velocity.x * physDt;
+    e.position.y += e.velocity.y * physDt;
 
     // Orient nose: show active evasion turn when dodging an obstacle, else aim at player or velocity.
     if (strongestThreat > 0.5 && (evadeAccX * evadeAccX + evadeAccY * evadeAccY > 25)) {

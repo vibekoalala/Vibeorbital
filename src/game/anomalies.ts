@@ -382,6 +382,7 @@ export function spawnPowerup(
     id: `pu-${state.nextEntityId++}`,
     kind: chosen,
     position: { x, y },
+    prevPosition: { x, y },
     velocity: { x: vx + randRange(-24, 24), y: vy + randRange(-24, 24) },
     radius: 7.5,
     age: 0,
@@ -618,6 +619,7 @@ export function spawnWormholesForGalaxy(
         pairId: def.pairId,
         label: def.label,
         position: { x, y },
+        prevPosition: { x, y },
         velocity: {
           x: bhVx - Math.sin(angle) * vCirc,
           y: bhVy + Math.cos(angle) * vCirc,
@@ -647,6 +649,8 @@ export function stepWormholes(
 
   for (let i = 0; i < state.wormholes.length; i++) {
     const wh = state.wormholes[i];
+    wh.prevPosition.x = wh.position.x;
+    wh.prevPosition.y = wh.position.y;
     wh.phase += dt * 2.2;
 
     if (bh) {
@@ -722,6 +726,7 @@ export function stepWormholes(
 export function stepPowerups(
   state: GameState,
   dt: number,
+  physDt: number,
   effects: VisualEffectEvent[],
   sound: SoundEngine,
 ): void {
@@ -795,21 +800,24 @@ export function stepPowerups(
       continue;
     }
 
+    pu.prevPosition.x = pu.position.x;
+    pu.prevPosition.y = pu.position.y;
+
     if (!player.dockedStationId && !player.gameOver && distSq <= magnetRSq) {
       const dist = Math.sqrt(distSq) || 1;
       const targetVx = player.velocity.x + (toPx / dist) * magnetSpeed;
       const targetVy = player.velocity.y + (toPy / dist) * magnetSpeed;
-      const blend = Math.min(1, dt * 8.0);
+      const blend = Math.min(1, physDt * 8.0);
       pu.velocity.x += (targetVx - pu.velocity.x) * blend;
       pu.velocity.y += (targetVy - pu.velocity.y) * blend;
     } else {
-      const damp = Math.exp(-dt * 0.45);
+      const damp = Math.exp(-physDt * 0.45);
       pu.velocity.x *= damp;
       pu.velocity.y *= damp;
     }
 
-    pu.position.x += pu.velocity.x * dt;
-    pu.position.y += pu.velocity.y * dt;
+    pu.position.x += pu.velocity.x * physDt;
+    pu.position.y += pu.velocity.y * physDt;
     state.powerups[writeIdx++] = pu;
   }
 

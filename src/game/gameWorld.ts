@@ -184,6 +184,7 @@ export function stepGameWorld(
   bodies: CelestialBody[],
   destroyedBodyIds: Set<string>,
   dt: number,
+  physDt: number,
   physics: PhysicsConfig,
   sound: SoundEngine,
 ): VisualEffectEvent[] {
@@ -229,18 +230,18 @@ export function stepGameWorld(
     }
   }
 
-  stepStations(state.stations, bodies, dt, physics, destroyedBodyIds, effects);
-  stepWormholes(state, bodies, dt, physics, effects, sound);
-  stepAsteroids(state, bodies, dt, physics, effects);
-  stepPlayerShip(state, controls, bodies, state.stations, dt, physics, effects, sound);
+  stepStations(state.stations, bodies, physDt, physics, destroyedBodyIds, effects);
+  stepWormholes(state, bodies, physDt, physics, effects, sound);
+  stepAsteroids(state, bodies, physDt, physics, effects);
+  stepPlayerShip(state, controls, bodies, state.stations, dt, physDt, physics, effects, sound);
   tryFirePlayerWeapon(state, controls.firing, sound);
   stepPlayerDrones(state, dt, effects, sound);
   stepEnemySpawner(state, bodies, dt);
-  stepEnemies(state, bodies, dt, physics, effects, sound);
-  stepProjectiles(state, bodies, dt, physics, effects, sound);
-  stepPowerups(state, dt, effects, sound);
+  stepEnemies(state, bodies, dt, physDt, physics, effects, sound);
+  stepProjectiles(state, bodies, physDt, physics, effects, sound);
+  stepPowerups(state, dt, physDt, effects, sound);
 
-  const collected = stepDebris(state.debris, state.player, bodies, dt, physics, effects, state);
+  const collected = stepDebris(state.debris, state.player, bodies, dt, physDt, physics, effects, state);
   if (collected > 0) {
     state.player.score += collected * 2;
     sound.playPickup(state.player.comboCount);
@@ -399,8 +400,12 @@ export function undockFromStation(state: GameState): void {
     const st = state.stations.find((s) => s.id === stId);
     if (st) {
       const outAngle = state.player.angle;
-      state.player.position.x = st.position.x + Math.cos(outAngle) * (st.radius + 14);
-      state.player.position.y = st.position.y + Math.sin(outAngle) * (st.radius + 14);
+      const ux = st.position.x + Math.cos(outAngle) * (st.radius + 14);
+      const uy = st.position.y + Math.sin(outAngle) * (st.radius + 14);
+      state.player.prevPosition.x = ux;
+      state.player.prevPosition.y = uy;
+      state.player.position.x = ux;
+      state.player.position.y = uy;
       state.player.velocity.x = st.velocity.x + Math.cos(outAngle) * 18;
       state.player.velocity.y = st.velocity.y + Math.sin(outAngle) * 18;
     }
