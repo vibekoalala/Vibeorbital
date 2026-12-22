@@ -31,6 +31,9 @@ export class CameraController {
   private lastPanY = 0;
   private savedFlightZoom = DEFAULT_FLIGHT_ZOOM;
   private isGalaxyView = false;
+  private shakeIntensity = 0;
+  private shakeOffsetX = 0;
+  private shakeOffsetY = 0;
 
   private readonly onPointerDownBound: (e: PointerEvent) => void;
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
@@ -116,6 +119,14 @@ export class CameraController {
     this.zoom = clamp(minDim / 60_000, MIN_ZOOM, MAX_ZOOM);
   }
 
+  public isInGalaxyView(): boolean {
+    return this.isGalaxyView;
+  }
+
+  public addShake(intensity: number): void {
+    this.shakeIntensity = Math.min(28, this.shakeIntensity + Math.max(0, intensity));
+  }
+
   public toggleGalaxyView(screenW: number, screenH: number, shipPos: Vec2): void {
     if (this.isGalaxyView) {
       this.recenterOnShip(shipPos);
@@ -135,6 +146,18 @@ export class CameraController {
         this.y += (shipPos.y - this.y) * lerp;
       }
     }
+
+    this.shakeIntensity = Math.max(
+      0,
+      this.shakeIntensity - realDt * 24 - this.shakeIntensity * realDt * 5.5,
+    );
+    if (this.shakeIntensity < 0.1) {
+      this.shakeOffsetX = 0;
+      this.shakeOffsetY = 0;
+    } else {
+      this.shakeOffsetX = (Math.random() * 2 - 1) * this.shakeIntensity;
+      this.shakeOffsetY = (Math.random() * 2 - 1) * this.shakeIntensity;
+    }
   }
 
   public getAimWorldPos(screenW: number, screenH: number): Vec2 {
@@ -143,7 +166,10 @@ export class CameraController {
 
   public applyToContainer(world: Container, screenW: number, screenH: number): void {
     world.scale.set(this.zoom);
-    world.position.set(screenW * 0.5 - this.x * this.zoom, screenH * 0.5 - this.y * this.zoom);
+    world.position.set(
+      screenW * 0.5 - this.x * this.zoom + this.shakeOffsetX,
+      screenH * 0.5 - this.y * this.zoom + this.shakeOffsetY,
+    );
   }
 
   public screenToWorld(sx: number, sy: number, screenW: number, screenH: number): Vec2 {

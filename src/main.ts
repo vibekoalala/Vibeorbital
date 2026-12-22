@@ -1,6 +1,14 @@
 import './style.css';
 import { Application } from 'pixi.js';
+import { SoundEngine } from './audio/soundEngine';
 import { WEAPON_ORDER } from './game/catalog';
+import {
+  abandonActiveContract,
+  acceptContract,
+  buyCommodity,
+  executeHyperdriveJump,
+  sellCommodity,
+} from './game/economy';
 import {
   buyOrEquipWeapon,
   buyUpgrade,
@@ -11,7 +19,17 @@ import {
   tickAlerts,
   undockFromStation,
 } from './game/gameWorld';
-import type { GameState, PlayerControlsState, UpgradeId, WeaponId } from './game/types';
+import { loadRecords, pushAlert, saveRecords, type PersistentRecords } from './game/progression';
+import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/ship';
+import type {
+  CommodityId,
+  Contract,
+  GameState,
+  PlayerControlsState,
+  Station,
+  UpgradeId,
+  WeaponId,
+} from './game/types';
 import { pushTrailPoint, type CelestialBody } from './simulation/body';
 import { resolveCollisionsAndEscapes } from './simulation/collisions';
 import {
@@ -26,7 +44,9 @@ import { computeAccelerations, stepVelocityVerlet, type PhysicsConfig } from './
 import { predictShipTrajectory, type TrajectoryPrediction } from './simulation/prediction';
 import { CameraController } from './render/camera';
 import { SceneRenderer } from './render/sceneRenderer';
+import { GameOverModalController } from './ui/gameOverModal';
 import { HudController } from './ui/hud';
+import { MinimapController } from './ui/minimap';
 import { ShopModalController } from './ui/shopModal';
 
 const FIXED_DT = 1 / 120;
@@ -52,6 +72,9 @@ async function main(): Promise<void> {
     autoDensity: true,
   });
   container.appendChild(app.canvas);
+
+  const records: PersistentRecords = loadRecords();
+  const sound = new SoundEngine(records.muted);
 
   const renderer = new SceneRenderer(app);
   const camera = new CameraController(app.canvas, {
@@ -82,6 +105,8 @@ async function main(): Promise<void> {
   let plannedNextSystemSize = rollNextSystemMargin();
   let hudStatsElapsed = 0;
   let cachedPrediction: TrajectoryPrediction | null = null;
+  let isNewRecordThisRun = false;
+  let wasGameOver = false;
 
   const pressedKeys = new Set<string>();
   const controls: PlayerControlsState = {
@@ -109,7 +134,7 @@ async function main(): Promise<void> {
   }
 
   function syncControls(): void {
-    if (gameState.shopOpen || paused) {
+    if (gameState.shopOpen || paused || gameState.player.gameOver) {
       controls.up = false;
       controls.down = false;
       controls.left = false;
@@ -143,8 +168,30 @@ async function main(): Promise<void> {
     return `Création ${remaining.toFixed(1)} s`;
   }
 
+  function checkAndSaveRecords(): void {
+    let dirty = false;
+    if (gameState.player.score > records.bestScore) {
+      records.bestScore = gameState.player.score;
+      isNewRecordThisRun = true;
+      dirty = true;
+    }
+    if (gameState.player.totalKills > records.bestKills) {
+      records.bestKills = gameState.player.totalKills;
+      dirty = true;
+    }
+    if (gameState.discoveredSystems.size > records.bestSystems) {
+      records.bestSystems = gameState.discoveredSystems.size;
+      dirty = true;
+    }
+    if (dirty) {
+      saveRecords(records);
+    }
+  }
+
   let hud: HudController;
   let shopModal: ShopModalController;
+  let minimap: MinimapController;
+  let gameOverModal: GameOverModalController;
 
   function refreshStats(): void {
     let suns = 0;
@@ -177,41 +224,129 @@ async function main(): Promise<void> {
   }
 
   function tryDockOrUndock(): void {
+    if (gameState.player.gameOver) return;
     if (gameState.shopOpen) {
       undockFromStation(gameState);
       shopModal.sync(gameState);
-      hud.updateGameHud(gameState);
+      hud.updateGameHud(gameState, bodies);
       return;
     }
 
     const fx: ReturnType<typeof stepGameWorld> = [];
-    if (dockAtNearestStation(gameState, fx)) {
+    if (dockAtNearestStation(gameState, bodies, fx, sound)) {
       renderer.addEffects(fx);
       clearAllInputs();
       shopModal.sync(gameState);
-      hud.updateGameHud(gameState);
+      hud.updateGameHud(gameState, bodies);
     }
   }
 
   function handleSelectWeapon(id: WeaponId): void {
     if (gameState.shopOpen) {
-      buyOrEquipWeapon(gameState, id);
+      buyOrEquipWeapon(gameState, id, sound);
       shopModal.sync(gameState);
     } else if (gameState.player.ownedWeapons.includes(id)) {
       gameState.player.equippedWeapon = id;
     }
-    hud.updateGameHud(gameState);
+    hud.updateGameHud(gameState, bodies);
   }
 
   function handleBuyUpgrade(id: UpgradeId): void {
-    buyUpgrade(gameState, id);
+    buyUpgrade(gameState, id, sound);
     shopModal.sync(gameState);
-    hud.updateGameHud(gameState);
+    hud.updateGameHud(gameState, bodies);
   }
 
-  function resetSimulation(): void {
+  function handleBuyCommodity(id: CommodityId, qty: number): void {
+    const st = gameState.player.dockedStationId
+      ? gameState.stations.find((s) => s.id === gameState.player.dockedStationId)
+      : undefined;
+    if (!st) return;
+    buyCommodity(gameState, st, id, qty, sound);
+    shopModal.sync(gameState);
+    hud.updateGameHud(gameState, bodies);
+  }
+
+  function handleSellCommodity(id: CommodityId, qty: number): void {
+    const st = gameState.player.dockedStationId
+      ? gameState.stations.find((s) => s.id === gameState.player.dockedStationId)
+      : undefined;
+    if (!st) return;
+    sellCommodity(gameState, st, id, qty, sound);
+    shopModal.sync(gameState);
+    hud.updateGameHud(gameState, bodies);
+  }
+
+  function handleAcceptContract(contract: Contract): void {
+    acceptContract(gameState, contract, bodies, physicsConfig, sound);
+    shopModal.sync(gameState);
+    hud.updateGameHud(gameState, bodies);
+  }
+
+  function handleAbandonContract(): void {
+    abandonActiveContract(gameState);
+    shopModal.sync(gameState);
+    hud.updateGameHud(gameState, bodies);
+  }
+
+  function handleHyperdriveJump(targetStation: Station): void {
+    const fx: ReturnType<typeof stepGameWorld> = [];
+    if (executeHyperdriveJump(gameState, targetStation, fx, sound)) {
+      renderer.addEffects(fx);
+      camera.snapToShip(gameState.player.position);
+      shopModal.sync(gameState);
+      hud.updateGameHud(gameState, bodies);
+    }
+  }
+
+  function handleToggleInvincible(): void {
+    const next = !gameState.player.invincible;
+    gameState.player.invincible = next;
+    records.preferInvincible = next;
+    saveRecords(records);
+    pushAlert(
+      gameState,
+      next ? 'Mode Invincible (Bac à sable) activé.' : 'Mode Survie activé — boucliers et coque actifs !',
+      next ? 'info' : 'warning',
+      3.0,
+    );
+    hud.updateGameHud(gameState, bodies);
+  }
+
+  function handleToggleMute(): boolean {
+    const muted = sound.toggleMute();
+    records.muted = muted;
+    saveRecords(records);
+    hud.setMuted(muted);
+    return muted;
+  }
+
+  function handleWarpDash(): void {
+    if (gameState.shopOpen || paused || gameState.player.gameOver) return;
+    const aim = camera.getAimWorldPos(app.screen.width, app.screen.height);
+    const fx: ReturnType<typeof stepGameWorld> = [];
+    if (tryTriggerWarpDash(gameState, aim.x, aim.y, bodies, fx, sound)) {
+      renderer.addEffects(fx);
+    }
+  }
+
+  function handleEmpNova(): void {
+    if (gameState.shopOpen || paused || gameState.player.gameOver) return;
+    const fx: ReturnType<typeof stepGameWorld> = [];
+    if (tryTriggerEmpNova(gameState, fx, sound)) {
+      renderer.addEffects(fx);
+    }
+  }
+
+  function resetSimulation(forceInvincible?: boolean): void {
     clearAllInputs();
     renderer.clearAll();
+
+    const preferInv = typeof forceInvincible === 'boolean' ? forceInvincible : records.preferInvincible;
+    if (typeof forceInvincible === 'boolean') {
+      records.preferInvincible = forceInvincible;
+      saveRecords(records);
+    }
 
     bodies = createGalaxy({
       targetObjectCount,
@@ -223,7 +358,7 @@ async function main(): Promise<void> {
       pushTrailPoint(bodies[i].trail, bodies[i].position.x, bodies[i].position.y);
     }
 
-    gameState = createGameState(bodies, physicsConfig);
+    gameState = createGameState(bodies, physicsConfig, preferInv);
 
     simTime = 0;
     accumulator = 0;
@@ -234,21 +369,54 @@ async function main(): Promise<void> {
     plannedNextSystemSize = rollNextSystemMargin();
     cachedPrediction = null;
     hudStatsElapsed = 0;
+    isNewRecordThisRun = false;
+    wasGameOver = false;
 
     renderer.syncBodies(bodies);
     camera.snapToShip(gameState.player.position, true);
     shopModal.sync(gameState);
-    hud.updateGameHud(gameState);
+    gameOverModal.sync(gameState, records, false);
+    hud.updateGameHud(gameState, bodies);
     refreshStats();
   }
+
+  minimap = new MinimapController({
+    onSetWaypoint: (wp) => {
+      gameState.customWaypoint = wp;
+    },
+  });
+
+  gameOverModal = new GameOverModalController({
+    onRestartSurvival: () => {
+      resetSimulation(false);
+    },
+    onContinueInvincible: () => {
+      gameState.player.invincible = true;
+      gameState.player.gameOver = false;
+      gameState.player.hull = gameState.player.maxHull;
+      gameState.player.shield = gameState.player.maxShield;
+      gameState.player.energy = gameState.player.maxEnergy;
+      wasGameOver = false;
+      records.preferInvincible = true;
+      saveRecords(records);
+      pushAlert(gameState, 'Reprise en mode Invincible — bon vol !', 'info', 3.4);
+      gameOverModal.sync(gameState, records, isNewRecordThisRun);
+      hud.updateGameHud(gameState, bodies);
+    },
+  });
 
   shopModal = new ShopModalController({
     onSelectWeapon: handleSelectWeapon,
     onBuyUpgrade: handleBuyUpgrade,
+    onBuyCommodity: handleBuyCommodity,
+    onSellCommodity: handleSellCommodity,
+    onAcceptContract: handleAcceptContract,
+    onAbandonContract: handleAbandonContract,
+    onHyperdriveJump: handleHyperdriveJump,
     onUndock: () => {
       undockFromStation(gameState);
       shopModal.sync(gameState);
-      hud.updateGameHud(gameState);
+      hud.updateGameHud(gameState, bodies);
     },
   });
 
@@ -260,6 +428,7 @@ async function main(): Promise<void> {
       blackHoleMassScale,
       predictionDuration,
       trailOpacity,
+      muted: sound.isMuted(),
     },
     {
       onTogglePause: () => {
@@ -275,6 +444,11 @@ async function main(): Promise<void> {
       onReset: () => {
         resetSimulation();
       },
+      onToggleInvincible: handleToggleInvincible,
+      onToggleMute: handleToggleMute,
+      onTriggerWarp: handleWarpDash,
+      onTriggerEmp: handleEmpNova,
+      onAbandonContract: handleAbandonContract,
       onSpeedChange: (speed) => {
         timeScale = speed;
       },
@@ -309,18 +483,55 @@ async function main(): Promise<void> {
     },
   );
 
+  // Unlock Web Audio on first user interaction
+  window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
+
   // Keyboard flight & action controls (physical e.code supports both AZERTY ZQSD and QWERTY WASD).
   window.addEventListener('keydown', (e) => {
+    sound.unlock();
+
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
       return;
     }
 
-    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    if (
+      e.code === 'Space' ||
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight' ||
+      e.code === 'Tab'
+    ) {
       e.preventDefault();
     }
 
     if (e.repeat) return;
+
+    if (e.code === 'Tab') {
+      minimap.toggleMode();
+      return;
+    }
+
+    if (e.key.toLowerCase() === 'm') {
+      handleToggleMute();
+      return;
+    }
+
+    if (e.code === 'KeyI') {
+      handleToggleInvincible();
+      return;
+    }
+
+    if (e.code === 'KeyX') {
+      handleWarpDash();
+      return;
+    }
+
+    if (e.code === 'KeyC') {
+      handleEmpNova();
+      return;
+    }
 
     if (e.code === 'KeyE') {
       tryDockOrUndock();
@@ -330,7 +541,7 @@ async function main(): Promise<void> {
     if (e.code === 'Escape' && gameState.shopOpen) {
       undockFromStation(gameState);
       shopModal.sync(gameState);
-      hud.updateGameHud(gameState);
+      hud.updateGameHud(gameState, bodies);
       return;
     }
 
@@ -356,7 +567,7 @@ async function main(): Promise<void> {
         const wId = WEAPON_ORDER[idx];
         if (gameState.player.ownedWeapons.includes(wId)) {
           gameState.player.equippedWeapon = wId;
-          hud.updateGameHud(gameState);
+          hud.updateGameHud(gameState, bodies);
         }
       }
       return;
@@ -399,6 +610,19 @@ async function main(): Promise<void> {
           totalSupernovas += colResult.supernovasCount;
         }
 
+        if (colResult.supernovasCount > 0) {
+          for (let i = 0; i < colResult.effects.length; i++) {
+            const ev = colResult.effects[i];
+            if (ev.kind === 'supernova') {
+              const dist = Math.hypot(ev.x - camera.x, ev.y - camera.y);
+              sound.playSupernova(dist);
+              if (dist < 2_500) {
+                camera.addShake(Math.max(4, 16 * (1 - dist / 2_500)));
+              }
+            }
+          }
+        }
+
         if (colResult.effects.length > 0) {
           renderer.addEffects(colResult.effects);
         }
@@ -414,9 +638,15 @@ async function main(): Promise<void> {
           colResult.destroyedIds,
           FIXED_DT,
           physicsConfig,
+          sound,
         );
         if (gameFx.length > 0) {
           renderer.addEffects(gameFx);
+        }
+
+        if (gameState.pendingShake > 0) {
+          camera.addShake(gameState.pendingShake);
+          gameState.pendingShake = 0;
         }
 
         // Emergent auto-respawn when body deficit allows a new star system.
@@ -429,7 +659,7 @@ async function main(): Promise<void> {
               const sb = spawned.spawnedBodies[i];
               pushTrailPoint(sb.trail, sb.position.x, sb.position.y);
             }
-            onNewStarSystemSpawned(gameState, spawned.spawnedBodies, physicsConfig);
+            onNewStarSystemSpawned(gameState, spawned.spawnedBodies, bodies, physicsConfig);
             renderer.syncBodies(bodies);
             renderer.addEffects([spawned.event]);
             respawnTimer = 0;
@@ -449,11 +679,13 @@ async function main(): Promise<void> {
             const b = bodies[i];
             pushTrailPoint(b.trail, b.position.x, b.position.y);
           }
-          pushTrailPoint(
-            gameState.player.trail,
-            gameState.player.position.x,
-            gameState.player.position.y,
-          );
+          if (!gameState.player.gameOver) {
+            pushTrailPoint(
+              gameState.player.trail,
+              gameState.player.position.x,
+              gameState.player.position.y,
+            );
+          }
         }
       }
 
@@ -462,10 +694,16 @@ async function main(): Promise<void> {
       }
     }
 
+    if (gameState.player.gameOver && !wasGameOver) {
+      wasGameOver = true;
+      checkAndSaveRecords();
+      gameOverModal.sync(gameState, records, isNewRecordThisRun);
+    }
+
     camera.update(realDt, gameState.player.position);
 
     // Always compute forward trajectory prediction for the player ship.
-    if (!gameState.player.dockedStationId) {
+    if (!gameState.player.dockedStationId && !gameState.player.gameOver) {
       cachedPrediction = predictShipTrajectory(
         gameState.player,
         bodies,
@@ -477,11 +715,13 @@ async function main(): Promise<void> {
     }
 
     renderer.render(realDt, bodies, gameState, camera, cachedPrediction);
-    hud.updateGameHud(gameState);
+    minimap.render(bodies, gameState);
+    hud.updateGameHud(gameState, bodies);
 
     hudStatsElapsed += realDt;
     if (hudStatsElapsed >= HUD_STATS_INTERVAL_SEC) {
       hudStatsElapsed = 0;
+      checkAndSaveRecords();
       refreshStats();
     }
   });

@@ -2,6 +2,7 @@ import type { CelestialBody, Vec2 } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
 import { getDockTolerances } from './catalog';
+import { createStationMarket, SPECIALTY_ORDER } from './economy';
 import type { DockingStatus, PlayerShip, Station } from './types';
 
 const STATION_RADIUS = 11;
@@ -47,11 +48,17 @@ function createStationAroundPlanet(
   const px = planet.position.x + relX;
   const py = planet.position.y + relY;
   const prefix = STATION_PREFIXES[idIndex % STATION_PREFIXES.length];
+  const specialty = SPECIALTY_ORDER[idIndex % SPECIALTY_ORDER.length];
 
   return {
     id: `st-${idIndex}`,
     name: `${prefix} ${planet.name}`,
     hostPlanetId: planet.id,
+    systemName: planet.systemName ?? '',
+    specialty,
+    discovered: false,
+    market: createStationMarket(specialty),
+    contracts: [],
     orbitRadius,
     orbitAngle,
     orbitSpin,

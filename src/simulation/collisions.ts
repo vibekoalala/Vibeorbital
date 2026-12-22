@@ -13,7 +13,12 @@ export type VisualEffectKind =
   | 'pickup'
   | 'dock'
   | 'shield_hit'
-  | 'bullet_impact';
+  | 'bullet_impact'
+  | 'emp_nova'
+  | 'warp_flash'
+  | 'singularity'
+  | 'slingshot'
+  | 'asteroid_break';
 
 export interface VisualEffectEvent {
   kind: VisualEffectKind;

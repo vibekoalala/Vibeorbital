@@ -1,6 +1,8 @@
+import type { SoundEngine } from '../audio/soundEngine';
 import { createTrailBuffer, pushTrailPoint, type CelestialBody, type Vec2 } from '../simulation/body';
 import { minSegmentDistanceSq, type VisualEffectEvent } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
+import { damageAsteroid, maybeSpawnEnemyPowerup } from './anomalies';
 import {
   getDamageMultiplier,
   getFireRateMultiplier,
@@ -8,20 +10,42 @@ import {
   WEAPONS,
 } from './catalog';
 import { spawnDebrisFromEnemy } from './debris';
+import { registerEnemyKillScore } from './progression';
+import { applyDamageToPlayer } from './ship';
 import type { Enemy, GameState, Projectile } from './types';
 
-const MAX_PROJECTILES = 220;
+const MAX_PROJECTILES = 240;
 const gravityScratch: Vec2 = { x: 0, y: 0 };
+
+function getEnemyScoreValue(enemy: Enemy): number {
+  switch (enemy.type) {
+    case 'boss':
+      return 800;
+    case 'dreadnought':
+      return 220;
+    case 'gunship':
+      return 110;
+    case 'sniper':
+      return 95;
+    case 'interceptor':
+      return 60;
+    default:
+      return 30;
+  }
+}
 
 function destroyEnemy(
   state: GameState,
   enemy: Enemy,
   effects: VisualEffectEvent[],
+  sound: SoundEngine,
 ): void {
   if (enemy.hp > 0) return;
   enemy.hp = 0;
   state.player.totalKills++;
+  registerEnemyKillScore(state, getEnemyScoreValue(enemy), enemy.position.x, enemy.position.y);
   spawnDebrisFromEnemy(enemy, state.debris, () => `db-${state.nextEntityId++}`);
+  maybeSpawnEnemyPowerup(state, enemy);
   effects.push({
     kind: 'enemy_explode',
     x: enemy.position.x,
@@ -30,23 +54,41 @@ function destroyEnemy(
     maxRadius: enemy.radius * 5.2 + 12,
     color: enemy.color,
     secondaryColor: 0xffd166,
-    duration: enemy.type === 'dreadnought' ? 0.85 : 0.48,
+    duration: enemy.type === 'boss' ? 1.15 : enemy.type === 'dreadnought' ? 0.85 : 0.48,
   });
+  const dist = Math.hypot(
+    enemy.position.x - state.player.position.x,
+    enemy.position.y - state.player.position.y,
+  );
+  sound.playExplosion(enemy.type === 'boss' ? 2.2 : enemy.type === 'dreadnought' ? 1.5 : 0.9, dist);
+  if (enemy.type === 'boss') {
+    state.pendingShake = Math.max(state.pendingShake, 16);
+  } else if (enemy.type === 'dreadnought') {
+    state.pendingShake = Math.max(state.pendingShake, 7);
+  }
 }
 
 export function tryFirePlayerWeapon(
   state: GameState,
   isFiring: boolean,
+  sound: SoundEngine,
 ): void {
   const player = state.player;
-  if (!isFiring || state.shopOpen || player.dockedStationId || player.fireCooldown > 0) {
+  if (
+    !isFiring ||
+    player.gameOver ||
+    state.shopOpen ||
+    player.dockedStationId ||
+    player.fireCooldown > 0
+  ) {
     return;
   }
 
   const spec = WEAPONS[player.equippedWeapon];
   const dmgMul = getDamageMultiplier(player);
   const speedMul = getMuzzleSpeedMultiplier(player);
-  const rateMul = getFireRateMultiplier(player);
+  const overdriveMul = player.overdriveTimer > 0 ? 1.45 : 1.0;
+  const rateMul = getFireRateMultiplier(player) * overdriveMul;
 
   const forwardX = Math.cos(player.angle);
   const forwardY = Math.sin(player.angle);
@@ -92,8 +134,10 @@ export function tryFirePlayerWeapon(
       color: spec.color,
       pierceLeft: spec.pierce,
       splashRadius: spec.splashRadius,
+      homingTurnRate: spec.homingTurnRate ?? 0,
+      vortexPullRadius: spec.vortexPullRadius ?? 0,
       hitEnemyIds: new Set(),
-      trail: createTrailBuffer(28),
+      trail: createTrailBuffer(spec.id === 'singularity_cannon' ? 32 : 28),
     };
     pushTrailPoint(proj.trail, sx, sy);
     state.projectiles.push(proj);
@@ -104,6 +148,7 @@ export function tryFirePlayerWeapon(
   }
 
   player.fireCooldown = 1 / (spec.fireRate * rateMul);
+  sound.playShoot(spec.id);
 }
 
 function triggerSplashDamage(
@@ -115,17 +160,25 @@ function triggerSplashDamage(
   primaryEnemyId: string | null,
   color: number,
   effects: VisualEffectEvent[],
+  sound: SoundEngine,
+  isSingularity = false,
 ): void {
   effects.push({
-    kind: 'enemy_explode',
+    kind: isSingularity ? 'singularity' : 'enemy_explode',
     x,
     y,
-    radius: 8,
+    radius: isSingularity ? 12 : 8,
     maxRadius: splashRadius,
     color,
-    secondaryColor: 0xffe5b4,
-    duration: 0.42,
+    secondaryColor: isSingularity ? 0x56cfe1 : 0xffe5b4,
+    duration: isSingularity ? 0.62 : 0.42,
   });
+
+  if (isSingularity) {
+    state.pendingShake = Math.max(state.pendingShake, 8);
+    const dist = Math.hypot(x - state.player.position.x, y - state.player.position.y);
+    sound.playExplosion(1.6, dist);
+  }
 
   const rSq = splashRadius * splashRadius;
   for (let i = 0; i < state.enemies.length; i++) {
@@ -141,8 +194,18 @@ function triggerSplashDamage(
       e.hitFlashTimer = 0.14;
       e.alerted = true;
       if (e.hp <= 0) {
-        destroyEnemy(state, e, effects);
+        destroyEnemy(state, e, effects, sound);
       }
+    }
+  }
+
+  for (let i = 0; i < state.asteroids.length; i++) {
+    const a = state.asteroids[i];
+    if (a.hp <= 0) continue;
+    const dx = a.position.x - x;
+    const dy = a.position.y - y;
+    if (dx * dx + dy * dy <= rSq) {
+      damageAsteroid(state, a, damage * 0.85, effects, sound);
     }
   }
 }
@@ -153,19 +216,115 @@ export function stepProjectiles(
   dt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
+  sound: SoundEngine,
 ): void {
   const player = state.player;
   const projectiles = state.projectiles;
   const enemies = state.enemies;
   let writeIdx = 0;
 
+  // Track active singularity projectiles so we can pull enemy bolts inside them
+  const consumedEnemyProjIds = new Set<string>();
+
   for (let i = 0; i < projectiles.length; i++) {
     const p = projectiles[i];
+    if (consumedEnemyProjIds.has(p.id)) continue;
+
     p.age += dt;
-    if (p.age >= p.maxAge) continue;
+    if (p.age >= p.maxAge) {
+      if (p.vortexPullRadius > 0 && p.owner === 'player') {
+        triggerSplashDamage(
+          state,
+          p.position.x,
+          p.position.y,
+          p.splashRadius,
+          p.damage * 1.15,
+          null,
+          p.color,
+          effects,
+          sound,
+          true,
+        );
+      }
+      continue;
+    }
 
     p.prevPosition.x = p.position.x;
     p.prevPosition.y = p.position.y;
+
+    // Homing steering for seeker missiles
+    if (p.homingTurnRate > 0 && p.owner === 'player') {
+      let bestEnemy: Enemy | null = null;
+      let bestDistSq = 520 * 520;
+      for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
+        const e = enemies[eIdx];
+        if (e.hp <= 0) continue;
+        const dSq = (e.position.x - p.position.x) ** 2 + (e.position.y - p.position.y) ** 2;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestEnemy = e;
+        }
+      }
+      if (bestEnemy) {
+        const spd = Math.hypot(p.velocity.x, p.velocity.y) || 1;
+        const curA = Math.atan2(p.velocity.y, p.velocity.x);
+        const targetA = Math.atan2(
+          bestEnemy.position.y - p.position.y,
+          bestEnemy.position.x - p.position.x,
+        );
+        let diff = targetA - curA;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const maxTurn = p.homingTurnRate * dt;
+        const clamped = Math.max(-maxTurn, Math.min(maxTurn, diff));
+        const nextA = curA + clamped;
+        p.velocity.x = Math.cos(nextA) * spd;
+        p.velocity.y = Math.sin(nextA) * spd;
+      }
+    }
+
+    // Singularity vortex attraction field
+    if (p.vortexPullRadius > 0 && p.owner === 'player') {
+      const pullRSq = p.vortexPullRadius * p.vortexPullRadius;
+      for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
+        const e = enemies[eIdx];
+        if (e.hp <= 0) continue;
+        const dx = p.position.x - e.position.x;
+        const dy = p.position.y - e.position.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < pullRSq && dSq > 16) {
+          const d = Math.sqrt(dSq);
+          const f = 380 * (1 - d / p.vortexPullRadius * 0.45);
+          e.velocity.x += (dx / d) * f * dt;
+          e.velocity.y += (dy / d) * f * dt;
+        }
+      }
+      for (let dIdx = 0; dIdx < state.debris.length; dIdx++) {
+        const db = state.debris[dIdx];
+        const dx = p.position.x - db.position.x;
+        const dy = p.position.y - db.position.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < pullRSq && dSq > 16) {
+          const d = Math.sqrt(dSq);
+          db.velocity.x += (dx / d) * 420 * dt;
+          db.velocity.y += (dy / d) * 420 * dt;
+        }
+      }
+      for (let oIdx = 0; oIdx < projectiles.length; oIdx++) {
+        const ep = projectiles[oIdx];
+        if (ep.owner !== 'enemy' || consumedEnemyProjIds.has(ep.id)) continue;
+        const dx = p.position.x - ep.position.x;
+        const dy = p.position.y - ep.position.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= 22 * 22) {
+          consumedEnemyProjIds.add(ep.id);
+        } else if (dSq < pullRSq && dSq > 16) {
+          const d = Math.sqrt(dSq);
+          ep.velocity.x += (dx / d) * 480 * dt;
+          ep.velocity.y += (dy / d) * 480 * dt;
+        }
+      }
+    }
 
     // Gravity-following ballistic integration.
     computeGravitationalAccelerationInto(
@@ -205,6 +364,8 @@ export function stepProjectiles(
             null,
             p.color,
             effects,
+            sound,
+            p.vortexPullRadius > 0,
           );
         } else {
           effects.push({
@@ -223,7 +384,7 @@ export function stepProjectiles(
     }
     if (hitBody) continue;
 
-    // 2. Player projectile vs enemies.
+    // 2. Player projectile vs enemies & asteroids.
     if (p.owner === 'player') {
       let consumed = false;
       for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
@@ -243,7 +404,7 @@ export function stepProjectiles(
           e.hitFlashTimer = 0.14;
           e.alerted = true;
 
-          if (p.splashRadius > 0) {
+          if (p.splashRadius > 0 && p.vortexPullRadius <= 0) {
             triggerSplashDamage(
               state,
               p.position.x,
@@ -253,6 +414,7 @@ export function stepProjectiles(
               e.id,
               p.color,
               effects,
+              sound,
             );
           } else {
             effects.push({
@@ -265,10 +427,11 @@ export function stepProjectiles(
               secondaryColor: 0xffffff,
               duration: 0.2,
             });
+            sound.playHit();
           }
 
           if (e.hp <= 0) {
-            destroyEnemy(state, e, effects);
+            destroyEnemy(state, e, effects, sound);
           }
 
           p.pierceLeft--;
@@ -279,8 +442,44 @@ export function stepProjectiles(
         }
       }
       if (consumed) continue;
-    } else if (!player.dockedStationId) {
-      // 3. Enemy projectile vs invincible player.
+
+      // Minable asteroid hits
+      for (let aIdx = 0; aIdx < state.asteroids.length; aIdx++) {
+        const a = state.asteroids[aIdx];
+        if (a.hp <= 0 || p.hitEnemyIds.has(a.id)) continue;
+        const radSum = p.radius + a.radius + 1.5;
+        const distSq = minSegmentDistanceSq(
+          p.prevPosition,
+          p.position,
+          a.prevPosition,
+          a.position,
+        );
+        if (distSq <= radSum * radSum) {
+          p.hitEnemyIds.add(a.id);
+          damageAsteroid(state, a, p.damage, effects, sound);
+          if (p.splashRadius > 0 && p.vortexPullRadius <= 0) {
+            triggerSplashDamage(
+              state,
+              p.position.x,
+              p.position.y,
+              p.splashRadius,
+              p.damage,
+              null,
+              p.color,
+              effects,
+              sound,
+            );
+          }
+          p.pierceLeft--;
+          if (p.pierceLeft <= 0) {
+            consumed = true;
+            break;
+          }
+        }
+      }
+      if (consumed) continue;
+    } else if (!player.dockedStationId && !player.gameOver) {
+      // 3. Enemy projectile vs player.
       const radSum = p.radius + player.radius + 2.0;
       const distSq = minSegmentDistanceSq(
         p.prevPosition,
@@ -289,19 +488,7 @@ export function stepProjectiles(
         player.position,
       );
       if (distSq <= radSum * radSum) {
-        if (player.shieldFlashTimer <= 0.05) {
-          effects.push({
-            kind: 'shield_hit',
-            x: p.position.x,
-            y: p.position.y,
-            radius: player.radius * 1.2,
-            maxRadius: player.radius * 4.2,
-            color: 0x64dfdf,
-            secondaryColor: 0xffffff,
-            duration: 0.28,
-          });
-        }
-        player.shieldFlashTimer = 0.2;
+        applyDamageToPlayer(state, p.damage, p.position.x, p.position.y, effects, sound);
         continue;
       }
     }
@@ -310,6 +497,17 @@ export function stepProjectiles(
   }
 
   projectiles.length = writeIdx;
+
+  // Compact projectiles eaten by singularities after main pass
+  if (consumedEnemyProjIds.size > 0) {
+    let w2 = 0;
+    for (let i = 0; i < projectiles.length; i++) {
+      if (!consumedEnemyProjIds.has(projectiles[i].id)) {
+        projectiles[w2++] = projectiles[i];
+      }
+    }
+    projectiles.length = w2;
+  }
 
   // Compact destroyed enemies after projectile hits.
   let eWrite = 0;

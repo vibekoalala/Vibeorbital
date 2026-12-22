@@ -1,4 +1,11 @@
-import type { PlayerShip, UpgradeId, UpgradeSpec, WeaponId, WeaponSpec } from './types';
+import type {
+  CommodityId,
+  PlayerShip,
+  UpgradeId,
+  UpgradeSpec,
+  WeaponId,
+  WeaponSpec,
+} from './types';
 
 export const WEAPON_ORDER: WeaponId[] = [
   'pulse_cannon',
@@ -6,12 +13,15 @@ export const WEAPON_ORDER: WeaponId[] = [
   'scatter_flak',
   'grav_mortar',
   'rail_lance',
+  'seeker_swarm',
+  'singularity_cannon',
 ];
 
 export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   pulse_cannon: {
     id: 'pulse_cannon',
     name: 'Canon à Impulsions',
+    shortName: 'Impulsion',
     description: 'Tir rapide équilibré qui suit la gravité locale.',
     price: 0,
     damage: 1,
@@ -30,6 +40,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   twin_autocannon: {
     id: 'twin_autocannon',
     name: 'Double Autocanon',
+    shortName: 'Autocanon',
     description: 'Deux canons parallèles à forte cadence.',
     price: 45,
     damage: 1,
@@ -48,6 +59,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   scatter_flak: {
     id: 'scatter_flak',
     name: 'Canon Mitraille',
+    shortName: 'Mitraille',
     description: 'Salve de 5 projectiles incurvés pour les hordes.',
     price: 90,
     damage: 1.2,
@@ -66,6 +78,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   grav_mortar: {
     id: 'grav_mortar',
     name: 'Mortier Gravitationnel',
+    shortName: 'Mortier',
     description: 'Obus lourd très courbé avec explosion de zone.',
     price: 150,
     damage: 5,
@@ -84,6 +97,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
   rail_lance: {
     id: 'rail_lance',
     name: 'Lance Railgun',
+    shortName: 'Railgun',
     description: 'Trait hyper-véloce perforant jusqu’à 3 cibles.',
     price: 240,
     damage: 7,
@@ -99,6 +113,46 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     splashRadius: 0,
     color: 0xc77dff,
   },
+  seeker_swarm: {
+    id: 'seeker_swarm',
+    name: 'Essaim Traqueur',
+    shortName: 'Traqueurs',
+    description: 'Salve de 3 micro-missiles guidés vers les ennemis proches.',
+    price: 195,
+    damage: 1.9,
+    fireRate: 2.5,
+    muzzleSpeed: 390,
+    gravityScale: 0.7,
+    count: 3,
+    spread: 0.42,
+    lateralOffset: 0,
+    radius: 2.4,
+    maxAge: 4.2,
+    pierce: 1,
+    splashRadius: 0,
+    color: 0x00f5d4,
+    homingTurnRate: 4.6,
+  },
+  singularity_cannon: {
+    id: 'singularity_cannon',
+    name: 'Orbe de Singularité',
+    shortName: 'Singularité',
+    description: 'Vortex attirant ennemis, débris et tirs avant d’imploser.',
+    price: 340,
+    damage: 8.5,
+    fireRate: 1.15,
+    muzzleSpeed: 300,
+    gravityScale: 0.45,
+    count: 1,
+    spread: 0,
+    lateralOffset: 0,
+    radius: 5.5,
+    maxAge: 3.5,
+    pierce: 99,
+    splashRadius: 95,
+    color: 0x9d4edd,
+    vortexPullRadius: 155,
+  },
 };
 
 export const UPGRADE_ORDER: UpgradeId[] = [
@@ -107,6 +161,9 @@ export const UPGRADE_ORDER: UpgradeId[] = [
   'overclock',
   'caliber',
   'magnet',
+  'shields',
+  'reactor',
+  'drones',
 ];
 
 export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
@@ -121,10 +178,10 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
   stabilizer: {
     id: 'stabilizer',
     name: 'Stabilisateur d’Arrimage',
-    description: 'Frein relatif plus fort et tolérance d’arrimage élargie.',
+    description: 'Frein relatif plus fort, tolérance d’arrimage et soute élargies.',
     baseCost: 25,
     maxLevel: 5,
-    bonusLabel: '+30% frein, +18% tol. / niv.',
+    bonusLabel: '+30% frein, +4 soute / niv.',
   },
   overclock: {
     id: 'overclock',
@@ -145,17 +202,49 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
   magnet: {
     id: 'magnet',
     name: 'Collecteur Magnétique',
-    description: 'Attire les débris plus loin et plus rapidement.',
+    description: 'Attire les débris et bonus plus loin et plus rapidement.',
     baseCost: 25,
     maxLevel: 5,
     bonusLabel: '+45% portée aimant / niv.',
   },
+  shields: {
+    id: 'shields',
+    name: 'Bouclier Déflecteur',
+    description: 'Renforce la coque, la capacité du bouclier et sa régénération.',
+    baseCost: 35,
+    maxLevel: 5,
+    bonusLabel: '+28 bouclier, +25 coque / niv.',
+  },
+  reactor: {
+    id: 'reactor',
+    name: 'Réacteur Solaire',
+    description: 'Augmente l’énergie et sa recharge. Niv. 3+ : Hyperdrive gratuit.',
+    baseCost: 35,
+    maxLevel: 5,
+    bonusLabel: '+25 énergie, +32% recharge / niv.',
+  },
+  drones: {
+    id: 'drones',
+    name: 'Drones de Défense',
+    description: 'Déploie un drone laser orbital qui tire sur ennemis et astéroïdes.',
+    baseCost: 65,
+    maxLevel: 3,
+    bonusLabel: '+1 drone laser orbital / niv.',
+  },
 };
 
-export function getUpgradeCost(id: UpgradeId, currentLevel: number): number {
+export const COMMODITY_ORDER: CommodityId[] = ['iridium', 'he3', 'quantum', 'relic'];
+
+export function getUpgradeCost(id: UpgradeId, currentLevel: number, discountMul = 1.0): number {
   const spec = UPGRADES[id];
-  const raw = spec.baseCost * Math.pow(1.65, currentLevel);
-  return Math.round(raw / 5) * 5;
+  const raw = spec.baseCost * Math.pow(1.65, currentLevel) * discountMul;
+  return Math.max(5, Math.round(raw / 5) * 5);
+}
+
+export function getWeaponPrice(id: WeaponId, discountMul = 1.0): number {
+  const base = WEAPONS[id].price;
+  if (base <= 0) return 0;
+  return Math.max(5, Math.round((base * discountMul) / 5) * 5);
 }
 
 export function getShipThrust(player: PlayerShip): number {
@@ -195,4 +284,36 @@ export function getMagnetRadius(player: PlayerShip): number {
 
 export function getMagnetPullSpeed(player: PlayerShip): number {
   return 240 * (1 + player.upgrades.magnet * 0.28);
+}
+
+export function getMaxHull(player: PlayerShip): number {
+  return 100 + player.upgrades.shields * 25;
+}
+
+export function getMaxShield(player: PlayerShip): number {
+  return 80 + player.upgrades.shields * 28;
+}
+
+export function getShieldRegenRate(player: PlayerShip): number {
+  return 20 + player.upgrades.shields * 9;
+}
+
+export function getMaxEnergy(player: PlayerShip): number {
+  return 100 + player.upgrades.reactor * 25;
+}
+
+export function getEnergyRegenRate(player: PlayerShip): number {
+  return 24 * (1 + player.upgrades.reactor * 0.32);
+}
+
+export function getCargoCapacity(player: PlayerShip): number {
+  return 12 + player.upgrades.stabilizer * 4;
+}
+
+export function getCargoUsed(player: PlayerShip): number {
+  let total = 0;
+  for (let i = 0; i < COMMODITY_ORDER.length; i++) {
+    total += player.cargo[COMMODITY_ORDER[i]] ?? 0;
+  }
+  return total;
 }

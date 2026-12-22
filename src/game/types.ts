@@ -5,21 +5,47 @@ export type WeaponId =
   | 'twin_autocannon'
   | 'scatter_flak'
   | 'grav_mortar'
-  | 'rail_lance';
+  | 'rail_lance'
+  | 'seeker_swarm'
+  | 'singularity_cannon';
 
 export type UpgradeId =
   | 'thrusters'
   | 'stabilizer'
   | 'overclock'
   | 'caliber'
-  | 'magnet';
+  | 'magnet'
+  | 'shields'
+  | 'reactor'
+  | 'drones';
 
-export type EnemyType = 'swarmer' | 'interceptor' | 'gunship' | 'dreadnought';
+export type EnemyType =
+  | 'swarmer'
+  | 'interceptor'
+  | 'gunship'
+  | 'dreadnought'
+  | 'sniper'
+  | 'boss';
+
 export type EnemyRole = 'pursuer' | 'guardian';
+
+export type CommodityId = 'iridium' | 'he3' | 'quantum' | 'relic';
+
+export type StationSpecialty =
+  | 'mining'
+  | 'refinery'
+  | 'tech'
+  | 'military'
+  | 'observatory';
+
+export type ContractType = 'bounty' | 'delivery' | 'stellar_scan';
+
+export type PowerUpKind = 'repair' | 'overdrive' | 'shield_boost' | 'relic';
 
 export interface WeaponSpec {
   id: WeaponId;
   name: string;
+  shortName: string;
   description: string;
   price: number;
   damage: number;
@@ -34,6 +60,8 @@ export interface WeaponSpec {
   pierce: number;
   splashRadius: number;
   color: number;
+  homingTurnRate?: number;
+  vortexPullRadius?: number;
 }
 
 export interface UpgradeSpec {
@@ -45,6 +73,94 @@ export interface UpgradeSpec {
   bonusLabel: string;
 }
 
+export interface OrbitalDrone {
+  angle: number;
+  fireCooldown: number;
+  lastShotTarget: Vec2 | null;
+  beamTimer: number;
+}
+
+export interface StationMarketEntry {
+  buyPrice: number;
+  sellPrice: number;
+  stock: number;
+  maxStock: number;
+  priceRatio: number;
+}
+
+export interface Contract {
+  id: string;
+  type: ContractType;
+  title: string;
+  description: string;
+  reward: number;
+  originStationId: string;
+  targetStationId?: string;
+  targetStationName?: string;
+  targetBodyId?: string;
+  targetBodyName?: string;
+  targetEnemyId?: string;
+  bossName?: string;
+  scanProgress: number;
+  scanRequired: number;
+  completed: boolean;
+}
+
+export interface Asteroid {
+  id: string;
+  position: Vec2;
+  prevPosition: Vec2;
+  velocity: Vec2;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  rotation: number;
+  rotSpeed: number;
+  vertices: number[];
+  rich: boolean;
+  debrisValue: number;
+  color: number;
+}
+
+export interface Wormhole {
+  id: string;
+  pairId: string;
+  label: string;
+  position: Vec2;
+  velocity: Vec2;
+  radius: number;
+  color: number;
+  phase: number;
+}
+
+export interface PowerUpPickup {
+  id: string;
+  kind: PowerUpKind;
+  position: Vec2;
+  velocity: Vec2;
+  radius: number;
+  age: number;
+  maxAge: number;
+  phase: number;
+}
+
+export interface FloatingText {
+  id: number;
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  age: number;
+  duration: number;
+}
+
+export interface CustomWaypoint {
+  x: number;
+  y: number;
+  label: string;
+}
+
 export interface PlayerShip {
   position: Vec2;
   prevPosition: Vec2;
@@ -52,6 +168,30 @@ export interface PlayerShip {
   angle: number;
   radius: number;
   invincible: boolean;
+  gameOver: boolean;
+  hull: number;
+  maxHull: number;
+  shield: number;
+  maxShield: number;
+  shieldRegenDelayTimer: number;
+  energy: number;
+  maxEnergy: number;
+  damageCooldown: number;
+  warpCooldown: number;
+  warpMaxCooldown: number;
+  empCooldown: number;
+  empMaxCooldown: number;
+  overdriveTimer: number;
+  wormholeCooldown: number;
+  solarScoopActive: boolean;
+  cargo: Record<CommodityId, number>;
+  drones: OrbitalDrone[];
+  score: number;
+  comboCount: number;
+  comboTimer: number;
+  maxCombo: number;
+  slingshotCount: number;
+  contractsCompleted: number;
   debris: number;
   totalDebrisCollected: number;
   totalKills: number;
@@ -95,6 +235,8 @@ export interface Projectile {
   color: number;
   pierceLeft: number;
   splashRadius: number;
+  homingTurnRate: number;
+  vortexPullRadius: number;
   hitEnemyIds: Set<string>;
   trail: TrailBuffer;
 }
@@ -103,6 +245,7 @@ export interface Enemy {
   id: string;
   type: EnemyType;
   role: EnemyRole;
+  name?: string;
   anchorBodyId: string | null;
   orbitRadius: number;
   orbitAngle: number;
@@ -121,6 +264,11 @@ export interface Enemy {
   color: number;
   fireCooldown: number;
   hitFlashTimer: number;
+  stunTimer: number;
+  sniperChargeTimer: number;
+  sniperAimAngle: number;
+  minionSpawnCooldown: number;
+  isContractTarget?: boolean;
   alerted: boolean;
   alertRadius: number;
   evadeBodyId: string | null;
@@ -147,6 +295,11 @@ export interface Station {
   id: string;
   name: string;
   hostPlanetId: string;
+  systemName: string;
+  specialty: StationSpecialty;
+  discovered: boolean;
+  market: Record<CommodityId, StationMarketEntry>;
+  contracts: Contract[];
   orbitRadius: number;
   orbitAngle: number;
   orbitSpin: number;
@@ -180,10 +333,22 @@ export interface GameState {
   player: PlayerShip;
   stations: Station[];
   enemies: Enemy[];
+  asteroids: Asteroid[];
+  wormholes: Wormhole[];
+  powerups: PowerUpPickup[];
   projectiles: Projectile[];
   debris: DebrisPiece[];
   dockingStatus: DockingStatus | null;
   shopOpen: boolean;
+  activeContract: Contract | null;
+  discoveredSystems: Set<string>;
+  totalSystemsCount: number;
+  slingshotCooldownByBody: Map<string, number>;
+  floatingTexts: FloatingText[];
+  nextFloatingTextId: number;
+  customWaypoint: CustomWaypoint | null;
+  pendingShake: number;
+  orbitalStatusLabel: string;
   alerts: GameAlert[];
   nextWaveTimer: number;
   waveCount: number;

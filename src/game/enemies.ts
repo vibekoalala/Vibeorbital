@@ -1,8 +1,13 @@
+import type { SoundEngine } from '../audio/soundEngine';
 import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
 import { spawnDebrisFromEnemy } from './debris';
+import { pushAlert } from './progression';
+import { applyDamageToPlayer } from './ship';
 import type { Enemy, EnemyRole, EnemyType, GameState, Station } from './types';
+
+export { pushAlert };
 
 export interface EnemyClassSpec {
   type: EnemyType;
@@ -86,6 +91,38 @@ export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
     burstCount: 3,
     spread: 0.28,
   },
+  sniper: {
+    type: 'sniper',
+    label: 'Frégate Sniper',
+    radius: 7.4,
+    hp: 7,
+    thrust: 175,
+    maxRelSpeed: 165,
+    debrisValue: 28,
+    debrisCount: 4,
+    color: 0xf72585,
+    fireCooldown: 3.6,
+    fireRange: 680,
+    boltSpeed: 640,
+    burstCount: 1,
+    spread: 0.0,
+  },
+  boss: {
+    type: 'boss',
+    label: 'Léviathan Pirate',
+    radius: 23.0,
+    hp: 115,
+    thrust: 105,
+    maxRelSpeed: 95,
+    debrisValue: 220,
+    debrisCount: 16,
+    color: 0x9d4edd,
+    fireCooldown: 2.5,
+    fireRange: 660,
+    boltSpeed: 245,
+    burstCount: 5,
+    spread: 0.56,
+  },
 };
 
 const MAX_ACTIVE_PURSUERS = 24;
@@ -137,6 +174,10 @@ function createEnemy(
     color: spec.color,
     fireCooldown: spec.fireCooldown > 0 ? 0.6 + Math.random() * spec.fireCooldown : 999,
     hitFlashTimer: 0,
+    stunTimer: 0,
+    sniperChargeTimer: 0,
+    sniperAimAngle: 0,
+    minionSpawnCooldown: type === 'boss' ? 7.5 : 999,
     alerted: role === 'pursuer',
     alertRadius,
     evadeBodyId: null,
@@ -300,6 +341,67 @@ export function spawnGuardiansForGalaxy(
   return enemies;
 }
 
+export function spawnBountyBoss(
+  enemies: Enemy[],
+  anchor: CelestialBody,
+  bossName: string,
+  physics: PhysicsConfig,
+  nextId: () => string,
+): Enemy {
+  const orbitR =
+    anchor.type === 'sun'
+      ? Math.max(anchor.radius * 4.2, anchor.radius + 140)
+      : anchor.radius + 78;
+  const angle = Math.random() * Math.PI * 2;
+  const speed = circularSpeed(orbitR, anchor.mass, physics);
+  const x = anchor.position.x + Math.cos(angle) * orbitR;
+  const y = anchor.position.y + Math.sin(angle) * orbitR;
+  const vx = anchor.velocity.x - Math.sin(angle) * speed;
+  const vy = anchor.velocity.y + Math.cos(angle) * speed;
+
+  const boss = createEnemy(
+    nextId(),
+    'boss',
+    'guardian',
+    x,
+    y,
+    vx,
+    vy,
+    anchor.id,
+    orbitR,
+    angle,
+    1,
+    1_050,
+  );
+  boss.name = bossName;
+  boss.isContractTarget = true;
+  enemies.push(boss);
+
+  // Two interceptor escorts
+  for (let i = 0; i < 2 && enemies.length < MAX_TOTAL_ENEMIES; i++) {
+    const a = angle + (i === 0 ? 0.45 : -0.45);
+    const escortR = orbitR + 28;
+    const eSpd = circularSpeed(escortR, anchor.mass, physics);
+    enemies.push(
+      createEnemy(
+        nextId(),
+        'interceptor',
+        'guardian',
+        anchor.position.x + Math.cos(a) * escortR,
+        anchor.position.y + Math.sin(a) * escortR,
+        anchor.velocity.x - Math.sin(a) * eSpd,
+        anchor.velocity.y + Math.cos(a) * eSpd,
+        anchor.id,
+        escortR,
+        a,
+        1,
+        950,
+      ),
+    );
+  }
+  return boss;
+}
+
 function pickClearSpawnPointNearPlayer(
   px: number,
   py: number,
@@ -329,30 +431,12 @@ function pickClearSpawnPointNearPlayer(
   return { x: px + Math.cos(fallbackA) * 760, y: py + Math.sin(fallbackA) * 760 };
 }
 
-export function pushAlert(
-  state: GameState,
-  message: string,
-  tone: 'info' | 'warning' | 'danger' | 'success',
-  duration = 4.2,
-): void {
-  state.alerts.push({
-    id: state.nextAlertId++,
-    message,
-    tone,
-    age: 0,
-    duration,
-  });
-  if (state.alerts.length > 5) {
-    state.alerts.shift();
-  }
-}
-
 export function stepEnemySpawner(
   state: GameState,
   bodies: CelestialBody[],
   dt: number,
 ): void {
-  if (state.player.dockedStationId) return;
+  if (state.player.dockedStationId || state.player.gameOver) return;
 
   state.nextWaveTimer -= dt;
   if (state.nextWaveTimer > 0) return;
@@ -375,8 +459,26 @@ export function stepEnemySpawner(
   const closingVx = (toPx / toPLen) * 40;
   const closingVy = (toPy / toPLen) * 40;
 
-  const isHorde = Math.random() < 0.45;
   state.waveCount++;
+
+  // Boss wave every 5 waves!
+  if (state.waveCount % 5 === 0) {
+    const boss = createEnemy(
+      `en-${state.nextEntityId++}`,
+      'boss',
+      'pursuer',
+      basePt.x,
+      basePt.y,
+      player.velocity.x + closingVx,
+      player.velocity.y + closingVy,
+    );
+    boss.name = `Léviathan · Vague ${state.waveCount}`;
+    state.enemies.push(boss);
+    pushAlert(state, `⚠ BOSS DÉTECTÉ : ${boss.name} !`, 'danger', 5.6);
+    return;
+  }
+
+  const isHorde = Math.random() < 0.45;
 
   if (isHorde) {
     const swarmerCount = 5 + Math.floor(Math.random() * 4);
@@ -403,8 +505,13 @@ export function stepEnemySpawner(
       activePursuers < MAX_ACTIVE_PURSUERS &&
       Math.random() < 0.65
     ) {
+      const leaderRoll = Math.random();
       const leaderType: EnemyType =
-        player.totalKills >= 10 && Math.random() < 0.35 ? 'gunship' : 'interceptor';
+        player.totalKills >= 10 && leaderRoll < 0.3
+          ? 'gunship'
+          : leaderRoll < 0.55
+            ? 'sniper'
+            : 'interceptor';
       state.enemies.push(
         createEnemy(
           `en-${state.nextEntityId++}`,
@@ -422,9 +529,11 @@ export function stepEnemySpawner(
   } else {
     let type: EnemyType = 'interceptor';
     const roll = Math.random();
-    if (player.totalKills >= 8 && roll < 0.22) {
+    if (player.totalKills >= 8 && roll < 0.2) {
       type = 'dreadnought';
-    } else if (roll < 0.52) {
+    } else if (roll < 0.44) {
+      type = 'sniper';
+    } else if (roll < 0.72) {
       type = 'gunship';
     }
     state.enemies.push(
@@ -442,7 +551,7 @@ export function stepEnemySpawner(
     pushAlert(
       state,
       `${label} ennemi détecté en poursuite`,
-      type === 'dreadnought' ? 'danger' : 'warning',
+      type === 'dreadnought' || type === 'sniper' ? 'danger' : 'warning',
       4.2,
     );
   }
@@ -520,6 +629,7 @@ export function stepEnemies(
   dt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
+  sound: SoundEngine,
 ): void {
   const player = state.player;
   const bodyById = new Map<string, CelestialBody>();
@@ -543,12 +653,31 @@ export function stepEnemies(
     const distToPlayer = Math.hypot(toPx, toPy);
 
     // Despawn very distant pursuers.
-    if (e.role === 'pursuer' && distToPlayer > PURSUER_DESPAWN_DIST) {
+    if (e.role === 'pursuer' && !e.isContractTarget && distToPlayer > PURSUER_DESPAWN_DIST) {
       continue;
     }
 
     e.prevPosition.x = e.position.x;
     e.prevPosition.y = e.position.y;
+
+    // EMP Stunned enemies drift under gravity only
+    if (e.stunTimer > 0) {
+      e.stunTimer = Math.max(0, e.stunTimer - dt);
+      e.sniperChargeTimer = 0;
+      computeGravitationalAccelerationInto(
+        e.position.x,
+        e.position.y,
+        bodies,
+        physics,
+        gravityScratch,
+      );
+      e.velocity.x += gravityScratch.x * dt;
+      e.velocity.y += gravityScratch.y * dt;
+      e.position.x += e.velocity.x * dt;
+      e.position.y += e.velocity.y * dt;
+      enemies[writeIdx++] = e;
+      continue;
+    }
 
     // Anchor & guardian aggro logic.
     const anchor = e.anchorBodyId ? bodyById.get(e.anchorBodyId) : undefined;
@@ -592,7 +721,17 @@ export function stepEnemies(
       targetVx = player.velocity.x;
       targetVy = player.velocity.y;
       desiredStandOff =
-        e.type === 'swarmer' ? 24 : e.type === 'interceptor' ? 140 : e.type === 'gunship' ? 220 : 280;
+        e.type === 'swarmer'
+          ? 24
+          : e.type === 'interceptor'
+            ? 140
+            : e.type === 'gunship'
+              ? 220
+              : e.type === 'sniper'
+                ? 430
+                : e.type === 'boss'
+                  ? 310
+                  : 280;
     }
 
     // Desired direction toward target.
@@ -914,51 +1053,132 @@ export function stepEnemies(
       }
     }
 
+    // Boss minion deployment
+    if (
+      e.type === 'boss' &&
+      !player.dockedStationId &&
+      !player.gameOver &&
+      (e.role === 'pursuer' || e.alerted) &&
+      distToPlayer < 1_050
+    ) {
+      e.minionSpawnCooldown -= dt;
+      if (e.minionSpawnCooldown <= 0) {
+        e.minionSpawnCooldown = 7.5;
+        for (let m = 0; m < 2 && state.enemies.length < MAX_TOTAL_ENEMIES; m++) {
+          const a = Math.random() * Math.PI * 2;
+          state.enemies.push(
+            createEnemy(
+              `en-${state.nextEntityId++}`,
+              'swarmer',
+              'pursuer',
+              e.position.x + Math.cos(a) * (e.radius + 14),
+              e.position.y + Math.sin(a) * (e.radius + 14),
+              e.velocity.x + Math.cos(a) * 65,
+              e.velocity.y + Math.sin(a) * 65,
+            ),
+          );
+        }
+      }
+    }
+
     // Enemy firing (gravity-following bolts, only with clear immediate line of fire).
     if (
       !player.dockedStationId &&
+      !player.gameOver &&
       (e.role === 'pursuer' || e.alerted) &&
       spec.burstCount > 0 &&
-      e.fireCooldown <= 0 &&
-      distToPlayer <= spec.fireRange &&
-      hasClearLineOfFire(e.position.x, e.position.y, player.position.x, player.position.y, bodies)
+      distToPlayer <= spec.fireRange
     ) {
-      e.fireCooldown = spec.fireCooldown * (0.85 + Math.random() * 0.3);
-      // Slight lead prediction on player relative velocity.
-      const tFlight = distToPlayer / Math.max(spec.boltSpeed, 1);
-      const leadX = player.position.x + (player.velocity.x - e.velocity.x) * Math.min(tFlight, 0.7);
-      const leadY = player.position.y + (player.velocity.y - e.velocity.y) * Math.min(tFlight, 0.7);
-      const baseAngle = Math.atan2(leadY - e.position.y, leadX - e.position.x);
+      if (e.type === 'sniper') {
+        if (e.sniperChargeTimer > 0) {
+          e.sniperChargeTimer -= dt;
+          const targetAngle = Math.atan2(toPy, toPx);
+          let diff = targetAngle - e.sniperAimAngle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          e.sniperAimAngle += diff * Math.min(1, dt * 4.5);
+          e.angle = e.sniperAimAngle;
+          if (e.sniperChargeTimer <= 0) {
+            e.fireCooldown = spec.fireCooldown * (0.9 + Math.random() * 0.2);
+            const a = e.sniperAimAngle;
+            const sx = e.position.x + Math.cos(a) * (e.radius + 4);
+            const sy = e.position.y + Math.sin(a) * (e.radius + 4);
+            state.projectiles.push({
+              id: `ep-${state.nextEntityId++}`,
+              owner: 'enemy',
+              position: { x: sx, y: sy },
+              prevPosition: { x: sx, y: sy },
+              velocity: {
+                x: e.velocity.x + Math.cos(a) * spec.boltSpeed,
+                y: e.velocity.y + Math.sin(a) * spec.boltSpeed,
+              },
+              radius: 3.1,
+              damage: 24,
+              gravityScale: 0.45,
+              age: 0,
+              maxAge: 2.6,
+              color: 0xf72585,
+              pierceLeft: 1,
+              splashRadius: 0,
+              homingTurnRate: 0,
+              vortexPullRadius: 0,
+              hitEnemyIds: new Set(),
+              trail: createTrailBuffer(26),
+            });
+          }
+        } else if (
+          e.fireCooldown <= 0 &&
+          hasClearLineOfFire(e.position.x, e.position.y, player.position.x, player.position.y, bodies)
+        ) {
+          e.sniperChargeTimer = 0.85;
+          e.sniperAimAngle = Math.atan2(toPy, toPx);
+          sound.playSniperWarn();
+        }
+      } else if (
+        e.fireCooldown <= 0 &&
+        hasClearLineOfFire(e.position.x, e.position.y, player.position.x, player.position.y, bodies)
+      ) {
+        e.fireCooldown = spec.fireCooldown * (0.85 + Math.random() * 0.3);
+        const tFlight = distToPlayer / Math.max(spec.boltSpeed, 1);
+        const leadX = player.position.x + (player.velocity.x - e.velocity.x) * Math.min(tFlight, 0.7);
+        const leadY = player.position.y + (player.velocity.y - e.velocity.y) * Math.min(tFlight, 0.7);
+        const baseAngle = Math.atan2(leadY - e.position.y, leadX - e.position.x);
+        const dmg = e.type === 'boss' ? 18 : e.type === 'dreadnought' ? 15 : e.type === 'gunship' ? 11 : 8;
 
-      for (let b = 0; b < spec.burstCount; b++) {
-        const offset =
-          spec.burstCount === 1
-            ? (Math.random() - 0.5) * spec.spread
-            : (b / (spec.burstCount - 1) - 0.5) * spec.spread;
-        const a = baseAngle + offset;
-        const sx = e.position.x + Math.cos(a) * (e.radius + 3);
-        const sy = e.position.y + Math.sin(a) * (e.radius + 3);
-        state.projectiles.push({
-          id: `ep-${state.nextEntityId++}`,
-          owner: 'enemy',
-          position: { x: sx, y: sy },
-          prevPosition: { x: sx, y: sy },
-          velocity: {
-            x: e.velocity.x + Math.cos(a) * spec.boltSpeed,
-            y: e.velocity.y + Math.sin(a) * spec.boltSpeed,
-          },
-          radius: 2.6,
-          damage: 1,
-          gravityScale: 1.0,
-          age: 0,
-          maxAge: 3.4,
-          color: e.type === 'dreadnought' ? 0xff4d6d : 0xff7b29,
-          pierceLeft: 1,
-          splashRadius: 0,
-          hitEnemyIds: new Set(),
-          trail: createTrailBuffer(20),
-        });
+        for (let b = 0; b < spec.burstCount; b++) {
+          const offset =
+            spec.burstCount === 1
+              ? (Math.random() - 0.5) * spec.spread
+              : (b / (spec.burstCount - 1) - 0.5) * spec.spread;
+          const a = baseAngle + offset;
+          const sx = e.position.x + Math.cos(a) * (e.radius + 3);
+          const sy = e.position.y + Math.sin(a) * (e.radius + 3);
+          state.projectiles.push({
+            id: `ep-${state.nextEntityId++}`,
+            owner: 'enemy',
+            position: { x: sx, y: sy },
+            prevPosition: { x: sx, y: sy },
+            velocity: {
+              x: e.velocity.x + Math.cos(a) * spec.boltSpeed,
+              y: e.velocity.y + Math.sin(a) * spec.boltSpeed,
+            },
+            radius: e.type === 'boss' ? 3.6 : 2.6,
+            damage: dmg,
+            gravityScale: 1.0,
+            age: 0,
+            maxAge: 3.4,
+            color: e.type === 'boss' ? 0xc77dff : e.type === 'dreadnought' ? 0xff4d6d : 0xff7b29,
+            pierceLeft: 1,
+            splashRadius: 0,
+            homingTurnRate: 0,
+            vortexPullRadius: 0,
+            hitEnemyIds: new Set(),
+            trail: createTrailBuffer(20),
+          });
+        }
       }
+    } else if (e.sniperChargeTimer > 0) {
+      e.sniperChargeTimer = 0;
     }
 
     // Check enemy collision with celestial bodies.
@@ -988,8 +1208,8 @@ export function stepEnemies(
     }
     if (crashed) continue;
 
-    // Bounce off invincible player ship.
-    if (!player.dockedStationId) {
+    // Collision against player ship.
+    if (!player.dockedStationId && !player.gameOver) {
       const dx = e.position.x - player.position.x;
       const dy = e.position.y - player.position.y;
       const minDist = e.radius + player.radius;
@@ -1003,19 +1223,15 @@ export function stepEnemies(
         e.velocity.x += nx * 160;
         e.velocity.y += ny * 160;
 
-        if (player.shieldFlashTimer <= 0.05) {
-          effects.push({
-            kind: 'shield_hit',
-            x: player.position.x + nx * player.radius,
-            y: player.position.y + ny * player.radius,
-            radius: player.radius * 1.4,
-            maxRadius: player.radius * 4.5,
-            color: 0x64dfdf,
-            secondaryColor: 0xffffff,
-            duration: 0.3,
-          });
-        }
-        player.shieldFlashTimer = 0.22;
+        const ramDmg = e.type === 'boss' ? 28 : e.type === 'dreadnought' ? 22 : e.type === 'swarmer' ? 12 : 15;
+        applyDamageToPlayer(
+          state,
+          ramDmg,
+          player.position.x + nx * player.radius,
+          player.position.y + ny * player.radius,
+          effects,
+          sound,
+        );
       }
     }
 

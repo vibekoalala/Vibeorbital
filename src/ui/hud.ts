@@ -1,5 +1,6 @@
 import { WEAPON_ORDER, WEAPONS } from '../game/catalog';
 import type { GameState, WeaponId } from '../game/types';
+import type { CelestialBody } from '../simulation/body';
 import type { PredictedCollision } from '../simulation/prediction';
 
 export interface HudStats {
@@ -21,6 +22,11 @@ export interface HudCallbacks {
   onFrameGalaxy: () => void;
   onRecenterShip: () => void;
   onReset: () => void;
+  onToggleInvincible: () => void;
+  onToggleMute: () => boolean;
+  onTriggerWarp: () => void;
+  onTriggerEmp: () => void;
+  onAbandonContract: () => void;
   onSpeedChange: (speed: number) => void;
   onTargetCountChange: (count: number) => void;
   onGravityChange: (G: number) => void;
@@ -38,11 +44,34 @@ export interface HudInitialValues {
   blackHoleMassScale: number;
   predictionDuration: number;
   trailOpacity: number;
+  muted?: boolean;
+}
+
+function formatNumber(value: number): string {
+  return Math.round(value)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
 export class HudController {
   private readonly toggleBtn: HTMLButtonElement;
+  private readonly modeBadgeBtn: HTMLButtonElement;
+  private readonly muteBtn: HTMLButtonElement;
+
   private readonly debrisValEl: HTMLSpanElement;
+  private readonly scoreValEl: HTMLSpanElement;
+  private readonly comboPillEl: HTMLSpanElement;
+
+  private readonly hullValEl: HTMLSpanElement;
+  private readonly hullFillEl: HTMLDivElement;
+  private readonly shieldValEl: HTMLSpanElement;
+  private readonly shieldFillEl: HTMLDivElement;
+  private readonly energyValEl: HTMLSpanElement;
+  private readonly energyFillEl: HTMLDivElement;
+  private readonly energyBadgeEl: HTMLSpanElement;
+
+  private readonly systemsValEl: HTMLSpanElement;
+  private readonly orbitalValEl: HTMLSpanElement;
   private readonly killsValEl: HTMLSpanElement;
   private readonly enemiesValEl: HTMLSpanElement;
   private readonly shipSpeedEl: HTMLSpanElement;
@@ -55,6 +84,24 @@ export class HudController {
   private readonly moonsEl: HTMLSpanElement;
   private readonly collisionsEl: HTMLSpanElement;
   private readonly respawnEl: HTMLSpanElement;
+
+  private readonly contractCardEl: HTMLDivElement;
+  private readonly contractTitleEl: HTMLSpanElement;
+  private readonly contractRewardEl: HTMLSpanElement;
+  private readonly contractDescEl: HTMLDivElement;
+  private readonly contractProgressWrapEl: HTMLDivElement;
+  private readonly contractProgressFillEl: HTMLDivElement;
+  private readonly contractProgressTextEl: HTMLSpanElement;
+
+  private readonly bossBannerEl: HTMLDivElement;
+  private readonly bossNameEl: HTMLSpanElement;
+  private readonly bossHpTextEl: HTMLSpanElement;
+  private readonly bossHpFillEl: HTMLDivElement;
+
+  private readonly warpBtn: HTMLButtonElement;
+  private readonly warpStatusEl: HTMLSpanElement;
+  private readonly empBtn: HTMLButtonElement;
+  private readonly empStatusEl: HTMLSpanElement;
 
   private readonly hotbarBtns = new Map<WeaponId, HTMLButtonElement>();
   private readonly alertStackEl: HTMLDivElement;
@@ -75,7 +122,10 @@ export class HudController {
           <div class="hud-title">Vibeorbital</div>
           <div class="hud-subtitle">Exploration &amp; Combat Orbital</div>
         </div>
-        <span class="invincible-badge">INVINCIBLE · TEST</span>
+        <div class="hud-header-actions">
+          <button id="btn-mode-badge" class="mode-badge" type="button">SURVIE [I]</button>
+          <button id="btn-mute" class="mute-btn" type="button" title="Audio [M]">🔊</button>
+        </div>
       </div>
 
       <div class="currency-banner">
@@ -84,7 +134,48 @@ export class HudController {
         <span class="currency-label">Débris</span>
       </div>
 
+      <div class="score-banner">
+        <span class="score-label">Score</span>
+        <span id="hud-score" class="score-value">0</span>
+        <span id="hud-combo" class="combo-pill hidden">Combo ×1.25</span>
+      </div>
+
+      <div class="vital-bars">
+        <div class="vital-row">
+          <div class="vital-label-row">
+            <span class="vital-name">Coque</span>
+            <span id="hud-hull-val" class="vital-value">100 / 100</span>
+          </div>
+          <div class="vital-track">
+            <div id="hud-hull-fill" class="vital-fill vital-hull" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <div class="vital-row">
+          <div class="vital-label-row">
+            <span class="vital-name">Bouclier</span>
+            <span id="hud-shield-val" class="vital-value">80 / 80</span>
+          </div>
+          <div class="vital-track">
+            <div id="hud-shield-fill" class="vital-fill vital-shield" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <div class="vital-row">
+          <div class="vital-label-row">
+            <span class="vital-name">Énergie</span>
+            <span id="hud-energy-badge" class="vital-badge hidden"></span>
+            <span id="hud-energy-val" class="vital-value">100 / 100</span>
+          </div>
+          <div class="vital-track">
+            <div id="hud-energy-fill" class="vital-fill vital-energy" style="width: 100%"></div>
+          </div>
+        </div>
+      </div>
+
       <div class="hud-stats">
+        <span class="label">Systèmes</span><span id="hud-systems">0 / 0</span>
+        <span class="label">Orbite</span><span id="hud-orbital">Transit galactique</span>
         <span class="label">Éliminations</span><span id="hud-kills">0</span>
         <span class="label">Ennemis actifs</span><span id="hud-enemies">0</span>
         <span class="label">Vitesse vaisseau</span><span id="hud-ship-speed">0 u/s</span>
@@ -146,8 +237,55 @@ export class HudController {
           <input id="slider-trails" type="range" min="0" max="100" step="5" value="${Math.round(initial.trailOpacity * 100)}" />
         </label>
       </div>
+
+      <div class="contract-hud-card hidden" id="hud-contract-card">
+        <div class="contract-hud-head">
+          <span class="contract-hud-title" id="hud-contract-title">Contrat</span>
+          <span class="contract-hud-reward" id="hud-contract-reward">+0 ◆</span>
+          <button id="btn-abandon-contract" class="contract-abandon-btn" type="button" title="Abandonner le contrat">✕</button>
+        </div>
+        <div class="contract-hud-desc" id="hud-contract-desc"></div>
+        <div class="contract-progress-wrap hidden" id="hud-contract-progress-wrap">
+          <div class="contract-progress-track">
+            <div class="contract-progress-fill" id="hud-contract-progress-fill"></div>
+          </div>
+          <span class="contract-progress-text" id="hud-contract-progress-text">0%</span>
+        </div>
+      </div>
     `;
     document.body.appendChild(panel);
+
+    // Top-center Boss HP banner
+    this.bossBannerEl = document.createElement('div');
+    this.bossBannerEl.className = 'boss-banner hidden';
+    this.bossBannerEl.innerHTML = `
+      <div class="boss-banner-head">
+        <span class="boss-banner-tag">BOSS</span>
+        <span class="boss-banner-name" id="boss-name">Léviathan Pirate</span>
+        <span class="boss-banner-hp-text" id="boss-hp-text">0 / 0</span>
+      </div>
+      <div class="boss-hp-track">
+        <div class="boss-hp-fill" id="boss-hp-fill"></div>
+      </div>
+    `;
+    document.body.appendChild(this.bossBannerEl);
+
+    // Bottom-left Ability bar (above weapon hotbar)
+    const abilityBar = document.createElement('div');
+    abilityBar.className = 'ability-bar';
+    abilityBar.innerHTML = `
+      <button id="btn-ability-warp" class="ability-btn" type="button">
+        <span class="ability-key">[X]</span>
+        <span class="ability-name">Saut Warp</span>
+        <span class="ability-status" id="ability-warp-status">Prêt</span>
+      </button>
+      <button id="btn-ability-emp" class="ability-btn" type="button">
+        <span class="ability-key">[C]</span>
+        <span class="ability-name">Nova IEM</span>
+        <span class="ability-status" id="ability-emp-status">Prêt</span>
+      </button>
+    `;
+    document.body.appendChild(abilityBar);
 
     // Bottom-left Weapon hotbar
     const hotbar = document.createElement('div');
@@ -162,7 +300,7 @@ export class HudController {
       btn.innerHTML = `
         <span class="slot-key">${i + 1}</span>
         <span class="slot-dot" style="background:${hex}"></span>
-        <span class="slot-name">${spec.name.split(' ')[0]}</span>
+        <span class="slot-name">${spec.shortName}</span>
       `;
       btn.title = spec.name;
       btn.addEventListener('click', () => {
@@ -200,11 +338,26 @@ export class HudController {
     const hint = document.createElement('div');
     hint.className = 'controls-hint';
     hint.textContent =
-      'Z/S : Avancer/Reculer · Q/D : Latéral · Espace : Boost · Shift : Frein relatif · Souris + Clic : Orienter & Tirer · E : S’arrimer · 1–5 : Armes · Molette / G : Zoom / Galaxie · F : Recentrer · P : Pause';
+      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–7 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · I: Mode · M: Son · F/G/P : Caméra/Pause';
     document.body.appendChild(hint);
 
     // Wire panel refs
+    this.modeBadgeBtn = panel.querySelector<HTMLButtonElement>('#btn-mode-badge')!;
+    this.muteBtn = panel.querySelector<HTMLButtonElement>('#btn-mute')!;
     this.debrisValEl = panel.querySelector<HTMLSpanElement>('#hud-debris')!;
+    this.scoreValEl = panel.querySelector<HTMLSpanElement>('#hud-score')!;
+    this.comboPillEl = panel.querySelector<HTMLSpanElement>('#hud-combo')!;
+
+    this.hullValEl = panel.querySelector<HTMLSpanElement>('#hud-hull-val')!;
+    this.hullFillEl = panel.querySelector<HTMLDivElement>('#hud-hull-fill')!;
+    this.shieldValEl = panel.querySelector<HTMLSpanElement>('#hud-shield-val')!;
+    this.shieldFillEl = panel.querySelector<HTMLDivElement>('#hud-shield-fill')!;
+    this.energyValEl = panel.querySelector<HTMLSpanElement>('#hud-energy-val')!;
+    this.energyFillEl = panel.querySelector<HTMLDivElement>('#hud-energy-fill')!;
+    this.energyBadgeEl = panel.querySelector<HTMLSpanElement>('#hud-energy-badge')!;
+
+    this.systemsValEl = panel.querySelector<HTMLSpanElement>('#hud-systems')!;
+    this.orbitalValEl = panel.querySelector<HTMLSpanElement>('#hud-orbital')!;
     this.killsValEl = panel.querySelector<HTMLSpanElement>('#hud-kills')!;
     this.enemiesValEl = panel.querySelector<HTMLSpanElement>('#hud-enemies')!;
     this.shipSpeedEl = panel.querySelector<HTMLSpanElement>('#hud-ship-speed')!;
@@ -232,6 +385,24 @@ export class HudController {
     this.collisionsEl = panel.querySelector<HTMLSpanElement>('#stat-collisions')!;
     this.respawnEl = panel.querySelector<HTMLSpanElement>('#stat-respawn')!;
 
+    this.contractCardEl = panel.querySelector<HTMLDivElement>('#hud-contract-card')!;
+    this.contractTitleEl = panel.querySelector<HTMLSpanElement>('#hud-contract-title')!;
+    this.contractRewardEl = panel.querySelector<HTMLSpanElement>('#hud-contract-reward')!;
+    this.contractDescEl = panel.querySelector<HTMLDivElement>('#hud-contract-desc')!;
+    this.contractProgressWrapEl = panel.querySelector<HTMLDivElement>('#hud-contract-progress-wrap')!;
+    this.contractProgressFillEl = panel.querySelector<HTMLDivElement>('#hud-contract-progress-fill')!;
+    this.contractProgressTextEl = panel.querySelector<HTMLSpanElement>('#hud-contract-progress-text')!;
+    const abandonBtn = panel.querySelector<HTMLButtonElement>('#btn-abandon-contract')!;
+
+    this.bossNameEl = this.bossBannerEl.querySelector<HTMLSpanElement>('#boss-name')!;
+    this.bossHpTextEl = this.bossBannerEl.querySelector<HTMLSpanElement>('#boss-hp-text')!;
+    this.bossHpFillEl = this.bossBannerEl.querySelector<HTMLDivElement>('#boss-hp-fill')!;
+
+    this.warpBtn = abilityBar.querySelector<HTMLButtonElement>('#btn-ability-warp')!;
+    this.warpStatusEl = abilityBar.querySelector<HTMLSpanElement>('#ability-warp-status')!;
+    this.empBtn = abilityBar.querySelector<HTMLButtonElement>('#btn-ability-emp')!;
+    this.empStatusEl = abilityBar.querySelector<HTMLSpanElement>('#ability-emp-status')!;
+
     const bindSlider = (
       sliderId: string,
       valueId: string,
@@ -255,6 +426,16 @@ export class HudController {
     bindSlider('#slider-pred', '#val-pred', (v) => `${v.toFixed(1)} s`, callbacks.onPredictionDurationChange);
     bindSlider('#slider-trails', '#val-trails', (v) => `${Math.round(v)}%`, (v) => callbacks.onTrailOpacityChange(v / 100));
 
+    this.modeBadgeBtn.addEventListener('click', () => {
+      callbacks.onToggleInvincible();
+      this.modeBadgeBtn.blur();
+    });
+    this.muteBtn.addEventListener('click', () => {
+      const muted = callbacks.onToggleMute();
+      this.setMuted(muted);
+      this.muteBtn.blur();
+    });
+
     this.toggleBtn.addEventListener('click', () => {
       const paused = callbacks.onTogglePause();
       this.setPaused(paused);
@@ -273,6 +454,20 @@ export class HudController {
       resetBtn.blur();
     });
 
+    abandonBtn.addEventListener('click', () => {
+      callbacks.onAbandonContract();
+      abandonBtn.blur();
+    });
+
+    this.warpBtn.addEventListener('click', () => {
+      callbacks.onTriggerWarp();
+      this.warpBtn.blur();
+    });
+    this.empBtn.addEventListener('click', () => {
+      callbacks.onTriggerEmp();
+      this.empBtn.blur();
+    });
+
     this.dockNameEl = this.dockPanelEl.querySelector<HTMLDivElement>('#dock-name')!;
     this.dockDistEl = this.dockPanelEl.querySelector<HTMLSpanElement>('#dock-dist')!;
     this.dockSpeedEl = this.dockPanelEl.querySelector<HTMLSpanElement>('#dock-speed')!;
@@ -282,6 +477,8 @@ export class HudController {
       callbacks.onDockClick();
       this.dockBtnEl.blur();
     });
+
+    this.setMuted(Boolean(initial.muted));
   }
 
   public setPaused(paused: boolean): void {
@@ -289,8 +486,15 @@ export class HudController {
     this.toggleBtn.classList.toggle('btn-active', paused);
   }
 
+  public setMuted(muted: boolean): void {
+    this.muteBtn.textContent = muted ? '🔇' : '🔊';
+    this.muteBtn.classList.toggle('is-muted', muted);
+  }
+
   public updateStats(stats: HudStats, game: GameState): void {
     this.debrisValEl.textContent = `${Math.floor(game.player.debris)}`;
+    this.systemsValEl.textContent = `${game.discoveredSystems.size} / ${game.totalSystemsCount}`;
+    this.orbitalValEl.textContent = game.orbitalStatusLabel;
     this.killsValEl.textContent = `${game.player.totalKills}`;
     this.enemiesValEl.textContent = `${game.enemies.length}`;
     this.shipSpeedEl.textContent = `${Math.round(stats.shipSpeed)} u/s`;
@@ -311,18 +515,87 @@ export class HudController {
     this.respawnEl.textContent = stats.respawnStatus;
   }
 
-  public updateGameHud(game: GameState): void {
-    this.debrisValEl.textContent = `${Math.floor(game.player.debris)}`;
-    this.killsValEl.textContent = `${game.player.totalKills}`;
+  public updateGameHud(game: GameState, _bodies?: CelestialBody[]): void {
+    const player = game.player;
+
+    // Mode badge
+    this.modeBadgeBtn.textContent = player.invincible ? 'INVINCIBLE [I]' : 'SURVIE [I]';
+    this.modeBadgeBtn.classList.toggle('is-invincible', player.invincible);
+    this.modeBadgeBtn.classList.toggle('is-survival', !player.invincible);
+
+    // Debris, score & combo
+    this.debrisValEl.textContent = `${Math.floor(player.debris)}`;
+    this.scoreValEl.textContent = formatNumber(player.score);
+    if (player.comboCount >= 2) {
+      const comboMul = 1 + Math.min(2.0, Math.floor((player.comboCount - 1) / 2) * 0.25);
+      const formattedMul = comboMul.toFixed(2).replace(/\.?0+$/, '');
+      this.comboPillEl.textContent = `Combo ×${formattedMul}`;
+      this.comboPillEl.classList.remove('hidden');
+    } else {
+      this.comboPillEl.classList.add('hidden');
+    }
+
+    // Vital bars
+    const maxHull = Math.max(1, player.maxHull);
+    const hullPct = Math.max(0, Math.min(100, (player.hull / maxHull) * 100));
+    this.hullValEl.textContent = `${Math.max(0, Math.ceil(player.hull))} / ${Math.round(player.maxHull)}`;
+    this.hullFillEl.style.width = `${hullPct}%`;
+    this.hullFillEl.classList.toggle('is-low', hullPct < 35);
+
+    const maxShield = Math.max(1, player.maxShield);
+    const shieldPct = Math.max(0, Math.min(100, (player.shield / maxShield) * 100));
+    const isOverShield = player.shield > player.maxShield + 0.5;
+    this.shieldValEl.textContent = `${Math.max(0, Math.ceil(player.shield))} / ${Math.round(player.maxShield)}`;
+    this.shieldFillEl.style.width = `${shieldPct}%`;
+    this.shieldFillEl.classList.toggle('is-overshield', isOverShield);
+
+    const maxEnergy = Math.max(1, player.maxEnergy);
+    const energyPct = Math.max(0, Math.min(100, (player.energy / maxEnergy) * 100));
+    this.energyValEl.textContent = `${Math.max(0, Math.floor(player.energy))} / ${Math.round(player.maxEnergy)}`;
+    this.energyFillEl.style.width = `${energyPct}%`;
+    if (player.overdriveTimer > 0) {
+      this.energyBadgeEl.textContent = '🔥 Surcharge';
+      this.energyBadgeEl.classList.remove('hidden');
+    } else if (player.solarScoopActive) {
+      this.energyBadgeEl.textContent = '⚡ Écope Solaire';
+      this.energyBadgeEl.classList.remove('hidden');
+    } else {
+      this.energyBadgeEl.classList.add('hidden');
+    }
+
+    // Stats grid counters
+    this.systemsValEl.textContent = `${game.discoveredSystems.size} / ${game.totalSystemsCount}`;
+    this.orbitalValEl.textContent = game.orbitalStatusLabel;
+    this.killsValEl.textContent = `${player.totalKills}`;
     this.enemiesValEl.textContent = `${game.enemies.length}`;
+
+    // Active contract card
+    this.updateContractCard(game);
+
+    // Boss banner
+    this.updateBossBanner(game);
+
+    // Abilities
+    this.updateAbilityButton(
+      this.warpBtn,
+      this.warpStatusEl,
+      player.warpCooldown,
+      !player.invincible && player.energy < 32,
+    );
+    this.updateAbilityButton(
+      this.empBtn,
+      this.empStatusEl,
+      player.empCooldown,
+      !player.invincible && player.energy < 40,
+    );
 
     // Weapon hotbar
     for (let i = 0; i < WEAPON_ORDER.length; i++) {
       const id = WEAPON_ORDER[i];
       const btn = this.hotbarBtns.get(id);
       if (!btn) continue;
-      const owned = game.player.ownedWeapons.includes(id);
-      const equipped = game.player.equippedWeapon === id;
+      const owned = player.ownedWeapons.includes(id);
+      const equipped = player.equippedWeapon === id;
       btn.classList.toggle('is-owned', owned);
       btn.classList.toggle('is-equipped', equipped);
       btn.disabled = !owned;
@@ -368,5 +641,79 @@ export class HudController {
         this.dockTipEl.textContent = 'Vitesse relative trop élevée — maintenez Shift';
       }
     }
+  }
+
+  private updateContractCard(game: GameState): void {
+    const contract = game.activeContract;
+    if (!contract) {
+      this.contractCardEl.classList.add('hidden');
+      return;
+    }
+
+    this.contractCardEl.classList.remove('hidden');
+    this.contractTitleEl.textContent = contract.title;
+    this.contractRewardEl.textContent = `+${contract.reward} ◆`;
+    this.contractDescEl.textContent = contract.description;
+
+    if (contract.type === 'stellar_scan') {
+      const req = Math.max(0.01, contract.scanRequired);
+      const pct = Math.max(0, Math.min(100, (contract.scanProgress / req) * 100));
+      this.contractProgressWrapEl.classList.remove('hidden');
+      this.contractProgressFillEl.style.width = `${pct}%`;
+      this.contractProgressTextEl.textContent = `${Math.round(pct)}%`;
+    } else {
+      this.contractProgressWrapEl.classList.add('hidden');
+    }
+  }
+
+  private updateBossBanner(game: GameState): void {
+    const px = game.player.position.x;
+    const py = game.player.position.y;
+    const targetId = game.activeContract?.targetEnemyId;
+
+    let closestBoss: GameState['enemies'][number] | null = null;
+    let closestDist = Infinity;
+
+    for (let i = 0; i < game.enemies.length; i++) {
+      const enemy = game.enemies[i];
+      if (enemy.type !== 'boss' || enemy.hp <= 0) continue;
+      const dist = Math.hypot(enemy.position.x - px, enemy.position.y - py);
+      if (dist <= 1800 || (targetId && enemy.id === targetId)) {
+        if (dist < closestDist) {
+          closestDist = dist;
+          closestBoss = enemy;
+        }
+      }
+    }
+
+    if (!closestBoss) {
+      this.bossBannerEl.classList.add('hidden');
+      return;
+    }
+
+    this.bossBannerEl.classList.remove('hidden');
+    this.bossNameEl.textContent = closestBoss.name ?? 'Léviathan Pirate';
+    const maxHp = Math.max(1, closestBoss.maxHp);
+    const pct = Math.max(0, Math.min(100, (closestBoss.hp / maxHp) * 100));
+    this.bossHpTextEl.textContent = `${Math.ceil(closestBoss.hp)} / ${Math.round(closestBoss.maxHp)}`;
+    this.bossHpFillEl.style.width = `${pct}%`;
+  }
+
+  private updateAbilityButton(
+    btn: HTMLButtonElement,
+    statusEl: HTMLSpanElement,
+    cooldown: number,
+    lowEnergy: boolean,
+  ): void {
+    if (cooldown > 0) {
+      statusEl.textContent = `${cooldown.toFixed(1)} s`;
+      btn.classList.add('is-cooldown');
+      btn.classList.remove('is-ready');
+    } else {
+      statusEl.textContent = 'Prêt';
+      btn.classList.remove('is-cooldown');
+      btn.classList.toggle('is-ready', !lowEnergy);
+    }
+    btn.classList.toggle('is-low-energy', lowEnergy);
   }
 }

@@ -29,6 +29,8 @@ function mod1(v: number): number {
   return m < 0 ? m + 1 : m;
 }
 
+const FLOATING_TEXT_POOL_SIZE = 24;
+
 export class SceneRenderer {
   private readonly app: Application;
   private readonly starfieldGraphics: Graphics;
@@ -39,6 +41,8 @@ export class SceneRenderer {
   private readonly entityGraphics: Graphics;
   private readonly fxGraphics: Graphics;
   private readonly overlayGraphics: Graphics;
+  private readonly floatingTextLayer: HTMLDivElement;
+  private readonly floatingTextPool: HTMLDivElement[] = [];
 
   private readonly bodyGraphics = new Map<string, Graphics>();
   private readonly stars: StarPoint[] = [];
@@ -72,6 +76,27 @@ export class SceneRenderer {
     );
 
     this.app.stage.addChild(this.starfieldGraphics, this.world, this.overlayGraphics);
+
+    this.floatingTextLayer = document.createElement('div');
+    this.floatingTextLayer.className = 'floating-text-layer';
+    this.floatingTextLayer.style.position = 'fixed';
+    this.floatingTextLayer.style.inset = '0';
+    this.floatingTextLayer.style.pointerEvents = 'none';
+    this.floatingTextLayer.style.overflow = 'hidden';
+    for (let i = 0; i < FLOATING_TEXT_POOL_SIZE; i++) {
+      const el = document.createElement('div');
+      el.className = 'floating-world-text';
+      el.style.position = 'absolute';
+      el.style.left = '0';
+      el.style.top = '0';
+      el.style.pointerEvents = 'none';
+      el.style.whiteSpace = 'nowrap';
+      el.style.display = 'none';
+      this.floatingTextLayer.appendChild(el);
+      this.floatingTextPool.push(el);
+    }
+    document.body.appendChild(this.floatingTextLayer);
+
     this.initStars(280);
   }
 
@@ -108,6 +133,9 @@ export class SceneRenderer {
     this.entityGraphics.clear();
     this.fxGraphics.clear();
     this.overlayGraphics.clear();
+    for (let i = 0; i < this.floatingTextPool.length; i++) {
+      this.floatingTextPool[i].style.display = 'none';
+    }
   }
 
   public syncBodies(
@@ -160,13 +188,17 @@ export class SceneRenderer {
           ? 28
           : ev.kind === 'enemy_explode'
             ? 14
-            : ev.kind === 'merge'
-              ? 10
-              : ev.kind === 'solar_impact'
-                ? 8
-                : ev.kind === 'hit' || ev.kind === 'bullet_impact'
-                  ? 4
-                  : 0;
+            : ev.kind === 'singularity'
+              ? 12
+              : ev.kind === 'merge' || ev.kind === 'emp_nova'
+                ? 10
+                : ev.kind === 'solar_impact' || ev.kind === 'asteroid_break'
+                  ? 8
+                  : ev.kind === 'warp_flash' || ev.kind === 'slingshot'
+                    ? 6
+                    : ev.kind === 'hit' || ev.kind === 'bullet_impact'
+                      ? 4
+                      : 0;
 
       for (let s = 0; s < sparkCount; s++) {
         sparks.push({
@@ -277,9 +309,10 @@ export class SceneRenderer {
 
     this.drawBatchedTrails(bodies, game.player, bounds, zoom);
     this.drawPrediction(prediction, zoom);
-    this.drawGameEntities(game, bounds, zoom);
+    this.drawGameEntities(game, bodies, bounds, zoom);
     this.drawEffects(realDt, zoom);
-    this.drawOverlay(game, camera, screenW, screenH);
+    this.drawOverlay(game, bodies, camera, screenW, screenH);
+    this.updateFloatingTexts(game, camera, screenW, screenH);
 
     this.lastScreenW = screenW;
     this.lastScreenH = screenH;
@@ -434,6 +467,7 @@ export class SceneRenderer {
 
   private drawGameEntities(
     game: GameState,
+    bodies: CelestialBody[],
     bounds: { minX: number; maxX: number; minY: number; maxY: number },
     zoom: number,
   ): void {
@@ -441,11 +475,118 @@ export class SceneRenderer {
     g.clear();
 
     const activeDockStation = game.dockingStatus?.station ?? null;
+    this.drawStellarScanZone(g, game, bodies, zoom);
+    this.drawWormholes(g, game, bounds, zoom);
     this.drawStations(g, game, activeDockStation, bounds, zoom);
+    this.drawAsteroids(g, game, bounds, zoom);
+    this.drawPowerUps(g, game, bounds, zoom);
     this.drawDebris(g, game, bounds, zoom);
     this.drawProjectiles(g, game, zoom);
     this.drawEnemies(g, game, bounds, zoom);
     this.drawPlayer(g, game, zoom);
+  }
+
+  private drawStellarScanZone(
+    g: Graphics,
+    game: GameState,
+    bodies: CelestialBody[],
+    zoom: number,
+  ): void {
+    const contract = game.activeContract;
+    if (!contract || contract.type !== 'stellar_scan' || !contract.targetBodyId) return;
+
+    let targetBody: CelestialBody | null = null;
+    for (let i = 0; i < bodies.length; i++) {
+      if (bodies[i].id === contract.targetBodyId) {
+        targetBody = bodies[i];
+        break;
+      }
+    }
+    if (!targetBody) return;
+
+    const bx = targetBody.position.x;
+    const by = targetBody.position.y;
+    const zoneR = targetBody.radius * 5.8 + 75;
+    const pulse = 1 + Math.sin(this.animTime * 4.2) * 0.03;
+    const strokeW = Math.max(1.8 / zoom, 1.5);
+
+    g.circle(bx, by, zoneR * pulse).stroke({
+      width: strokeW,
+      color: 0xffd166,
+      alpha: 0.4 + 0.18 * Math.sin(this.animTime * 5.5),
+    });
+
+    const ratio =
+      contract.scanRequired > 0 ? clamp(contract.scanProgress / contract.scanRequired, 0, 1) : 0;
+    if (ratio > 0) {
+      const arcR = zoneR * 0.94;
+      const startA = -Math.PI * 0.5;
+      const endA = startA + Math.PI * 2 * ratio;
+      g.moveTo(bx + Math.cos(startA) * arcR, by + Math.sin(startA) * arcR)
+        .arc(bx, by, arcR, startA, endA)
+        .stroke({ width: strokeW * 1.9, color: 0xffe066, alpha: 0.9 });
+    }
+  }
+
+  private drawWormholes(
+    g: Graphics,
+    game: GameState,
+    bounds: { minX: number; maxX: number; minY: number; maxY: number },
+    zoom: number,
+  ): void {
+    const strokeW = Math.max(1.5 / zoom, 1.2);
+
+    for (let i = 0; i < game.wormholes.length; i++) {
+      const wh = game.wormholes[i];
+      if (
+        wh.position.x < bounds.minX - 180 ||
+        wh.position.x > bounds.maxX + 180 ||
+        wh.position.y < bounds.minY - 180 ||
+        wh.position.y > bounds.maxY + 180
+      ) {
+        continue;
+      }
+
+      const x = wh.position.x;
+      const y = wh.position.y;
+      const r = Math.max(wh.radius, 8 / zoom);
+
+      g.circle(x, y, r * 1.48).fill({ color: wh.color, alpha: 0.13 });
+
+      for (let k = 0; k < 3; k++) {
+        const a0 = wh.phase + (k * Math.PI * 2) / 3;
+        const a1 = a0 + Math.PI * 0.44;
+        const or = r * 1.22;
+        g.moveTo(x + Math.cos(a0) * or, y + Math.sin(a0) * or)
+          .arc(x, y, or, a0, a1)
+          .stroke({ width: strokeW * 1.4, color: wh.color, alpha: 0.88 });
+      }
+
+      for (let k = 0; k < 3; k++) {
+        const a0 = -wh.phase * 1.55 + (k * Math.PI * 2) / 3;
+        const a1 = a0 + Math.PI * 0.36;
+        const ir = r * 0.84;
+        g.moveTo(x + Math.cos(a0) * ir, y + Math.sin(a0) * ir)
+          .arc(x, y, ir, a0, a1)
+          .stroke({ width: strokeW * 1.1, color: 0xe0aaff, alpha: 0.8 });
+      }
+
+      const spokeCount = 4;
+      for (let k = 0; k < spokeCount; k++) {
+        const baseA = wh.phase * 0.9 + (k * Math.PI * 2) / spokeCount;
+        const r0 = r * 0.32;
+        const r1 = r * 0.72;
+        const r2 = r * 1.12;
+        g.moveTo(x + Math.cos(baseA) * r0, y + Math.sin(baseA) * r0)
+          .lineTo(x + Math.cos(baseA + 0.45) * r1, y + Math.sin(baseA + 0.45) * r1)
+          .lineTo(x + Math.cos(baseA + 0.95) * r2, y + Math.sin(baseA + 0.95) * r2);
+      }
+      g.stroke({ width: strokeW * 0.85, color: wh.color, alpha: 0.55 });
+
+      g.circle(x, y, r * 0.52)
+        .fill({ color: 0x05020d, alpha: 0.96 })
+        .stroke({ width: strokeW * 0.9, color: 0xffffff, alpha: 0.52 });
+    }
   }
 
   private drawStations(
@@ -517,6 +658,139 @@ export class SceneRenderer {
         color: isActive && dockStatus?.canDock ? 0x52b788 : 0x64dfdf,
         alpha: beaconAlpha,
       });
+    }
+  }
+
+  private drawAsteroids(
+    g: Graphics,
+    game: GameState,
+    bounds: { minX: number; maxX: number; minY: number; maxY: number },
+    zoom: number,
+  ): void {
+    const strokeW = Math.max(1.1 / zoom, 0.9);
+
+    for (let i = 0; i < game.asteroids.length; i++) {
+      const a = game.asteroids[i];
+      if (
+        a.position.x < bounds.minX - 100 ||
+        a.position.x > bounds.maxX + 100 ||
+        a.position.y < bounds.minY - 100 ||
+        a.position.y > bounds.maxY + 100
+      ) {
+        continue;
+      }
+
+      const x = a.position.x;
+      const y = a.position.y;
+      const r = Math.max(a.radius, 3.5 / zoom);
+      const verts = a.vertices;
+      const n = verts.length;
+
+      if (n >= 3) {
+        for (let k = 0; k < n; k++) {
+          const ang = a.rotation + (k * Math.PI * 2) / n;
+          const vr = r * verts[k];
+          const px = x + Math.cos(ang) * vr;
+          const py = y + Math.sin(ang) * vr;
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.closePath()
+          .fill({ color: a.color, alpha: 0.95 })
+          .stroke({
+            width: strokeW,
+            color: a.rich ? 0x64dfdf : 0xa0aab8,
+            alpha: a.rich ? 0.85 : 0.55,
+          });
+      } else {
+        g.circle(x, y, r)
+          .fill({ color: a.color, alpha: 0.95 })
+          .stroke({ width: strokeW, color: a.rich ? 0x64dfdf : 0xa0aab8, alpha: 0.65 });
+      }
+
+      if (a.rich && n >= 4) {
+        const half = Math.floor(n / 2);
+        const a0 = a.rotation;
+        const a1 = a.rotation + (half * Math.PI * 2) / n;
+        const a2 = a.rotation + (Math.floor(n / 4) * Math.PI * 2) / n;
+        const a3 = a.rotation + (Math.floor((n * 3) / 4) * Math.PI * 2) / n;
+
+        g.moveTo(x + Math.cos(a0) * r * 0.65, y + Math.sin(a0) * r * 0.65)
+          .lineTo(x + Math.cos(a1) * r * 0.62, y + Math.sin(a1) * r * 0.62)
+          .stroke({ width: strokeW * 1.1, color: 0x64dfdf, alpha: 0.88 });
+
+        g.moveTo(x + Math.cos(a2) * r * 0.55, y + Math.sin(a2) * r * 0.55)
+          .lineTo(x + Math.cos(a3) * r * 0.55, y + Math.sin(a3) * r * 0.55)
+          .stroke({ width: strokeW * 0.95, color: 0xffd166, alpha: 0.85 });
+
+        g.circle(x, y, r * 0.18).fill({ color: 0x80ffdb, alpha: 0.85 });
+      }
+
+      if (a.hp < a.maxHp && zoom > 0.14) {
+        const bw = Math.max(a.radius * 2.0, 14 / zoom);
+        const bh = Math.max(2.2, 2.5 / zoom);
+        const bx = x - bw * 0.5;
+        const by = y - r - 6 / zoom - bh;
+        const ratio = clamp(a.hp / a.maxHp, 0, 1);
+
+        g.rect(bx, by, bw, bh).fill({ color: 0x090d1a, alpha: 0.8 });
+        g.rect(bx, by, bw * ratio, bh).fill({
+          color: ratio > 0.5 ? 0x80ff72 : ratio > 0.25 ? 0xffbe55 : 0xff4d4d,
+          alpha: 0.95,
+        });
+      }
+    }
+  }
+
+  private drawPowerUps(
+    g: Graphics,
+    game: GameState,
+    bounds: { minX: number; maxX: number; minY: number; maxY: number },
+    zoom: number,
+  ): void {
+    const strokeW = Math.max(1.1 / zoom, 0.9);
+
+    for (let i = 0; i < game.powerups.length; i++) {
+      const pu = game.powerups[i];
+      if (
+        pu.position.x < bounds.minX - 60 ||
+        pu.position.x > bounds.maxX + 60 ||
+        pu.position.y < bounds.minY - 60 ||
+        pu.position.y > bounds.maxY + 60
+      ) {
+        continue;
+      }
+
+      const color =
+        pu.kind === 'repair'
+          ? 0x80ed99
+          : pu.kind === 'overdrive'
+            ? 0xffd166
+            : pu.kind === 'shield_boost'
+              ? 0x64dfdf
+              : 0xc77dff;
+
+      const x = pu.position.x;
+      const y = pu.position.y;
+      const r = Math.max(pu.radius, 4.5 / zoom);
+      const pulse = 1 + Math.sin(this.animTime * 5.5 + pu.phase) * 0.16;
+      const alpha = pu.age > pu.maxAge - 4 ? clamp((pu.maxAge - pu.age) / 4, 0.25, 1) : 1;
+
+      g.circle(x, y, r * 1.55 * pulse).fill({ color, alpha: 0.16 * alpha });
+      g.circle(x, y, r * 1.32 * pulse).stroke({
+        width: strokeW * 0.9,
+        color,
+        alpha: 0.68 * alpha,
+      });
+
+      const dr = r * (0.95 + 0.1 * Math.sin(this.animTime * 7 + pu.phase));
+      g.moveTo(x, y - dr)
+        .lineTo(x + dr * 0.8, y)
+        .lineTo(x, y + dr)
+        .lineTo(x - dr * 0.8, y)
+        .closePath()
+        .fill({ color, alpha: 0.92 * alpha })
+        .stroke({ width: strokeW * 0.75, color: 0xffffff, alpha: 0.85 * alpha });
     }
   }
 
@@ -599,8 +873,32 @@ export class SceneRenderer {
       }
 
       const drawR = Math.max(p.radius, 1.8 / zoom);
-      g.circle(p.position.x, p.position.y, drawR * 1.9).fill({ color: p.color, alpha: 0.28 });
-      g.circle(p.position.x, p.position.y, drawR).fill({ color: 0xffffff, alpha: 0.95 });
+      if (p.vortexPullRadius > 0) {
+        g.circle(p.position.x, p.position.y, p.vortexPullRadius)
+          .fill({ color: 0x7b2cbf, alpha: 0.06 })
+          .stroke({ width: Math.max(minStroke, 1.3), color: 0x9d4edd, alpha: 0.36 });
+
+        const swirlSpin = this.animTime * 5.4 + p.age * 3.2;
+        const swirlR = Math.max(drawR * 2.8, p.vortexPullRadius * 0.34);
+        for (let k = 0; k < 3; k++) {
+          const a0 = swirlSpin + (k * Math.PI * 2) / 3;
+          const a1 = a0 + Math.PI * 0.45;
+          g.moveTo(
+            p.position.x + Math.cos(a0) * swirlR,
+            p.position.y + Math.sin(a0) * swirlR,
+          )
+            .arc(p.position.x, p.position.y, swirlR, a0, a1)
+            .stroke({ width: Math.max(minStroke * 1.15, 1.5), color: 0xc77dff, alpha: 0.75 });
+        }
+
+        g.circle(p.position.x, p.position.y, drawR * 2.1).fill({ color: 0x9d4edd, alpha: 0.35 });
+        g.circle(p.position.x, p.position.y, drawR * 1.35)
+          .fill({ color: 0x10002b, alpha: 0.96 })
+          .stroke({ width: Math.max(minStroke, 1.2), color: 0xe0aaff, alpha: 0.92 });
+      } else {
+        g.circle(p.position.x, p.position.y, drawR * 1.9).fill({ color: p.color, alpha: 0.28 });
+        g.circle(p.position.x, p.position.y, drawR).fill({ color: 0xffffff, alpha: 0.95 });
+      }
     }
   }
 
@@ -614,11 +912,12 @@ export class SceneRenderer {
 
     for (let i = 0; i < game.enemies.length; i++) {
       const e = game.enemies[i];
+      const cullMargin = e.type === 'boss' ? 200 : e.type === 'sniper' ? 140 : 60;
       if (
-        e.position.x < bounds.minX - 60 ||
-        e.position.x > bounds.maxX + 60 ||
-        e.position.y < bounds.minY - 60 ||
-        e.position.y > bounds.maxY + 60
+        e.position.x < bounds.minX - cullMargin ||
+        e.position.x > bounds.maxX + cullMargin ||
+        e.position.y < bounds.minY - cullMargin ||
+        e.position.y > bounds.maxY + cullMargin
       ) {
         continue;
       }
@@ -634,6 +933,20 @@ export class SceneRenderer {
         x + (lx * c - ly * s) * r,
         y + (lx * s + ly * c) * r,
       ];
+
+      if (e.type === 'sniper' && e.sniperChargeTimer > 0) {
+        const nose = toWorld(1.55, 0);
+        const chargeProgress = clamp(1 - e.sniperChargeTimer / 1.5, 0, 1);
+        const flicker = 0.7 + 0.3 * Math.sin(this.animTime * 28);
+        const sightAlpha = (0.18 + 0.75 * chargeProgress) * flicker;
+        const endX = nose[0] + Math.cos(e.sniperAimAngle) * 680;
+        const endY = nose[1] + Math.sin(e.sniperAimAngle) * 680;
+        g.moveTo(nose[0], nose[1]).lineTo(endX, endY).stroke({
+          width: Math.max(1 / zoom, 1.1 + chargeProgress * 1.6),
+          color: 0xff2a85,
+          alpha: sightAlpha,
+        });
+      }
 
       if (e.type === 'swarmer') {
         const p0 = toWorld(1.25, 0);
@@ -663,6 +976,25 @@ export class SceneRenderer {
           .closePath()
           .fill({ color: fill })
           .stroke({ width: strokeW * 0.8, color: 0xffe5b4, alpha: 0.65 });
+      } else if (e.type === 'sniper') {
+        // Magenta needle-wing interceptor
+        const pts: Array<[number, number]> = [
+          toWorld(1.65, 0),
+          toWorld(0.35, 0.34),
+          toWorld(-0.95, 1.05),
+          toWorld(-0.62, 0.28),
+          toWorld(-1.1, 0),
+          toWorld(-0.62, -0.28),
+          toWorld(-0.95, -1.05),
+          toWorld(0.35, -0.34),
+        ];
+        g.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0], pts[k][1]);
+        g.closePath()
+          .fill({ color: fill })
+          .stroke({ width: strokeW * 0.9, color: 0xff85c0, alpha: 0.85 });
+        const core = toWorld(0.15, 0);
+        g.circle(core[0], core[1], r * 0.24).fill({ color: 0xff2a85, alpha: 0.95 });
       } else if (e.type === 'gunship') {
         const sides = 6;
         for (let k = 0; k < sides; k++) {
@@ -676,6 +1008,37 @@ export class SceneRenderer {
           .stroke({ width: strokeW, color: 0x1a1a2e, alpha: 0.85 });
         const core = toWorld(0.35, 0);
         g.circle(core[0], core[1], r * 0.35).fill({ color: 0xff4d6d, alpha: 0.9 });
+      } else if (e.type === 'boss') {
+        // Large multi-wing capital dreadnought with glowing violet/gold reactor cores and outer crest
+        const crestPts: Array<[number, number]> = [
+          toWorld(1.45, 0.24),
+          toWorld(0.95, 0.72),
+          toWorld(0.25, 1.32),
+          toWorld(-0.65, 1.25),
+          toWorld(-1.2, 0.78),
+          toWorld(-0.95, 0.35),
+          toWorld(-1.25, 0),
+          toWorld(-0.95, -0.35),
+          toWorld(-1.2, -0.78),
+          toWorld(-0.65, -1.25),
+          toWorld(0.25, -1.32),
+          toWorld(0.95, -0.72),
+          toWorld(1.45, -0.24),
+        ];
+        g.moveTo(crestPts[0][0], crestPts[0][1]);
+        for (let k = 1; k < crestPts.length; k++) g.lineTo(crestPts[k][0], crestPts[k][1]);
+        g.closePath()
+          .fill({ color: fill })
+          .stroke({ width: strokeW * 1.5, color: 0xffd166, alpha: 0.9 });
+
+        const coreMain = toWorld(0.2, 0);
+        const coreWingL = toWorld(-0.32, -0.72);
+        const coreWingR = toWorld(-0.32, 0.72);
+        g.circle(coreMain[0], coreMain[1], r * 0.34)
+          .fill({ color: 0x9d4edd, alpha: 0.95 })
+          .stroke({ width: strokeW, color: 0xffd166, alpha: 0.9 });
+        g.circle(coreWingL[0], coreWingL[1], r * 0.2).fill({ color: 0xffd166, alpha: 0.92 });
+        g.circle(coreWingR[0], coreWingR[1], r * 0.2).fill({ color: 0xffd166, alpha: 0.92 });
       } else {
         // Dreadnought capital hull
         const pts: Array<[number, number]> = [
@@ -697,6 +1060,15 @@ export class SceneRenderer {
         g.circle(bridge[0], bridge[1], r * 0.32).fill({ color: 0x240014, alpha: 0.9 });
       }
 
+      if (e.stunTimer > 0) {
+        const stunPulse = 1.32 + Math.sin(this.animTime * 22 + i) * 0.08;
+        g.circle(x, y, r * stunPulse).stroke({
+          width: strokeW * 1.25,
+          color: 0x00f5d4,
+          alpha: 0.85,
+        });
+      }
+
       // Crisp HP bar when damaged.
       if (e.hp < e.maxHp && zoom > 0.14) {
         const bw = Math.max(e.radius * 2.1, 16 / zoom);
@@ -716,6 +1088,8 @@ export class SceneRenderer {
 
   private drawPlayer(g: Graphics, game: GameState, zoom: number): void {
     const p = game.player;
+    if (p.gameOver) return;
+
     const x = p.position.x;
     const y = p.position.y;
     const r = Math.max(p.radius, 5 / zoom);
@@ -805,6 +1179,22 @@ export class SceneRenderer {
       g.circle(x, y, r * 1.65).stroke({ width: strokeW, color: 0x80ff72, alpha: 0.55 });
     }
 
+    // Golden overdrive aura ring.
+    if (p.overdriveTimer > 0) {
+      const pulse = 1 + Math.sin(this.animTime * 11) * 0.08;
+      g.circle(x, y, r * 1.85 * pulse)
+        .fill({ color: 0xffd166, alpha: 0.12 })
+        .stroke({ width: strokeW * 1.2, color: 0xffd166, alpha: 0.8 });
+    }
+
+    // Cyan-green solar scoop aura ring.
+    if (p.solarScoopActive) {
+      const pulse = 1 + Math.sin(this.animTime * 8) * 0.06;
+      g.circle(x, y, r * 2.15 * pulse)
+        .fill({ color: 0x00f5d4, alpha: 0.1 })
+        .stroke({ width: strokeW * 1.1, color: 0x80ed99, alpha: 0.72 });
+    }
+
     // Invincible shield flash on impact.
     if (p.shieldFlashTimer > 0) {
       const alpha = clamp(p.shieldFlashTimer / 0.25, 0, 1) * 0.85;
@@ -833,6 +1223,45 @@ export class SceneRenderer {
 
     const cockpit = toWorld(0.35, 0);
     g.circle(cockpit[0], cockpit[1], r * 0.32).fill({ color: 0x56cfe1, alpha: 0.95 });
+
+    // Orbiting defense drones + laser beams.
+    const droneOrbitR = 24;
+    const droneSize = Math.max(4.5, 3.5 / zoom);
+    for (let i = 0; i < p.drones.length; i++) {
+      const d = p.drones[i];
+      const dx = x + Math.cos(d.angle) * droneOrbitR;
+      const dy = y + Math.sin(d.angle) * droneOrbitR;
+
+      if (d.beamTimer > 0 && d.lastShotTarget) {
+        const beamAlpha = clamp(d.beamTimer / 0.14, 0.25, 1);
+        g.moveTo(dx, dy)
+          .lineTo(d.lastShotTarget.x, d.lastShotTarget.y)
+          .stroke({ width: Math.max(3 / zoom, 3.2), color: 0x00f5d4, alpha: 0.35 * beamAlpha });
+        g.moveTo(dx, dy)
+          .lineTo(d.lastShotTarget.x, d.lastShotTarget.y)
+          .stroke({ width: Math.max(1.3 / zoom, 1.4), color: 0xe0fbfc, alpha: 0.95 * beamAlpha });
+      }
+
+      const aimAngle =
+        d.beamTimer > 0 && d.lastShotTarget
+          ? Math.atan2(d.lastShotTarget.y - dy, d.lastShotTarget.x - dx)
+          : d.angle + Math.PI * 0.5;
+      const dc = Math.cos(aimAngle);
+      const ds = Math.sin(aimAngle);
+      const dNoseX = dx + dc * droneSize * 1.25;
+      const dNoseY = dy + ds * droneSize * 1.25;
+      const dLeftX = dx + (-dc * 0.75 - ds * 0.75) * droneSize;
+      const dLeftY = dy + (-ds * 0.75 + dc * 0.75) * droneSize;
+      const dRightX = dx + (-dc * 0.75 + ds * 0.75) * droneSize;
+      const dRightY = dy + (-ds * 0.75 - dc * 0.75) * droneSize;
+
+      g.moveTo(dNoseX, dNoseY)
+        .lineTo(dLeftX, dLeftY)
+        .lineTo(dRightX, dRightY)
+        .closePath()
+        .fill({ color: 0xe6f7ff })
+        .stroke({ width: strokeW * 0.85, color: 0x00f5d4, alpha: 0.95 });
+    }
   }
 
   private drawEffects(realDt: number, zoom: number): void {
@@ -885,6 +1314,90 @@ export class SceneRenderer {
           width: Math.max(minStroke * 1.8, 3 / zoom),
           color: ev.secondaryColor ?? ev.color,
           alpha: alpha * 0.8,
+        });
+      } else if (ev.kind === 'emp_nova') {
+        g.circle(ev.x, ev.y, currR).stroke({
+          width: Math.max(minStroke * 2.1, 3.2 / zoom),
+          color: ev.color || 0x00f5d4,
+          alpha: alpha * 0.92,
+        });
+        g.circle(ev.x, ev.y, currR * 0.68).stroke({
+          width: Math.max(minStroke * 1.4, 2 / zoom),
+          color: ev.secondaryColor ?? 0x56cfe1,
+          alpha: alpha * 0.78,
+        });
+        if (t < 0.28) {
+          g.circle(ev.x, ev.y, currR * 0.25).fill({
+            color: 0xe0fbfc,
+            alpha: (1 - t / 0.28) * 0.4,
+          });
+        }
+      } else if (ev.kind === 'warp_flash') {
+        g.circle(ev.x, ev.y, currR).stroke({
+          width: Math.max(minStroke * 1.8, 2.6 / zoom),
+          color: ev.color,
+          alpha: alpha * 0.92,
+        });
+        const streakLen = currR * 1.35;
+        g.moveTo(ev.x - streakLen, ev.y)
+          .lineTo(ev.x + streakLen, ev.y)
+          .moveTo(ev.x, ev.y - streakLen * 0.65)
+          .lineTo(ev.x, ev.y + streakLen * 0.65)
+          .stroke({
+            width: Math.max(minStroke * 1.4, 2.2 / zoom),
+            color: ev.secondaryColor ?? 0xffffff,
+            alpha: alpha * 0.85,
+          });
+      } else if (ev.kind === 'singularity') {
+        if (t < 0.52) {
+          const ct = t / 0.52;
+          const collapseR = ev.maxRadius * (1 - ct * 0.85);
+          g.circle(ev.x, ev.y, Math.max(collapseR, 4))
+            .fill({ color: 0x10002b, alpha: 0.45 * (1 - ct * 0.3) })
+            .stroke({
+              width: Math.max(minStroke * 2, 3 / zoom),
+              color: ev.color,
+              alpha: 0.88,
+            });
+        } else {
+          const bt = (t - 0.52) / 0.48;
+          const burstR = ev.radius + (ev.maxRadius * 1.15 - ev.radius) * (1 - Math.pow(1 - bt, 3));
+          const bAlpha = 1 - bt;
+          g.circle(ev.x, ev.y, burstR).stroke({
+            width: Math.max(minStroke * 2.2, 3.2 / zoom),
+            color: ev.secondaryColor ?? 0xe0aaff,
+            alpha: bAlpha * 0.95,
+          });
+          g.circle(ev.x, ev.y, burstR * 0.35).fill({
+            color: 0xffffff,
+            alpha: bAlpha * 0.55,
+          });
+        }
+      } else if (ev.kind === 'slingshot') {
+        g.circle(ev.x, ev.y, currR).stroke({
+          width: Math.max(minStroke * 1.8, 2.5 / zoom),
+          color: ev.color || 0xffd166,
+          alpha: alpha * 0.88,
+        });
+        const a0 = -Math.PI * 0.65 + t * 2.2;
+        const a1 = a0 + Math.PI * 1.15;
+        const arcR = currR * 0.78;
+        g.moveTo(ev.x + Math.cos(a0) * arcR, ev.y + Math.sin(a0) * arcR)
+          .arc(ev.x, ev.y, arcR, a0, a1)
+          .stroke({
+            width: Math.max(minStroke * 1.4, 2 / zoom),
+            color: ev.secondaryColor ?? 0xfff3b0,
+            alpha: alpha * 0.8,
+          });
+      } else if (ev.kind === 'asteroid_break') {
+        g.circle(ev.x, ev.y, currR).stroke({
+          width: Math.max(minStroke * 1.4, 2 / zoom),
+          color: ev.color,
+          alpha: alpha * 0.62,
+        });
+        g.circle(ev.x, ev.y, currR * 0.45).fill({
+          color: ev.secondaryColor ?? ev.color,
+          alpha: alpha * 0.16,
         });
       } else if (ev.kind === 'pickup' || ev.kind === 'shield_hit') {
         g.circle(ev.x, ev.y, currR).stroke({
@@ -963,6 +1476,7 @@ export class SceneRenderer {
 
   private drawOverlay(
     game: GameState,
+    bodies: CelestialBody[],
     camera: CameraController,
     screenW: number,
     screenH: number,
@@ -974,6 +1488,70 @@ export class SceneRenderer {
 
     // Edge chevron for player ship if manually panned away.
     this.drawEdgeChevron(g, p.position.x, p.position.y, camera, screenW, screenH, 0x56cfe1, 10);
+
+    // Contract target reticle & edge chevron.
+    const contract = game.activeContract;
+    if (contract && !contract.completed) {
+      let targetPos: { x: number; y: number } | null = null;
+      if (contract.targetEnemyId) {
+        for (let i = 0; i < game.enemies.length; i++) {
+          if (game.enemies[i].id === contract.targetEnemyId) {
+            targetPos = game.enemies[i].position;
+            break;
+          }
+        }
+      } else if (contract.targetStationId) {
+        for (let i = 0; i < game.stations.length; i++) {
+          if (game.stations[i].id === contract.targetStationId) {
+            targetPos = game.stations[i].position;
+            break;
+          }
+        }
+      } else if (contract.targetBodyId) {
+        for (let i = 0; i < bodies.length; i++) {
+          if (bodies[i].id === contract.targetBodyId) {
+            targetPos = bodies[i].position;
+            break;
+          }
+        }
+      }
+
+      if (targetPos) {
+        this.drawEdgeChevron(g, targetPos.x, targetPos.y, camera, screenW, screenH, 0xffd166, 11);
+        const sp = camera.worldToScreen(targetPos.x, targetPos.y, screenW, screenH);
+        if (sp.x >= -24 && sp.x <= screenW + 24 && sp.y >= -24 && sp.y <= screenH + 24) {
+          const reticleR = 18 + Math.sin(this.animTime * 6) * 2.5;
+          g.circle(sp.x, sp.y, reticleR).stroke({ width: 1.8, color: 0xffd166, alpha: 0.88 });
+          const tick = 5;
+          g.moveTo(sp.x - reticleR - tick, sp.y)
+            .lineTo(sp.x - reticleR + 2, sp.y)
+            .moveTo(sp.x + reticleR - 2, sp.y)
+            .lineTo(sp.x + reticleR + tick, sp.y)
+            .moveTo(sp.x, sp.y - reticleR - tick)
+            .lineTo(sp.x, sp.y - reticleR + 2)
+            .moveTo(sp.x, sp.y + reticleR - 2)
+            .lineTo(sp.x, sp.y + reticleR + tick)
+            .stroke({ width: 1.6, color: 0xffe066, alpha: 0.92 });
+        }
+      }
+    }
+
+    // Custom waypoint diamond reticle & edge chevron.
+    if (game.customWaypoint) {
+      const wp = game.customWaypoint;
+      this.drawEdgeChevron(g, wp.x, wp.y, camera, screenW, screenH, 0xffffff, 10);
+      const sp = camera.worldToScreen(wp.x, wp.y, screenW, screenH);
+      if (sp.x >= -20 && sp.x <= screenW + 20 && sp.y >= -20 && sp.y <= screenH + 20) {
+        const dr = 11 + Math.sin(this.animTime * 5) * 1.6;
+        g.moveTo(sp.x, sp.y - dr)
+          .lineTo(sp.x + dr, sp.y)
+          .lineTo(sp.x, sp.y + dr)
+          .lineTo(sp.x - dr, sp.y)
+          .closePath()
+          .stroke({ width: 1.6, color: 0xffffff, alpha: 0.9 });
+        g.circle(sp.x, sp.y, 2).fill({ color: 0x56cfe1, alpha: 0.95 });
+      }
+    }
 
     // Nearest 2 stations edge chevrons.
     const sortedStations = [...game.stations]
@@ -1029,6 +1607,44 @@ export class SceneRenderer {
         .lineTo(mx, my + cr + 4)
         .stroke({ width: 1.3, color: 0xe6f7ff, alpha: 0.85 });
       g.circle(mx, my, 1.5).fill({ color: 0xffffff, alpha: 0.9 });
+    }
+  }
+
+  private updateFloatingTexts(
+    game: GameState,
+    camera: CameraController,
+    screenW: number,
+    screenH: number,
+  ): void {
+    const texts = game.floatingTexts;
+    const pool = this.floatingTextPool;
+
+    for (let i = 0; i < pool.length; i++) {
+      const el = pool[i];
+      if (i >= texts.length) {
+        if (el.style.display !== 'none') {
+          el.style.display = 'none';
+        }
+        continue;
+      }
+
+      const ft = texts[i];
+      const sp = camera.worldToScreen(ft.x, ft.y, screenW, screenH);
+      if (sp.x < -120 || sp.x > screenW + 120 || sp.y < -80 || sp.y > screenH + 80) {
+        if (el.style.display !== 'none') {
+          el.style.display = 'none';
+        }
+        continue;
+      }
+
+      const progress = ft.duration > 0 ? clamp(ft.age / ft.duration, 0, 1) : 1;
+      const opacity = progress > 0.6 ? clamp((1 - progress) / 0.4, 0, 1) : 1;
+
+      el.textContent = ft.text;
+      el.style.color = ft.color;
+      el.style.opacity = opacity.toFixed(3);
+      el.style.transform = `translate3d(${sp.x.toFixed(1)}px, ${sp.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      el.style.display = 'block';
     }
   }
 }
