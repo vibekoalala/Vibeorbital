@@ -7,34 +7,28 @@ import {
   getDamageMultiplier,
   getFireRateMultiplier,
   getMuzzleSpeedMultiplier,
-  WEAPONS,
 } from './catalog';
 import { pushFloatingText } from './progression';
 import { getPerkStacks } from './roguelite';
 import { applyDamageToPlayer } from './ship';
 import type { Enemy, GameState, Projectile } from './types';
+import { WEAPON_BALANCE, WEAPONS } from './weaponConfig';
 
-export const MAX_PROJECTILES = 240;
+export const MAX_PROJECTILES = WEAPON_BALANCE.projectiles.maxActive;
 
 export function enforceProjectileCap(projectiles: Projectile[]): void {
   if (projectiles.length > MAX_PROJECTILES) {
     projectiles.splice(0, projectiles.length - MAX_PROJECTILES);
   }
 }
-const HOMING_ACQUIRE_RANGE = 580;
-const HOMING_RETAIN_RANGE = 720;
-const HOMING_SPEED_BOOST = 1.15;
-const HOMING_MAX_REL_SPEED_MUL = 1.75;
-const HOMING_ACCEL_MUL = 1.15;
-const HOMING_RESPONSE_TAU = 0.12;
-const HOMING_MAX_GRAV_LEAD_TIME = 1.0;
 
 const gravityScratch: Vec2 = { x: 0, y: 0 };
 const targetGravityScratch: Vec2 = { x: 0, y: 0 };
 
 function selectHomingTarget(p: Projectile, enemies: Enemy[]): Enemy | null {
-  const acquireSq = HOMING_ACQUIRE_RANGE * HOMING_ACQUIRE_RANGE;
-  const retainSq = HOMING_RETAIN_RANGE * HOMING_RETAIN_RANGE;
+  const { acquireRange, retainRange, switchTargetDistSqRatio } = WEAPON_BALANCE.homing;
+  const acquireSq = acquireRange * acquireRange;
+  const retainSq = retainRange * retainRange;
 
   let lockedEnemy: Enemy | null = null;
   let lockedDistSq = Infinity;
@@ -62,7 +56,7 @@ function selectHomingTarget(p: Projectile, enemies: Enemy[]): Enemy | null {
 
   // Keep locked target unless another enemy is dramatically closer.
   let chosen: Enemy | null = bestEnemy;
-  if (lockedEnemy && (!bestEnemy || bestDistSq >= lockedDistSq * 0.35)) {
+  if (lockedEnemy && (!bestEnemy || bestDistSq >= lockedDistSq * switchTargetDistSqRatio)) {
     chosen = lockedEnemy;
   }
 
@@ -92,8 +86,9 @@ export function steerHomingProjectile(
   const ux = rx / dist;
   const uy = ry / dist;
 
-  const baseSpeed = p.homingSpeed && p.homingSpeed > 0 ? p.homingSpeed : 390;
-  const cruiseRelSpeed = baseSpeed * HOMING_SPEED_BOOST;
+  const homingCfg = WEAPON_BALANCE.homing;
+  const baseSpeed = p.homingSpeed && p.homingSpeed > 0 ? p.homingSpeed : homingCfg.fallbackBaseSpeed;
+  const cruiseRelSpeed = baseSpeed * homingCfg.speedBoost;
 
   // Relative velocity of missile w.r.t. target; preserve high head-on closing speed.
   const rvx = p.velocity.x - target.velocity.x;
@@ -101,12 +96,15 @@ export function steerHomingProjectile(
   const closingSpeed = rvx * ux + rvy * uy;
   const desiredRelSpeed = Math.max(
     cruiseRelSpeed,
-    Math.min(closingSpeed, cruiseRelSpeed * HOMING_MAX_REL_SPEED_MUL),
+    Math.min(closingSpeed, cruiseRelSpeed * homingCfg.maxRelSpeedMul),
   );
 
   // Time-to-go along the direct intercept line, plus gravity-differential lead term.
-  const tGo = Math.min(2.2, Math.max(0.04, dist / desiredRelSpeed));
-  const tGrav = Math.min(tGo, HOMING_MAX_GRAV_LEAD_TIME);
+  const tGo = Math.min(
+    homingCfg.maxTimeToGo,
+    Math.max(homingCfg.minTimeToGo, dist / desiredRelSpeed),
+  );
+  const tGrav = Math.min(tGo, homingCfg.maxGravLeadTime);
 
   computeGravitationalAccelerationInto(
     target.position.x,
@@ -119,7 +117,7 @@ export function steerHomingProjectile(
   let gravLeadX = 0.5 * (targetGravityScratch.x - missileGravX) * tGrav;
   let gravLeadY = 0.5 * (targetGravityScratch.y - missileGravY) * tGrav;
   const gravLeadMag = Math.hypot(gravLeadX, gravLeadY);
-  const maxGravLead = cruiseRelSpeed * 0.75;
+  const maxGravLead = cruiseRelSpeed * homingCfg.maxGravLeadSpeedRatio;
   if (gravLeadMag > maxGravLead) {
     const scale = maxGravLead / gravLeadMag;
     gravLeadX *= scale;
@@ -136,8 +134,9 @@ export function steerHomingProjectile(
   const dvMag = Math.hypot(dvx, dvy);
   if (dvMag <= 1e-4) return;
 
-  const maxAccel = p.homingTurnRate * Math.max(baseSpeed, 390) * HOMING_ACCEL_MUL;
-  const stepDv = Math.min(dvMag, maxAccel * dt, (dvMag / HOMING_RESPONSE_TAU) * dt);
+  const maxAccel =
+    p.homingTurnRate * Math.max(baseSpeed, homingCfg.fallbackBaseSpeed) * homingCfg.accelMul;
+  const stepDv = Math.min(dvMag, maxAccel * dt, (dvMag / homingCfg.responseTau) * dt);
   const inv = stepDv / dvMag;
   p.velocity.x += dvx * inv;
   p.velocity.y += dvy * inv;
@@ -160,30 +159,35 @@ export function tryFirePlayerWeapon(
   }
 
   const spec = WEAPONS[player.equippedWeapon];
+  const modCfg = WEAPON_BALANCE.modifiers;
+  const projCfg = WEAPON_BALANCE.projectiles;
   const dmgMul = getDamageMultiplier(player);
   const speedMul = getMuzzleSpeedMultiplier(player);
-  const overdriveMul = player.overdriveTimer > 0 ? 1.45 : 1.0;
+  const overdriveMul = player.overdriveTimer > 0 ? modCfg.overdriveFireRateMul : 1.0;
   const solarStacks = getPerkStacks(player, 'solar_mastery');
-  const solarRateMul = player.solarScoopActive && solarStacks > 0 ? 1 + solarStacks * 0.25 : 1.0;
+  const solarRateMul =
+    player.solarScoopActive && solarStacks > 0
+      ? 1 + solarStacks * modCfg.solarMasteryFireRatePerStack
+      : 1.0;
   const rateMul = getFireRateMultiplier(player) * overdriveMul * solarRateMul;
 
   const multiStacks = getPerkStacks(player, 'multishot');
   const shotCount = spec.count + multiStacks;
-  const shotSpread = multiStacks > 0 ? Math.max(spec.spread, 0.14) : spec.spread;
-  const shotDmgMul = multiStacks > 0 ? Math.pow(0.88, multiStacks) : 1.0;
-  const critChance = 0.2 * getPerkStacks(player, 'crit_lens');
+  const shotSpread = multiStacks > 0 ? Math.max(spec.spread, modCfg.multishotMinSpread) : spec.spread;
+  const shotDmgMul = multiStacks > 0 ? Math.pow(modCfg.multishotDamagePerStack, multiStacks) : 1.0;
+  const critChance = modCfg.critChancePerStack * getPerkStacks(player, 'crit_lens');
   const ricochetStacks = getPerkStacks(player, 'ricochet');
 
   const forwardX = Math.cos(player.angle);
   const forwardY = Math.sin(player.angle);
-  const noseDist = player.radius + 5;
+  const noseDist = player.radius + projCfg.spawnNoseOffset;
 
   for (let i = 0; i < shotCount; i++) {
     let angleOffset = 0;
 
     if (shotCount > 1) {
       const t = i / (shotCount - 1) - 0.5;
-      angleOffset = t * shotSpread + (Math.random() - 0.5) * 0.04;
+      angleOffset = t * shotSpread + (Math.random() - 0.5) * projCfg.multiShotJitter;
     } else if (shotSpread > 0) {
       angleOffset = (Math.random() - 0.5) * shotSpread;
     }
@@ -205,11 +209,11 @@ export function tryFirePlayerWeapon(
         y: player.velocity.y + Math.sin(shotAngle) * speed,
       },
       radius: spec.radius,
-      damage: spec.damage * dmgMul * shotDmgMul * (isCrit ? 2.0 : 1.0),
+      damage: spec.damage * dmgMul * shotDmgMul * (isCrit ? modCfg.critDamageMul : 1.0),
       gravityScale: spec.gravityScale,
       age: 0,
       maxAge: spec.maxAge,
-      color: isCrit ? 0xffd166 : spec.color,
+      color: isCrit ? modCfg.critColor : spec.color,
       pierceLeft: spec.pierce,
       splashRadius: spec.splashRadius,
       homingTurnRate: spec.homingTurnRate ?? 0,
@@ -219,7 +223,11 @@ export function tryFirePlayerWeapon(
       bouncesLeft: ricochetStacks,
       isCrit,
       hitEnemyIds: new Set(),
-      trail: createTrailBuffer(spec.id === 'singularity_cannon' ? 32 : 28),
+      trail: createTrailBuffer(
+        spec.id === 'singularity_cannon'
+          ? projCfg.singularityTrailLength
+          : projCfg.defaultTrailLength,
+      ),
     };
     pushTrailPoint(proj.trail, sx, sy);
     state.projectiles.push(proj);
@@ -254,8 +262,9 @@ function triggerSplashDamage(
     duration: isSingularity ? 0.62 : 0.42,
   });
 
+  const splashCfg = WEAPON_BALANCE.splash;
   if (isSingularity) {
-    state.pendingShake = Math.max(state.pendingShake, 8);
+    state.pendingShake = Math.max(state.pendingShake, splashCfg.singularityCameraShake);
     const dist = Math.hypot(x - state.player.position.x, y - state.player.position.y);
     sound.playExplosion(1.6, dist);
   }
@@ -270,7 +279,7 @@ function triggerSplashDamage(
     const distSq = dx * dx + dy * dy;
     if (distSq <= rSq) {
       const dist = Math.sqrt(distSq);
-      const falloff = 1 - 0.55 * (dist / splashRadius);
+      const falloff = 1 - splashCfg.edgeFalloff * (dist / splashRadius);
       e.hp -= damage * falloff;
       e.hitFlashTimer = 0.14;
       e.alerted = true;
@@ -287,7 +296,7 @@ function triggerSplashDamage(
     const dx = a.position.x - x;
     const dy = a.position.y - y;
     if (dx * dx + dy * dy <= rSq) {
-      damageAsteroid(state, a, damage * 0.85, effects, sound);
+      damageAsteroid(state, a, damage * splashCfg.asteroidDamageMul, effects, sound);
     }
   }
 }
@@ -320,7 +329,7 @@ export function stepProjectiles(
           p.position.x,
           p.position.y,
           p.splashRadius,
-          p.damage * 1.15,
+          p.damage * WEAPON_BALANCE.splash.singularityImplosionDamageMul,
           null,
           p.color,
           effects,
@@ -355,16 +364,21 @@ export function stepProjectiles(
 
     // Singularity vortex attraction field
     if (p.vortexPullRadius > 0 && p.owner === 'player') {
+      const vortexCfg = WEAPON_BALANCE.vortex;
       const pullRSq = p.vortexPullRadius * p.vortexPullRadius;
+      const consumeRSq =
+        vortexCfg.consumeEnemyProjectileRadius * vortexCfg.consumeEnemyProjectileRadius;
       for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
         const e = enemies[eIdx];
         if (e.hp <= 0) continue;
         const dx = p.position.x - e.position.x;
         const dy = p.position.y - e.position.y;
         const dSq = dx * dx + dy * dy;
-        if (dSq < pullRSq && dSq > 16) {
+        if (dSq < pullRSq && dSq > vortexCfg.minPullDistSq) {
           const d = Math.sqrt(dSq);
-          const f = 380 * (1 - d / p.vortexPullRadius * 0.45);
+          const f =
+            vortexCfg.enemyPullForce *
+            (1 - (d / p.vortexPullRadius) * vortexCfg.enemyPullFalloff);
           e.velocity.x += (dx / d) * f * dt;
           e.velocity.y += (dy / d) * f * dt;
         }
@@ -374,10 +388,10 @@ export function stepProjectiles(
         const dx = p.position.x - db.position.x;
         const dy = p.position.y - db.position.y;
         const dSq = dx * dx + dy * dy;
-        if (dSq < pullRSq && dSq > 16) {
+        if (dSq < pullRSq && dSq > vortexCfg.minPullDistSq) {
           const d = Math.sqrt(dSq);
-          db.velocity.x += (dx / d) * 420 * dt;
-          db.velocity.y += (dy / d) * 420 * dt;
+          db.velocity.x += (dx / d) * vortexCfg.debrisPullForce * dt;
+          db.velocity.y += (dy / d) * vortexCfg.debrisPullForce * dt;
         }
       }
       for (let oIdx = 0; oIdx < projectiles.length; oIdx++) {
@@ -386,12 +400,12 @@ export function stepProjectiles(
         const dx = p.position.x - ep.position.x;
         const dy = p.position.y - ep.position.y;
         const dSq = dx * dx + dy * dy;
-        if (dSq <= 22 * 22) {
+        if (dSq <= consumeRSq) {
           consumedEnemyProjIds.add(ep.id);
-        } else if (dSq < pullRSq && dSq > 16) {
+        } else if (dSq < pullRSq && dSq > vortexCfg.minPullDistSq) {
           const d = Math.sqrt(dSq);
-          ep.velocity.x += (dx / d) * 480 * dt;
-          ep.velocity.y += (dy / d) * 480 * dt;
+          ep.velocity.x += (dx / d) * vortexCfg.enemyProjectilePullForce * dt;
+          ep.velocity.y += (dy / d) * vortexCfg.enemyProjectilePullForce * dt;
         }
       }
     }
@@ -427,11 +441,11 @@ export function stepProjectiles(
             p.velocity.x -= 2 * vn * nx;
             p.velocity.y -= 2 * vn * ny;
           }
-          const outDist = b.radius + p.radius + 2;
+          const outDist = b.radius + p.radius + WEAPON_BALANCE.modifiers.ricochetBouncePadding;
           p.position.x = b.position.x + nx * outDist;
           p.position.y = b.position.y + ny * outDist;
           p.bouncesLeft--;
-          p.damage *= 1.25;
+          p.damage *= WEAPON_BALANCE.modifiers.ricochetDamageMul;
           effects.push({
             kind: 'bullet_impact',
             x: p.position.x,
@@ -485,7 +499,7 @@ export function stepProjectiles(
         const e = enemies[eIdx];
         if (e.hp <= 0 || p.hitEnemyIds.has(e.id)) continue;
 
-        const radSum = p.radius + e.radius + 2.0;
+        const radSum = p.radius + e.radius + WEAPON_BALANCE.projectiles.enemyHitPadding;
         const distSq = minSegmentDistanceSq(
           p.prevPosition,
           p.position,
@@ -498,7 +512,11 @@ export function stepProjectiles(
           e.hitFlashTimer = 0.14;
           e.alerted = true;
           if (cryoStacks > 0) {
-            e.slowTimer = Math.max(e.slowTimer, 2.0 + cryoStacks * 0.6);
+            e.slowTimer = Math.max(
+              e.slowTimer,
+              WEAPON_BALANCE.modifiers.cryoBaseDuration +
+                cryoStacks * WEAPON_BALANCE.modifiers.cryoDurationPerStack,
+            );
           }
           if (p.isCrit) {
             pushFloatingText(state, p.position.x, p.position.y - 8, 'CRIT !', '#ffd166', 0.75);
@@ -548,7 +566,7 @@ export function stepProjectiles(
       for (let aIdx = 0; aIdx < state.asteroids.length; aIdx++) {
         const a = state.asteroids[aIdx];
         if (a.hp <= 0 || p.hitEnemyIds.has(a.id)) continue;
-        const radSum = p.radius + a.radius + 1.5;
+        const radSum = p.radius + a.radius + WEAPON_BALANCE.projectiles.asteroidHitPadding;
         const distSq = minSegmentDistanceSq(
           p.prevPosition,
           p.position,
@@ -581,7 +599,7 @@ export function stepProjectiles(
       if (consumed) continue;
     } else if (!player.dockedStationId && !player.gameOver) {
       // 3. Enemy projectile vs player.
-      const radSum = p.radius + player.radius + 2.0;
+      const radSum = p.radius + player.radius + WEAPON_BALANCE.projectiles.playerHitPadding;
       const distSq = minSegmentDistanceSq(
         p.prevPosition,
         p.position,

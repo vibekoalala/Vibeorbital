@@ -146,7 +146,11 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
 
 ---
 
-## 7. Arsenal & améliorations en station ([catalog.ts](src/game/catalog.ts))
+## 7. Arsenal & améliorations en station ([weaponConfig.ts](src/game/weaponConfig.ts), [catalog.ts](src/game/catalog.ts))
+
+L'ensemble des paramètres de configuration et d'équilibrage des armes est isolé dans [`src/game/weaponConfig.ts`](src/game/weaponConfig.ts) :
+- `WEAPON_ORDER` et `WEAPONS` : ordre et caractéristiques individuelles de chaque arme (prix, dégâts, cadence, vélocité, gravité, salve, dispersion, rayon, durée de vie, perforation, zone d'impact, guidage, vortex, couleur) ;
+- `WEAPON_BALANCE` : paramètres globaux d'équilibrage regroupés par domaine (`projectiles`, `upgrades`, `modifiers`, `splash`, `homing`, `vortex`).
 
 ### 7.1 Les 6 armes (`WEAPON_ORDER`)
 

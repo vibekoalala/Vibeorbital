@@ -4,130 +4,10 @@ import type {
   UpgradeId,
   UpgradeSpec,
   WeaponId,
-  WeaponSpec,
 } from './types';
+import { WEAPON_BALANCE, WEAPON_ORDER, WEAPONS } from './weaponConfig';
 
-export const WEAPON_ORDER: WeaponId[] = [
-  'pulse_cannon',
-  'scatter_flak',
-  'grav_mortar',
-  'rail_lance',
-  'seeker_swarm',
-  'singularity_cannon',
-];
-
-export const WEAPONS: Record<WeaponId, WeaponSpec> = {
-  pulse_cannon: {
-    id: 'pulse_cannon',
-    name: 'Canon à Impulsions',
-    shortName: 'Impulsion',
-    description: 'Tir rapide équilibré qui suit la gravité locale.',
-    price: 0,
-    damage: 1,
-    fireRate: 4.5,
-    muzzleSpeed: 520,
-    gravityScale: 1.0,
-    count: 1,
-    spread: 0.01,
-    radius: 2.2,
-    maxAge: 3.6,
-    pierce: 1,
-    splashRadius: 0,
-    color: 0x56cfe1,
-  },
-  scatter_flak: {
-    id: 'scatter_flak',
-    name: 'Canon Mitraille',
-    shortName: 'Mitraille',
-    description: 'Salve de 5 projectiles incurvés pour les hordes.',
-    price: 80,
-    damage: 0.65,
-    fireRate: 1.8,
-    muzzleSpeed: 460,
-    gravityScale: 1.15,
-    count: 5,
-    spread: 0.34,
-    radius: 2.3,
-    maxAge: 2.4,
-    pierce: 1,
-    splashRadius: 0,
-    color: 0xffbe55,
-  },
-  grav_mortar: {
-    id: 'grav_mortar',
-    name: 'Mortier Gravitationnel',
-    shortName: 'Mortier',
-    description: 'Obus lourd très courbé avec explosion de zone.',
-    price: 150,
-    damage: 5,
-    fireRate: 1.05,
-    muzzleSpeed: 340,
-    gravityScale: 1.35,
-    count: 1,
-    spread: 0.01,
-    radius: 4.0,
-    maxAge: 5.5,
-    pierce: 1,
-    splashRadius: 60,
-    color: 0xff6b6b,
-  },
-  rail_lance: {
-    id: 'rail_lance',
-    name: 'Lance Railgun',
-    shortName: 'Railgun',
-    description: 'Trait hyper-véloce perforant jusqu’à 3 cibles.',
-    price: 240,
-    damage: 7,
-    fireRate: 1.35,
-    muzzleSpeed: 900,
-    gravityScale: 0.85,
-    count: 1,
-    spread: 0.0,
-    radius: 2.8,
-    maxAge: 4.5,
-    pierce: 3,
-    splashRadius: 0,
-    color: 0xc77dff,
-  },
-  seeker_swarm: {
-    id: 'seeker_swarm',
-    name: 'Essaim Traqueur',
-    shortName: 'Traqueurs',
-    description: 'Salve de 3 micro-missiles guidés vers les ennemis proches.',
-    price: 195,
-    damage: 1.9,
-    fireRate: 1.25,
-    muzzleSpeed: 390,
-    gravityScale: 0.7,
-    count: 3,
-    spread: 0.42,
-    radius: 2.4,
-    maxAge: 4.2,
-    pierce: 1,
-    splashRadius: 0,
-    color: 0x00f5d4,
-    homingTurnRate: 4.6,
-  },
-  singularity_cannon: {
-    id: 'singularity_cannon',
-    name: 'Orbe de Singularité',
-    shortName: 'Singularité',
-    description: 'Vortex attirant ennemis, débris et tirs avant d’imploser.',
-    price: 340,
-    damage: 8.5,
-    fireRate: 0.65,
-    muzzleSpeed: 300,
-    gravityScale: 0.45,
-    count: 1,
-    spread: 0,
-    radius: 5.5,
-    maxAge: 3.5,
-    pierce: 99,
-    splashRadius: 95,
-    color: 0x9d4edd,
-    vortexPullRadius: 155,
-  },
-};
+export { WEAPON_BALANCE, WEAPON_ORDER, WEAPONS };
 
 export const UPGRADE_ORDER: UpgradeId[] = [
   'thrusters',
@@ -241,15 +121,21 @@ export function getDockTolerances(player: PlayerShip): {
 }
 
 export function getFireRateMultiplier(player: PlayerShip): number {
-  return (1 + player.upgrades.overclock * 0.18) * player.bonuses.fireRateMul;
+  return (
+    (1 + player.upgrades.overclock * WEAPON_BALANCE.upgrades.overclockFireRatePerLevel) *
+    player.bonuses.fireRateMul
+  );
 }
 
 export function getDamageMultiplier(player: PlayerShip): number {
-  return (1 + player.upgrades.caliber * 0.20) * player.bonuses.damageMul;
+  return (
+    (1 + player.upgrades.caliber * WEAPON_BALANCE.upgrades.caliberDamagePerLevel) *
+    player.bonuses.damageMul
+  );
 }
 
 export function getMuzzleSpeedMultiplier(player: PlayerShip): number {
-  return 1 + player.upgrades.caliber * 0.10;
+  return 1 + player.upgrades.caliber * WEAPON_BALANCE.upgrades.caliberMuzzleSpeedPerLevel;
 }
 
 export function getMagnetRadius(player: PlayerShip): number {
