@@ -93,7 +93,7 @@ export function tryFirePlayerWeapon(
       pierceLeft: spec.pierce,
       splashRadius: spec.splashRadius,
       hitEnemyIds: new Set(),
-      trail: createTrailBuffer(16),
+      trail: createTrailBuffer(28),
     };
     pushTrailPoint(proj.trail, sx, sy);
     state.projectiles.push(proj);

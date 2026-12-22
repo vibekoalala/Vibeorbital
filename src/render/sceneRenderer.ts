@@ -564,23 +564,38 @@ export class SceneRenderer {
   }
 
   private drawProjectiles(g: Graphics, game: GameState, zoom: number): void {
-    const minStroke = 1.4 / zoom;
+    const minStroke = 1.2 / zoom;
+    const BANDS = 6;
 
     for (let i = 0; i < game.projectiles.length; i++) {
       const p = game.projectiles[i];
       const t = p.trail;
-      if (t.count >= 2) {
-        const startIdx = (t.head - t.count + t.capacity) % t.capacity;
-        g.moveTo(t.xs[startIdx], t.ys[startIdx]);
-        for (let k = 1; k < t.count; k++) {
-          const idx = (startIdx + k) % t.capacity;
-          g.lineTo(t.xs[idx], t.ys[idx]);
+      const count = t.count;
+
+      if (count >= 2) {
+        const startIdx = (t.head - count + t.capacity) % t.capacity;
+        const baseWidth = Math.max(minStroke, p.radius * 1.05);
+        const segCount = count - 1;
+        const bands = Math.min(BANDS, segCount);
+
+        for (let b = 0; b < bands; b++) {
+          const kStart = Math.floor((b * segCount) / bands);
+          const kEnd = Math.floor(((b + 1) * segCount) / bands);
+          if (kEnd <= kStart) continue;
+
+          // Progress u in (0..1] from oldest tail (0) to bullet head (1), with fast quadratic fade.
+          const u = (b + 1) / bands;
+          const alpha = 0.85 * u * u * u;
+          const width = baseWidth * (0.35 + 0.65 * u);
+
+          const firstIdx = (startIdx + kStart) % t.capacity;
+          g.moveTo(t.xs[firstIdx], t.ys[firstIdx]);
+          for (let k = kStart + 1; k <= kEnd; k++) {
+            const idx = (startIdx + k) % t.capacity;
+            g.lineTo(t.xs[idx], t.ys[idx]);
+          }
+          g.stroke({ width, color: p.color, alpha });
         }
-        g.stroke({
-          width: Math.max(minStroke, p.radius * 0.95),
-          color: p.color,
-          alpha: 0.55,
-        });
       }
 
       const drawR = Math.max(p.radius, 1.8 / zoom);

@@ -956,7 +956,7 @@ export function stepEnemies(
           pierceLeft: 1,
           splashRadius: 0,
           hitEnemyIds: new Set(),
-          trail: createTrailBuffer(12),
+          trail: createTrailBuffer(20),
         });
       }
     }
