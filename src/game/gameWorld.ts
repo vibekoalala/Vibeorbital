@@ -51,7 +51,7 @@ export function createGameState(
     dockingStatus: evaluateDocking(player, stations),
     shopOpen: false,
     alerts: [],
-    nextWaveTimer: 8.0,
+    nextWaveTimer: 6.0,
     waveCount: 0,
     nextAlertId: 1,
     nextEntityId,

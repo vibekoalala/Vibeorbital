@@ -117,8 +117,8 @@ export class HudController {
         <div class="hud-divider"></div>
 
         <label class="hud-slider">
-          <span class="hud-slider-row"><span>Vitesse du temps</span><span id="val-speed">${initial.speed.toFixed(1)}×</span></span>
-          <input id="slider-speed" type="range" min="0.1" max="12" step="0.1" value="${initial.speed}" />
+          <span class="hud-slider-row"><span>Vitesse du temps</span><span id="val-speed">${initial.speed.toFixed(2)}×</span></span>
+          <input id="slider-speed" type="range" min="0.05" max="6" step="0.05" value="${initial.speed}" />
         </label>
 
         <label class="hud-slider">
@@ -200,7 +200,7 @@ export class HudController {
     const hint = document.createElement('div');
     hint.className = 'controls-hint';
     hint.textContent =
-      'ZQSD / Flèches : Voler · Espace : Boost · Shift : Frein relatif · Souris + Clic : Viser & Tirer · E : S’arrimer · 1–5 : Armes · Molette / G : Zoom / Galaxie · F : Recentrer · P : Pause';
+      'Z/S : Avancer/Reculer · Q/D : Latéral · Espace : Boost · Shift : Frein relatif · Souris + Clic : Orienter & Tirer · E : S’arrimer · 1–5 : Armes · Molette / G : Zoom / Galaxie · F : Recentrer · P : Pause';
     document.body.appendChild(hint);
 
     // Wire panel refs
@@ -248,7 +248,7 @@ export class HudController {
       slider.addEventListener('change', () => slider.blur());
     };
 
-    bindSlider('#slider-speed', '#val-speed', (v) => `${v.toFixed(1)}×`, callbacks.onSpeedChange);
+    bindSlider('#slider-speed', '#val-speed', (v) => `${v.toFixed(2)}×`, callbacks.onSpeedChange);
     bindSlider('#slider-target', '#val-target', (v) => `${Math.round(v)}`, (v) => callbacks.onTargetCountChange(Math.round(v)));
     bindSlider('#slider-g', '#val-g', (v) => `${Math.round(v)}`, callbacks.onGravityChange);
     bindSlider('#slider-bh', '#val-bh', (v) => `${v.toFixed(1)}×`, callbacks.onBlackHoleMassScaleChange);

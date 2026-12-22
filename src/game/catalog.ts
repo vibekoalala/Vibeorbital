@@ -15,7 +15,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     description: 'Tir rapide équilibré qui suit la gravité locale.',
     price: 0,
     damage: 1,
-    fireRate: 5.5,
+    fireRate: 9.0,
     muzzleSpeed: 520,
     gravityScale: 1.0,
     count: 1,
@@ -33,7 +33,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     description: 'Deux canons parallèles à forte cadence.',
     price: 45,
     damage: 1,
-    fireRate: 6.2,
+    fireRate: 10.5,
     muzzleSpeed: 560,
     gravityScale: 1.0,
     count: 2,
@@ -51,7 +51,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     description: 'Salve de 5 projectiles incurvés pour les hordes.',
     price: 90,
     damage: 1.2,
-    fireRate: 2.2,
+    fireRate: 3.6,
     muzzleSpeed: 460,
     gravityScale: 1.15,
     count: 5,
@@ -69,7 +69,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     description: 'Obus lourd très courbé avec explosion de zone.',
     price: 150,
     damage: 5,
-    fireRate: 1.25,
+    fireRate: 2.1,
     muzzleSpeed: 340,
     gravityScale: 1.35,
     count: 1,
@@ -87,7 +87,7 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     description: 'Trait hyper-véloce perforant jusqu’à 3 cibles.',
     price: 240,
     damage: 7,
-    fireRate: 1.6,
+    fireRate: 2.7,
     muzzleSpeed: 900,
     gravityScale: 0.85,
     count: 1,
@@ -159,11 +159,11 @@ export function getUpgradeCost(id: UpgradeId, currentLevel: number): number {
 }
 
 export function getShipThrust(player: PlayerShip): number {
-  return 260 * (1 + player.upgrades.thrusters * 0.22);
+  return 280 * (1 + player.upgrades.thrusters * 0.22);
 }
 
 export function getShipBrakeAccel(player: PlayerShip): number {
-  return 340 * (1 + player.upgrades.stabilizer * 0.30);
+  return 360 * (1 + player.upgrades.stabilizer * 0.30);
 }
 
 export function getDockTolerances(player: PlayerShip): {

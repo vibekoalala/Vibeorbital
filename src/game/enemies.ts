@@ -27,8 +27,8 @@ export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
     label: 'Essaimeur',
     radius: 4.0,
     hp: 2,
-    thrust: 320,
-    maxRelSpeed: 240,
+    thrust: 210,
+    maxRelSpeed: 165,
     debrisValue: 7,
     debrisCount: 2,
     color: 0xff595e,
@@ -43,14 +43,14 @@ export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
     label: 'Intercepteur',
     radius: 6.2,
     hp: 4,
-    thrust: 360,
-    maxRelSpeed: 310,
+    thrust: 230,
+    maxRelSpeed: 195,
     debrisValue: 16,
     debrisCount: 3,
     color: 0xff924c,
-    fireCooldown: 1.7,
+    fireCooldown: 2.0,
     fireRange: 460,
-    boltSpeed: 320,
+    boltSpeed: 250,
     burstCount: 1,
     spread: 0.04,
   },
@@ -59,14 +59,14 @@ export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
     label: 'Canonnière',
     radius: 9.5,
     hp: 10,
-    thrust: 235,
-    maxRelSpeed: 215,
+    thrust: 155,
+    maxRelSpeed: 140,
     debrisValue: 36,
     debrisCount: 5,
     color: 0xffca3a,
-    fireCooldown: 2.0,
+    fireCooldown: 2.4,
     fireRange: 540,
-    boltSpeed: 290,
+    boltSpeed: 230,
     burstCount: 2,
     spread: 0.14,
   },
@@ -75,14 +75,14 @@ export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
     label: 'Cuirassé',
     radius: 15.0,
     hp: 25,
-    thrust: 155,
-    maxRelSpeed: 155,
+    thrust: 110,
+    maxRelSpeed: 100,
     debrisValue: 85,
     debrisCount: 9,
     color: 0xd90429,
-    fireCooldown: 2.4,
+    fireCooldown: 2.8,
     fireRange: 600,
-    boltSpeed: 265,
+    boltSpeed: 210,
     burstCount: 3,
     spread: 0.28,
   },
@@ -357,7 +357,7 @@ export function stepEnemySpawner(
   state.nextWaveTimer -= dt;
   if (state.nextWaveTimer > 0) return;
 
-  state.nextWaveTimer = 15 + Math.random() * 8;
+  state.nextWaveTimer = 10 + Math.random() * 5;
 
   let activePursuers = 0;
   for (let i = 0; i < state.enemies.length; i++) {
@@ -372,8 +372,8 @@ export function stepEnemySpawner(
   const toPx = player.position.x - basePt.x;
   const toPy = player.position.y - basePt.y;
   const toPLen = Math.hypot(toPx, toPy) || 1;
-  const closingVx = (toPx / toPLen) * 55;
-  const closingVy = (toPy / toPLen) * 55;
+  const closingVx = (toPx / toPLen) * 40;
+  const closingVy = (toPy / toPLen) * 40;
 
   const isHorde = Math.random() < 0.45;
   state.waveCount++;

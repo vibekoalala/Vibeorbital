@@ -76,6 +76,7 @@ export function createPlayerShip(
     fireCooldown: 0,
     shieldFlashTimer: 0,
     thrustDir: { x: 0, y: 0 },
+    localThrust: { x: 0, y: 0 },
     isBoosting: false,
     isBraking: false,
     dockedStationId: null,
@@ -165,6 +166,8 @@ export function stepPlayerShip(
       player.velocity.y = docked.velocity.y;
       player.thrustDir.x = 0;
       player.thrustDir.y = 0;
+      player.localThrust.x = 0;
+      player.localThrust.y = 0;
       player.isBoosting = false;
       player.isBraking = false;
       return;
@@ -175,21 +178,36 @@ export function stepPlayerShip(
   player.prevPosition.x = player.position.x;
   player.prevPosition.y = player.position.y;
 
-  // Input thrust direction
-  let tx = 0;
-  let ty = 0;
-  if (controls.left) tx -= 1;
-  if (controls.right) tx += 1;
-  if (controls.up) ty -= 1;
-  if (controls.down) ty += 1;
-
-  const hasThrust = tx !== 0 || ty !== 0;
-  if (hasThrust) {
-    const len = Math.hypot(tx, ty);
-    tx /= len;
-    ty /= len;
+  // Orient ship toward cursor first so thrusters act relative to current heading.
+  const aimDx = controls.aimWorldX - player.position.x;
+  const aimDy = controls.aimWorldY - player.position.y;
+  if (aimDx * aimDx + aimDy * aimDy > 1e-6) {
+    player.angle = Math.atan2(aimDy, aimDx);
   }
 
+  // Ship-local axes (Y-down world coordinates): forward = nose, right = starboard.
+  const fwdX = Math.cos(player.angle);
+  const fwdY = Math.sin(player.angle);
+  const rightX = -fwdY;
+  const rightY = fwdX;
+
+  const localFwd = (controls.up ? 1 : 0) - (controls.down ? 1 : 0);
+  const localRight = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
+
+  let nf = localFwd;
+  let nr = localRight;
+  const hasThrust = nf !== 0 || nr !== 0;
+  if (hasThrust) {
+    const len = Math.hypot(nf, nr);
+    nf /= len;
+    nr /= len;
+  }
+
+  const tx = fwdX * nf + rightX * nr;
+  const ty = fwdY * nf + rightY * nr;
+
+  player.localThrust.x = nf;
+  player.localThrust.y = nr;
   player.thrustDir.x = tx;
   player.thrustDir.y = ty;
   player.isBoosting = hasThrust && controls.boost;
@@ -257,12 +275,6 @@ export function stepPlayerShip(
     player.velocity.x = refVx + rvx * scale;
     player.velocity.y = refVy + rvy * scale;
   }
-
-  // Aim toward mouse cursor in world space.
-  player.angle = Math.atan2(
-    controls.aimWorldY - player.position.y,
-    controls.aimWorldX - player.position.x,
-  );
 
   // Invincible celestial body bounce.
   for (let i = 0; i < bodies.length; i++) {

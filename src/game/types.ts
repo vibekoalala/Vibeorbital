@@ -61,6 +61,7 @@ export interface PlayerShip {
   fireCooldown: number;
   shieldFlashTimer: number;
   thrustDir: Vec2;
+  localThrust: Vec2;
   isBoosting: boolean;
   isBraking: boolean;
   dockedStationId: string | null;

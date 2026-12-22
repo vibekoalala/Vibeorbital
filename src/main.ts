@@ -63,7 +63,7 @@ async function main(): Promise<void> {
     G: DEFAULT_PHYSICS_CONFIG.G,
     softening: DEFAULT_PHYSICS_CONFIG.softening,
   };
-  let timeScale = 1.0;
+  let timeScale = 0.35;
   let targetObjectCount = DEFAULT_TARGET_OBJECT_COUNT;
   let blackHoleMassScale = 1.0;
   let predictionDuration = 5.0;

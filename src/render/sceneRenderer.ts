@@ -729,19 +729,60 @@ export class SceneRenderer {
       g.circle(x, y, beaconR).stroke({ width: 1.8 / zoom, color: 0x56cfe1, alpha: 0.8 });
     }
 
-    // Thrust / Boost flame behind ship opposing thrustDir.
-    const tMag = Math.hypot(p.thrustDir.x, p.thrustDir.y);
-    if (tMag > 0.1 && !p.dockedStationId) {
-      const fx = -p.thrustDir.x;
-      const fy = -p.thrustDir.y;
-      const flameLen = r * (p.isBoosting ? 2.5 : 1.55) * (0.85 + Math.random() * 0.3);
-      const px = -fy;
-      const py = fx;
-      g.moveTo(x + px * r * 0.38, y + py * r * 0.38)
-        .lineTo(x + fx * flameLen, y + fy * flameLen)
-        .lineTo(x - px * r * 0.38, y - py * r * 0.38)
-        .closePath()
-        .fill({ color: p.isBoosting ? 0xffd166 : 0x56cfe1, alpha: 0.9 });
+    // Ship-local transform for hull & directional thruster jets.
+    const c = Math.cos(p.angle);
+    const s = Math.sin(p.angle);
+    const toWorld = (lx: number, ly: number): [number, number] => [
+      x + (lx * c - ly * s) * r,
+      y + (lx * s + ly * c) * r,
+    ];
+
+    // Hull-mounted directional thruster plumes driven by ship-relative localThrust.
+    if (!p.dockedStationId) {
+      const flicker = 0.85 + Math.random() * 0.3;
+      const jetColor = p.isBoosting ? 0xffd166 : 0x56cfe1;
+
+      // Main rear engine plume when thrusting forward.
+      if (p.localThrust.x > 0.1) {
+        const len = (p.isBoosting ? 1.85 : 1.05) * p.localThrust.x * flicker;
+        const tL = toWorld(-0.85, -0.34);
+        const tR = toWorld(-0.85, 0.34);
+        const tip = toWorld(-0.85 - len, 0);
+        g.moveTo(tL[0], tL[1])
+          .lineTo(tip[0], tip[1])
+          .lineTo(tR[0], tR[1])
+          .closePath()
+          .fill({ color: jetColor, alpha: 0.92 });
+      }
+
+      // Dual forward retro-thruster jets when thrusting backward.
+      if (p.localThrust.x < -0.1) {
+        const len = (p.isBoosting ? 1.15 : 0.72) * -p.localThrust.x * flicker;
+        for (const side of [-1, 1]) {
+          const baseA = toWorld(0.55, side * 0.34);
+          const baseB = toWorld(0.55, side * 0.52);
+          const tip = toWorld(0.55 + len, side * 0.43);
+          g.moveTo(baseA[0], baseA[1])
+            .lineTo(tip[0], tip[1])
+            .lineTo(baseB[0], baseB[1])
+            .closePath()
+            .fill({ color: jetColor, alpha: 0.88 });
+        }
+      }
+
+      // Lateral RCS thruster jet from the opposite flank when strafing.
+      if (Math.abs(p.localThrust.y) > 0.1) {
+        const exhaustSide = p.localThrust.y > 0 ? -1 : 1; // fire port to go starboard, vice versa
+        const len = (p.isBoosting ? 1.15 : 0.72) * Math.abs(p.localThrust.y) * flicker;
+        const baseA = toWorld(-0.4, exhaustSide * 0.68);
+        const baseB = toWorld(-0.1, exhaustSide * 0.68);
+        const tip = toWorld(-0.25, exhaustSide * (0.68 + len));
+        g.moveTo(baseA[0], baseA[1])
+          .lineTo(tip[0], tip[1])
+          .lineTo(baseB[0], baseB[1])
+          .closePath()
+          .fill({ color: jetColor, alpha: 0.88 });
+      }
     }
 
     // Relative brake retro-glow.
@@ -758,13 +799,6 @@ export class SceneRenderer {
     }
 
     // Sleek player vector fighter hull.
-    const c = Math.cos(p.angle);
-    const s = Math.sin(p.angle);
-    const toWorld = (lx: number, ly: number): [number, number] => [
-      x + (lx * c - ly * s) * r,
-      y + (lx * s + ly * c) * r,
-    ];
-
     const nose = toWorld(1.5, 0);
     const rWing = toWorld(-1.0, 1.05);
     const rInner = toWorld(-0.45, 0.32);
