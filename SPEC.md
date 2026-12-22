@@ -148,17 +148,16 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
 
 ## 7. Arsenal & améliorations en station ([catalog.ts](src/game/catalog.ts))
 
-### 7.1 Les 7 armes (`WEAPON_ORDER`)
+### 7.1 Les 6 armes (`WEAPON_ORDER`)
 
 | # | Arme | Prix | Dégâts | Cadence | Vél. | Gravité | Particularité |
 | - | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | 1 | **Canon à Impulsions** | `0 ◆` | `1.0` | `9.0 / s` | `520` | `1.00×` | Tir équilibré |
-| 2 | **Double Autocanon** | `45 ◆` | `1.0` | `10.5 / s` | `560` | `1.00×` | `2` projectiles parallèles (`±2.2`) |
-| 3 | **Canon Mitraille** | `90 ◆` | `1.2` | `3.6 / s` | `460` | `1.15×` | Salve de `5` projectiles |
-| 4 | **Mortier Gravitationnel** | `150 ◆` | `5.0` | `2.1 / s` | `340` | `1.35×` | Explosion de **Zone** (`60 u`) |
-| 5 | **Lance Railgun** | `240 ◆` | `7.0` | `2.7 / s` | `900` | `0.85×` | **Perce ×3** cibles |
-| 6 | **Essaim Traqueur** | `195 ◆` | `1.9` | `2.5 / s` | `390` | `0.70×` | `3` micro-missiles **Guidés** (`homingTurnRate: 4.6`) |
-| 7 | **Orbe de Singularité** | `340 ◆` | `8.5` | `1.15 / s` | `300` | `0.45×` | **Vortex** (`155 u`) attirant ennemis, débris et tirs avant implosion (`95 u`, perce `99`) |
+| 2 | **Canon Mitraille** | `80 ◆` | `0.65` | `3.6 / s` | `460` | `1.15×` | Salve de `5` projectiles |
+| 3 | **Mortier Gravitationnel** | `150 ◆` | `5.0` | `2.1 / s` | `340` | `1.35×` | Explosion de **Zone** (`60 u`) |
+| 4 | **Lance Railgun** | `240 ◆` | `7.0` | `2.7 / s` | `900` | `0.85×` | **Perce ×3** cibles |
+| 5 | **Essaim Traqueur** | `195 ◆` | `1.9` | `2.5 / s` | `390` | `0.70×` | `3` micro-missiles **Guidés** (`homingTurnRate: 4.6`) |
+| 6 | **Orbe de Singularité** | `340 ◆` | `8.5` | `1.15 / s` | `300` | `0.45×` | **Vortex** (`155 u`) attirant ennemis, débris et tirs avant implosion (`95 u`, perce `99`) |
 
 ### 7.2 Les 8 améliorations de station (`UPGRADE_ORDER`)
 

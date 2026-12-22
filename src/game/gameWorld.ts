@@ -110,11 +110,14 @@ export function createGameState(
       systemSet.add(b.systemName);
     }
   }
-  if (starterStation && starterStation.systemName) {
-    discoveredSystems.add(starterStation.systemName);
-    for (let i = 0; i < stations.length; i++) {
-      if (stations[i].systemName === starterStation.systemName) {
-        stations[i].discovered = true;
+  if (starterStation) {
+    starterStation.discovered = true;
+    if (starterStation.systemName) {
+      discoveredSystems.add(starterStation.systemName);
+      for (let i = 0; i < stations.length; i++) {
+        if (stations[i].systemName === starterStation.systemName) {
+          stations[i].discovered = true;
+        }
       }
     }
   }
@@ -155,7 +158,7 @@ export function createGameState(
     pendingShake: 0,
     orbitalStatusLabel: 'Transit galactique',
     alerts: [],
-    nextWaveTimer: 6.0,
+    nextWaveTimer: 9.0,
     waveCount: 0,
     nextAlertId: 1,
     nextEntityId,

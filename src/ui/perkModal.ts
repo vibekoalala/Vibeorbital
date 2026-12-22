@@ -20,10 +20,11 @@ export class PerkModalController {
     this.backdropEl.innerHTML = `
       <div class="perk-modal-card" role="dialog" aria-modal="true" aria-labelledby="perk-modal-title">
         <div class="perk-modal-header">
+          <span class="perk-modal-eyebrow">✦ Amélioration Orbitale</span>
           <h2 class="perk-modal-title" id="perk-modal-title">Niveau 2 Atteint</h2>
-          <p class="perk-modal-subtitle">Choisissez un Module Tactique [1 / 2 / 3]</p>
+          <p class="perk-modal-subtitle">Choisissez un Module Tactique — cliquez ou appuyez sur <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></p>
         </div>
-        <div class="perk-cards" id="perk-cards"></div>
+        <div class="perk-grid" id="perk-cards"></div>
       </div>
     `;
     document.body.appendChild(this.backdropEl);
@@ -60,12 +61,15 @@ export class PerkModalController {
       card.style.setProperty('--perk-color', spec.color);
       card.innerHTML = `
         <div class="perk-card-top">
-          <span class="perk-hotkey-badge">[${idx + 1}]</span>
+          <span class="perk-hotkey">[${idx + 1}]</span>
           <span class="perk-stack-badge${cur === 0 ? ' is-new' : ''}">${stackText}</span>
         </div>
-        <div class="perk-icon" style="color: ${spec.color};">${spec.icon}</div>
+        <div class="perk-icon-wrap">
+          <div class="perk-icon" style="color: ${spec.color}; border-color: ${spec.color}66;">${spec.icon}</div>
+        </div>
         <div class="perk-name">${spec.name}</div>
         <p class="perk-desc">${spec.description}</p>
+        <div class="perk-select-cta">Installer le module →</div>
       `;
 
       card.addEventListener('click', () => {

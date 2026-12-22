@@ -51,18 +51,41 @@ export function createPlayerShip(
   let vx = 0;
   let vy = 0;
 
-  if (starterStation && starterPlanet) {
+  if (starterStation && !starterPlanet) {
+    const bh = bodies.find((b) => b.type === 'black_hole');
+    const bhX = bh ? bh.position.x : 0;
+    const bhY = bh ? bh.position.y : 0;
+    const bhVx = bh ? bh.velocity.x : 0;
+    const bhVy = bh ? bh.velocity.y : 0;
+    const bhMass = bh ? bh.mass : 4_500_000;
+
+    const r = Math.hypot(starterStation.position.x - bhX, starterStation.position.y - bhY) || 27_200;
+    const stAngle = Math.atan2(starterStation.position.y - bhY, starterStation.position.x - bhX);
+    const shipAngle = stAngle - 90 / r;
+
+    x = bhX + Math.cos(shipAngle) * r;
+    y = bhY + Math.sin(shipAngle) * r;
+
+    computeGravitationalAccelerationInto(x, y, bodies, physics, gravityScratch);
+    const radX = Math.cos(shipAngle);
+    const radY = Math.sin(shipAngle);
+    const inwardAcc = Math.max(0, -(gravityScratch.x * radX + gravityScratch.y * radY));
+    const vTan = inwardAcc > 0 ? Math.sqrt(r * inwardAcc) : Math.sqrt((physics.G * bhMass) / r);
+
+    vx = bhVx - radY * vTan;
+    vy = bhVy + radX * vTan;
+  } else if (starterStation && starterPlanet) {
     const dx = starterStation.position.x - starterPlanet.position.x;
     const dy = starterStation.position.y - starterPlanet.position.y;
     const len = Math.hypot(dx, dy) || 1;
     const dirX = dx / len;
     const dirY = dy / len;
-    const distFromStation = 130;
+    const distFromStation = 48;
 
     x = starterStation.position.x + dirX * distFromStation;
     y = starterStation.position.y + dirY * distFromStation;
-    vx = starterStation.velocity.x * 0.65 + starterPlanet.velocity.x * 0.35;
-    vy = starterStation.velocity.y * 0.65 + starterPlanet.velocity.y * 0.35;
+    vx = starterStation.velocity.x;
+    vy = starterStation.velocity.y;
   } else if (starterPlanet) {
     const r = starterPlanet.radius + 95;
     const speed = Math.sqrt((physics.G * starterPlanet.mass) / Math.max(r, 1));

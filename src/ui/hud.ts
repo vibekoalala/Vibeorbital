@@ -360,7 +360,7 @@ export class HudController {
     const hint = document.createElement('div');
     hint.className = 'controls-hint';
     hint.textContent =
-      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–7 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · I: Mode · M: Son · F/G/P : Caméra/Pause';
+      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–6 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · I: Mode · M: Son · F/G/P : Caméra/Pause';
     document.body.appendChild(hint);
 
     // Wire panel refs

@@ -2,7 +2,6 @@ import type { TrailBuffer, Vec2 } from '../simulation/body';
 
 export type WeaponId =
   | 'pulse_cannon'
-  | 'twin_autocannon'
   | 'scatter_flak'
   | 'grav_mortar'
   | 'rail_lance'

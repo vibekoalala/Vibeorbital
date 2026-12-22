@@ -139,17 +139,17 @@ export class HomeModalController {
               </div>
               <div class="controls-cheatsheet">
                 <div class="control-item"><kbd>ZQSD / Flèches</kbd><span>Poussée directionnelle</span></div>
-                <div class="control-item"><kbd>Espace</kbd><span>Frein orbital relatif</span></div>
-                <div class="control-item"><kbd>Shift</kbd><span>Boost des propulseurs</span></div>
+                <div class="control-item"><kbd>Espace</kbd><span>Boost des propulseurs</span></div>
+                <div class="control-item"><kbd>Shift</kbd><span>Frein orbital relatif</span></div>
                 <div class="control-item"><kbd>Souris + Clic</kbd><span>Visée &amp; Tir</span></div>
-                <div class="control-item"><kbd>1–7</kbd><span>Changer d'arme</span></div>
-                <div class="control-item"><kbd>E</kbd><span>Saut Warp vers le curseur</span></div>
-                <div class="control-item"><kbd>X</kbd><span>Nova IEM</span></div>
-                <div class="control-item"><kbd>C</kbd><span>S'arrimer / Terminal station</span></div>
-                <div class="control-item"><kbd>Tab</kbd><span>Carte Galactique</span></div>
-                <div class="control-item"><kbd>I</kbd><span>Basculer Invincible</span></div>
+                <div class="control-item"><kbd>1–6</kbd><span>Changer d'arme</span></div>
+                <div class="control-item"><kbd>E</kbd><span>S'arrimer / Quitter station</span></div>
+                <div class="control-item"><kbd>X</kbd><span>Saut Warp vers le curseur</span></div>
+                <div class="control-item"><kbd>C</kbd><span>Onde Nova IEM</span></div>
+                <div class="control-item"><kbd>Tab</kbd><span>Radar Local / Carte Galaxie</span></div>
+                <div class="control-item"><kbd>I</kbd><span>Basculer Survie / Invincible</span></div>
                 <div class="control-item"><kbd>M</kbd><span>Couper / Activer le son</span></div>
-                <div class="control-item"><kbd>F / G / P</kbd><span>Caméra / Grille / Pause</span></div>
+                <div class="control-item"><kbd>F / G / P</kbd><span>Recentrer / Vue Galaxie / Pause</span></div>
               </div>
             </div>
           </div>

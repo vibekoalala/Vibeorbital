@@ -158,16 +158,12 @@ export class SoundEngine {
   }
 
   public playShoot(weaponId: WeaponId): void {
-    if (!this.canPlay(`shoot_${weaponId}`, weaponId === 'twin_autocannon' ? 42 : 38)) return;
+    if (!this.canPlay(`shoot_${weaponId}`, 38)) return;
 
     switch (weaponId) {
       case 'pulse_cannon':
         this.playTone('triangle', 680, 220, 0.095, 0.22);
         this.playTone('square', 420, 140, 0.06, 0.06);
-        break;
-      case 'twin_autocannon':
-        this.playTone('sawtooth', 520, 180, 0.075, 0.16);
-        this.playTone('triangle', 620, 210, 0.07, 0.12, 0.015);
         break;
       case 'scatter_flak':
         this.playNoise('bandpass', 1100, 280, 0.14, 0.3, 0.8);

@@ -31,7 +31,7 @@ export interface ShipClassSpec {
   statBadges: string[];
 }
 
-export const SHIP_CLASS_ORDER: ShipClassId[] = ['vanguard', 'phantom', 'bastion', 'archon'];
+export const SHIP_CLASS_ORDER: ShipClassId[] = ['vanguard', 'bastion', 'phantom', 'archon'];
 
 export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
   vanguard: {
@@ -58,12 +58,12 @@ export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
     id: 'phantom',
     name: 'Intercepteur Nova',
     tagline: 'Agile et agressif, idéal pour esquiver et harceler.',
-    unlockCost: 45,
-    startingWeapon: 'twin_autocannon',
+    unlockCost: 95,
+    startingWeapon: 'rail_lance',
     startingDrones: 0,
     hullColor: 0xffe5ec,
     accentColor: 0xf72585,
-    hullMul: 0.85,
+    hullMul: 0.8,
     shieldMul: 0.92,
     energyMul: 1.05,
     thrustMul: 1.22,
@@ -72,13 +72,13 @@ export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
     warpCdMul: 0.8,
     empCdMul: 1.0,
     slingshotMul: 1.0,
-    statBadges: ['+22% Poussée', '+15% Cadence', '-20% Recharge Warp', '-15% Coque'],
+    statBadges: ['+22% Poussée', '+15% Cadence', '-20% Recharge Warp', '-20% Coque'],
   },
   bastion: {
     id: 'bastion',
     name: 'Bastion Orbital',
     tagline: 'Forteresse lourde accompagnée d’un drone de défense.',
-    unlockCost: 80,
+    unlockCost: 55,
     startingWeapon: 'scatter_flak',
     startingDrones: 1,
     hullColor: 0xe8f8f5,
@@ -720,8 +720,7 @@ export function computeRunShardBreakdown(
   const killShards = Math.floor(
     player.totalKills * 1.4 + player.eliteKills * 4 + player.bossKills * 18,
   );
-  const objectiveShards =
-    Math.max(0, state.discoveredSystems.size - 1) * 4 + player.contractsCompleted * 10;
+  const objectiveShards = state.discoveredSystems.size * 4 + player.contractsCompleted * 10;
   const raw = timeShards + killShards + objectiveShards;
   const difficultyMul = DIFFICULTIES[state.difficulty].shardMul;
   const metaMul = 1 + (profile.metaUpgrades.meta_shards ?? 0) * 0.15;

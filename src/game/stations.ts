@@ -70,6 +70,91 @@ function createStationAroundPlanet(
   };
 }
 
+function createFrontierStarterStation(
+  bodies: CelestialBody[],
+  physics: PhysicsConfig,
+  idIndex: number,
+): Station {
+  const bh = bodies.find((b) => b.type === 'black_hole');
+  const bhX = bh ? bh.position.x : 0;
+  const bhY = bh ? bh.position.y : 0;
+  const bhVx = bh ? bh.velocity.x : 0;
+  const bhVy = bh ? bh.velocity.y : 0;
+  const bhMass = bh ? bh.mass : 4_500_000;
+
+  const suns: CelestialBody[] = [];
+  for (let i = 0; i < bodies.length; i++) {
+    if (bodies[i].type === 'sun') suns.push(bodies[i]);
+  }
+
+  let bestX = bhX + 27_200;
+  let bestY = bhY;
+  let bestR = 27_200;
+  let bestSunClearance = -1;
+
+  const sampleRing = (count: number, minR: number, maxR: number): void => {
+    for (let i = 0; i < count; i++) {
+      const r = minR + Math.random() * (maxR - minR);
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const cx = bhX + Math.cos(angle) * r;
+      const cy = bhY + Math.sin(angle) * r;
+
+      let minSunDist = Infinity;
+      for (let s = 0; s < suns.length; s++) {
+        const d = Math.hypot(cx - suns[s].position.x, cy - suns[s].position.y);
+        if (d < minSunDist) minSunDist = d;
+      }
+
+      let minBodyDist = Infinity;
+      for (let b = 0; b < bodies.length; b++) {
+        if (bodies[b].type === 'black_hole') continue;
+        const d = Math.hypot(cx - bodies[b].position.x, cy - bodies[b].position.y);
+        if (d < minBodyDist) minBodyDist = d;
+      }
+
+      if (minBodyDist < 1_400) continue;
+      if (minSunDist > bestSunClearance) {
+        bestSunClearance = minSunDist;
+        bestX = cx;
+        bestY = cy;
+        bestR = r;
+      }
+    }
+  };
+
+  sampleRing(64, 26_200, 28_400);
+  if (bestSunClearance < 2_400) {
+    sampleRing(24, 28_400, 29_300);
+  }
+
+  computeGravitationalAccelerationInto(bestX, bestY, bodies, physics, gravityScratch);
+  const radX = (bestX - bhX) / bestR;
+  const radY = (bestY - bhY) / bestR;
+  const inwardAcc = Math.max(0, -(gravityScratch.x * radX + gravityScratch.y * radY));
+  const vTan = inwardAcc > 0 ? Math.sqrt(bestR * inwardAcc) : circularSpeed(bestR, bhMass, physics);
+
+  const specialty = 'tech' as const;
+
+  return {
+    id: `st-${idIndex}`,
+    name: 'Avant-poste Bordure',
+    hostPlanetId: '',
+    systemName: '',
+    specialty,
+    discovered: true,
+    market: createStationMarket(specialty),
+    contracts: [],
+    orbitRadius: bestR,
+    orbitAngle: Math.atan2(bestY - bhY, bestX - bhX),
+    orbitSpin: 1,
+    position: { x: bestX, y: bestY },
+    prevPosition: { x: bestX, y: bestY },
+    velocity: { x: bhVx - radY * vTan, y: bhVy + radX * vTan },
+    radius: STATION_RADIUS,
+    rotation: Math.random() * Math.PI * 2,
+  };
+}
+
 export function spawnStationsForGalaxy(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
@@ -90,9 +175,6 @@ export function spawnStationsForGalaxy(
 
   const stations: Station[] = [];
   let stationIdx = 1;
-  let bestStarterPlanet: CelestialBody | null = null;
-  let bestStarterStation: Station | null = null;
-  let bestStarterScore = Infinity;
 
   for (const entry of bySystem.values()) {
     if (entry.planets.length === 0) continue;
@@ -115,31 +197,22 @@ export function spawnStationsForGalaxy(
       const st = createStationAroundPlanet(planet, entry.sun, physics, stationIdx++);
       stations.push(st);
       addedInSystem++;
-
-      const distFromCenter = Math.hypot(planet.position.x, planet.position.y);
-      const score = Math.abs(distFromCenter - 12_000);
-      if (score < bestStarterScore) {
-        bestStarterScore = score;
-        bestStarterPlanet = planet;
-        bestStarterStation = st;
-      }
     }
 
     if (addedInSystem === 0 && entry.planets.length > 0) {
       const planet = entry.planets[0];
       const st = createStationAroundPlanet(planet, entry.sun, physics, stationIdx++);
       stations.push(st);
-      if (!bestStarterStation) {
-        bestStarterPlanet = planet;
-        bestStarterStation = st;
-      }
     }
   }
 
+  const starterStation = createFrontierStarterStation(bodies, physics, stationIdx++);
+  stations.push(starterStation);
+
   return {
     stations,
-    starterPlanet: bestStarterPlanet,
-    starterStation: bestStarterStation,
+    starterPlanet: null,
+    starterStation,
   };
 }
 
