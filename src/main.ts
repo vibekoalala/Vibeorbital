@@ -1,190 +1,375 @@
-import './styles.css';
-import { Application, Container } from 'pixi.js';
-import { InputController } from './input/controller';
-import { OrbitalCamera } from './render/camera';
-import { OverlayRenderer } from './render/overlay';
-import { SceneRenderer } from './render/scene';
-import { DEFAULT_CONFIG } from './sim/config';
-import type { AssistOrientation, SimConfig } from './sim/types';
-import { applyConfigLive, createWorld, refreshPrediction, stepWorld } from './sim/world';
-import { HudView } from './ui/hud';
-import { TuningPanel } from './ui/tuning';
+import './style.css';
+import { Application } from 'pixi.js';
+import {
+  findBoundParent,
+  findBoundSun,
+  pushTrailPoint,
+  type CelestialBody,
+} from './simulation/body';
+import { resolveCollisionsAndEscapes } from './simulation/collisions';
+import {
+  BASE_BLACK_HOLE_MASS,
+  BASE_BLACK_HOLE_RADIUS,
+  createGalaxy,
+  DEFAULT_PHYSICS_CONFIG,
+  DEFAULT_TARGET_OBJECT_COUNT,
+  spawnNewStarSystem,
+} from './simulation/initialState';
+import { computeAccelerations, stepVelocityVerlet, type PhysicsConfig } from './simulation/physics';
+import { predictTrajectory, type TrajectoryPrediction } from './simulation/prediction';
+import { CameraController } from './render/camera';
+import { SceneRenderer } from './render/sceneRenderer';
+import { HudController } from './ui/hud';
 
-const FIXED_DT = 1 / 60;
+const FIXED_DT = 1 / 120;
+const MAX_SUBSTEPS_PER_FRAME = 32;
+const TRAIL_SAMPLE_INTERVAL = 3;
+const RESPAWN_DELAY_SECONDS = 4.0;
+const HUD_STATS_INTERVAL_SEC = 0.25;
 
-async function bootstrap(): Promise<void> {
-  const mount = document.getElementById('canvas-mount')!;
-  const hudRoot = document.getElementById('hud-root')!;
+function rollNextSystemMargin(): number {
+  return 8 + Math.floor(Math.random() * 4); // 8..11 objects
+}
+
+async function main(): Promise<void> {
+  const container = document.getElementById('app');
+  if (!container) return;
 
   const app = new Application();
   await app.init({
-    resizeTo: mount,
-    background: 0x070b11,
+    background: '#04060d',
+    resizeTo: window,
     antialias: true,
     resolution: Math.min(window.devicePixelRatio || 1, 2),
     autoDensity: true,
   });
-  mount.appendChild(app.canvas);
+  container.appendChild(app.canvas);
 
-  const worldLayer = new Container();
-  app.stage.addChild(worldLayer);
+  const renderer = new SceneRenderer(app);
 
-  const scene = new SceneRenderer();
-  const overlay = new OverlayRenderer();
-  worldLayer.addChild(scene.root, overlay.root);
-
-  let config: SimConfig = { ...DEFAULT_CONFIG };
-  let world = createWorld(config);
-  let mapPaused = false;
-  let showRendezvousAid = false;
-
-  const camera = new OrbitalCamera();
-  camera.snapTo(world.ship.x, world.ship.y);
-
-  const syncToggles = () => {
-    hud.updateToggles(controller.brakeMode, showRendezvousAid, mapPaused, controller.assistOrientation);
+  // Mutable live simulation parameters
+  const physicsConfig: PhysicsConfig = {
+    G: DEFAULT_PHYSICS_CONFIG.G,
+    softening: DEFAULT_PHYSICS_CONFIG.softening,
   };
+  let timeScale = 1.0;
+  let targetObjectCount = DEFAULT_TARGET_OBJECT_COUNT;
+  let blackHoleMassScale = 1.0;
+  let predictionDuration = 5.0;
+  let trailOpacity = 0.75;
+  let paused = false;
 
-  const cycleTarget = () => {
-    const stations = world.stations;
-    if (stations.length === 0) return;
-    const idx = stations.findIndex((s) => s.def.id === world.selectedTargetId);
-    const next = stations[(idx + 1) % stations.length];
-    world.selectedTargetId = next.def.id;
-    refreshPrediction(world);
-  };
+  // Simulation state
+  let bodies: CelestialBody[] = [];
+  let simTime = 0;
+  let accumulator = 0;
+  let stepCounter = 0;
+  let totalMergers = 0;
+  let totalSupernovas = 0;
+  let respawnTimer = 0;
+  let plannedNextSystemSize = rollNextSystemMargin();
+  let hudStatsElapsed = 0;
+  let lastOrphanCount = 0;
+  let cachedPrediction: TrajectoryPrediction | null = null;
+  let lastPredFrame = 0;
 
-  const resetWorld = (newSeed?: number) => {
-    if (typeof newSeed === 'number') {
-      config = { ...config, seed: newSeed };
+  let hud: HudController;
+
+  const camera = new CameraController(app.canvas, {
+    getBodies: () => bodies,
+    getScreenSize: () => ({ width: app.screen.width, height: app.screen.height }),
+    onTogglePause: () => {
+      paused = !paused;
+      hud.setPaused(paused);
+    },
+    onSelectionChange: () => {
+      lastPredFrame = 0;
+      refreshInspector();
+    },
+  });
+
+  function countOrphanPlanets(): number {
+    const blackHole = bodies.find((b) => b.type === 'black_hole');
+    const suns = bodies.filter((b) => b.type === 'sun');
+    let orphans = 0;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (b.type === 'planet' && !findBoundSun(b, suns, blackHole, physicsConfig.G, physicsConfig.softening)) {
+        orphans++;
+      }
     }
-    world = createWorld(config);
-    mapPaused = false;
-    camera.setMapPaused(false, app.screen.width, app.screen.height);
-    camera.snapTo(world.ship.x, world.ship.y);
-    syncToggles();
-  };
+    return orphans;
+  }
 
-  const togglePauseMap = () => {
-    mapPaused = !mapPaused;
-    camera.setMapPaused(mapPaused, app.screen.width, app.screen.height);
-    syncToggles();
-  };
+  function getRespawnStatus(): string {
+    const deficit = targetObjectCount - bodies.length;
+    if (deficit <= 0) return 'Stable';
+    if (deficit < plannedNextSystemSize) {
+      return `Marge ${deficit}/${plannedNextSystemSize}`;
+    }
+    const remaining = Math.max(0, RESPAWN_DELAY_SECONDS - respawnTimer);
+    return `Création ${remaining.toFixed(1)} s`;
+  }
 
-  const toggleBrakeMode = () => {
-    controller.brakeMode = controller.brakeMode === 'rear-axis' ? 'retrograde-assist' : 'rear-axis';
-    syncToggles();
-  };
+  function refreshStats(): void {
+    let suns = 0;
+    let planets = 0;
+    let moons = 0;
+    for (let i = 0; i < bodies.length; i++) {
+      const t = bodies[i].type;
+      if (t === 'sun') suns++;
+      else if (t === 'planet') planets++;
+      else if (t === 'moon') moons++;
+    }
+    lastOrphanCount = countOrphanPlanets();
 
-  const toggleRendezvousAid = () => {
-    showRendezvousAid = !showRendezvousAid;
-    syncToggles();
-  };
+    hud.updateStats({
+      simTime,
+      bodyCount: bodies.length,
+      targetCount: targetObjectCount,
+      suns,
+      planets,
+      orphanPlanets: lastOrphanCount,
+      moons,
+      mergers: totalMergers,
+      supernovas: totalSupernovas,
+      respawnStatus: getRespawnStatus(),
+    });
+  }
 
-  const setAssist = (mode: AssistOrientation) => {
-    controller.assistOrientation = controller.assistOrientation === mode ? 'none' : mode;
-    syncToggles();
-  };
+  function refreshInspector(): void {
+    const selectedId = camera.selectedBodyId;
+    if (!selectedId) {
+      hud.updateInspector(null);
+      return;
+    }
 
-  const tuning = new TuningPanel(hudRoot, config, {
-    onConfigChange: (next) => {
-      config = { ...next };
-      applyConfigLive(world, config);
+    const body = bodies.find((b) => b.id === selectedId);
+    if (!body) {
+      hud.updateInspector(null);
+      return;
+    }
+
+    const blackHole = bodies.find((b) => b.type === 'black_hole');
+    const bhX = blackHole ? blackHole.position.x : 0;
+    const bhY = blackHole ? blackHole.position.y : 0;
+
+    const parent = findBoundParent(body, bodies, physicsConfig.G, physicsConfig.softening);
+    const isOrphan = body.type === 'planet' && parent === null;
+    const distanceFromCenter = Math.hypot(body.position.x - bhX, body.position.y - bhY);
+    const speed = Math.hypot(body.velocity.x, body.velocity.y);
+
+    hud.updateInspector({
+      body,
+      isOrphan,
+      parentName: parent ? parent.name : null,
+      distanceFromCenter,
+      speed,
+      isFollowing: camera.isFollowing,
+      collision: cachedPrediction ? cachedPrediction.collision : null,
+    });
+  }
+
+  function resetSimulation(): void {
+    renderer.clearAll();
+    camera.clearSelection();
+
+    bodies = createGalaxy({
+      targetObjectCount,
+      physics: physicsConfig,
+      blackHoleMassScale,
+    });
+
+    for (let i = 0; i < bodies.length; i++) {
+      pushTrailPoint(bodies[i].trail, bodies[i].position.x, bodies[i].position.y);
+    }
+
+    simTime = 0;
+    accumulator = 0;
+    stepCounter = 0;
+    totalMergers = 0;
+    totalSupernovas = 0;
+    respawnTimer = 0;
+    plannedNextSystemSize = rollNextSystemMargin();
+    cachedPrediction = null;
+    lastPredFrame = 0;
+    hudStatsElapsed = 0;
+
+    renderer.syncBodies(bodies);
+    camera.frameGalaxy(app.screen.width, app.screen.height);
+    refreshStats();
+    refreshInspector();
+  }
+
+  hud = new HudController(
+    {
+      speed: timeScale,
+      targetCount: targetObjectCount,
+      G: physicsConfig.G,
+      blackHoleMassScale,
+      predictionDuration,
+      trailOpacity,
     },
-    onRegenerateSeed: (seed) => {
-      resetWorld(seed);
+    {
+      onTogglePause: () => {
+        paused = !paused;
+        return paused;
+      },
+      onFrameGalaxy: () => {
+        camera.frameGalaxy(app.screen.width, app.screen.height);
+      },
+      onReset: () => {
+        resetSimulation();
+      },
+      onSpeedChange: (speed) => {
+        timeScale = speed;
+      },
+      onTargetCountChange: (count) => {
+        targetObjectCount = count;
+        refreshStats();
+      },
+      onGravityChange: (G) => {
+        physicsConfig.G = G;
+        computeAccelerations(bodies, physicsConfig);
+        lastPredFrame = 0;
+      },
+      onBlackHoleMassScaleChange: (scale) => {
+        blackHoleMassScale = scale;
+        const bh = bodies.find((b) => b.type === 'black_hole');
+        if (bh) {
+          bh.mass = BASE_BLACK_HOLE_MASS * scale;
+          bh.radius = Math.min(115, BASE_BLACK_HOLE_RADIUS * Math.cbrt(scale));
+          const changed = new Set<string>([bh.id]);
+          computeAccelerations(bodies, physicsConfig);
+          renderer.syncBodies(bodies, undefined, changed);
+          lastPredFrame = 0;
+        }
+      },
+      onPredictionDurationChange: (seconds) => {
+        predictionDuration = seconds;
+        lastPredFrame = 0;
+      },
+      onTrailOpacityChange: (opacity) => {
+        trailOpacity = opacity;
+        renderer.setTrailOpacity(opacity);
+      },
+      onFollowSelected: () => {
+        camera.followSelectedOrCenter();
+      },
+      onDeselect: () => {
+        camera.clearSelection();
+      },
     },
-  });
-
-  const controller = new InputController({
-    onTogglePauseMap: togglePauseMap,
-    onToggleBrakeMode: toggleBrakeMode,
-    onToggleRendezvousAid: toggleRendezvousAid,
-    onCycleTarget: cycleTarget,
-    onReset: () => resetWorld(),
-    onToggleTuning: () => tuning.toggle(),
-    onSetAssist: () => syncToggles(),
-  });
-
-  const hud = new HudView(hudRoot, {
-    onToggleBrakeMode: toggleBrakeMode,
-    onToggleRendezvousAid: toggleRendezvousAid,
-    onTogglePauseMap: togglePauseMap,
-    onCycleTarget: cycleTarget,
-    onReset: () => resetWorld(),
-    onSetAssist: setAssist,
-  });
-  syncToggles();
-
-  // Mouse wheel tactical real-time zoom
-  app.canvas.addEventListener(
-    'wheel',
-    (e) => {
-      e.preventDefault();
-      camera.adjustZoom(e.deltaY);
-    },
-    { passive: false }
   );
 
-  // Left-click to select a station target in world space
-  app.canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    const rect = app.canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const wp = camera.screenToWorld(sx, sy, app.screen.width, app.screen.height);
+  resetSimulation();
 
-    let bestId: string | null = null;
-    let bestDist = Infinity;
-    const pickPadding = Math.max(26, 28 / Math.max(camera.zoom, 0.1));
-
-    for (const st of world.stations) {
-      const d = Math.hypot(wp.x - st.x, wp.y - st.y);
-      const hitRadius = Math.max(st.def.dockRadius, pickPadding);
-      if (d <= hitRadius && d < bestDist) {
-        bestDist = d;
-        bestId = st.def.id;
-      }
-    }
-
-    if (bestId) {
-      world.selectedTargetId = bestId;
-      refreshPrediction(world);
-    }
+  window.addEventListener('resize', () => {
+    // Keep camera centered cleanly; no forced re-framing on minor resizes.
+    renderer.render(0, bodies, camera, cachedPrediction);
   });
 
-  // Main fixed-timestep loop
-  let accumulator = 0;
   app.ticker.add((ticker) => {
-    const frameDt = Math.min(ticker.deltaMS / 1000, 0.05);
+    const realDt = Math.min(ticker.deltaMS / 1000, 0.05);
 
-    if (!mapPaused) {
-      accumulator += frameDt;
-      const input = controller.getInput();
-      let subSteps = 0;
-      while (accumulator >= FIXED_DT && subSteps < 4) {
-        stepWorld(world, input, FIXED_DT);
+    if (!paused) {
+      accumulator += realDt * timeScale;
+      let substeps = 0;
+
+      while (accumulator >= FIXED_DT && substeps < MAX_SUBSTEPS_PER_FRAME) {
+        stepVelocityVerlet(bodies, FIXED_DT, physicsConfig);
+
+        const colResult = resolveCollisionsAndEscapes(
+          bodies,
+          physicsConfig,
+          camera.selectedBodyId,
+        );
+
+        if (colResult.mergersCount > 0 || colResult.supernovasCount > 0) {
+          totalMergers += colResult.mergersCount;
+          totalSupernovas += colResult.supernovasCount;
+        }
+
+        if (colResult.effects.length > 0) {
+          renderer.addEffects(colResult.effects);
+        }
+
+        if (colResult.idRemap.size > 0 || colResult.destroyedIds.size > 0) {
+          camera.handleSelectionRemap(colResult.idRemap, colResult.destroyedIds);
+          lastPredFrame = 0;
+        }
+
+        if (colResult.destroyedIds.size > 0 || colResult.radiusChangedIds.size > 0) {
+          renderer.syncBodies(bodies, colResult.destroyedIds, colResult.radiusChangedIds);
+        }
+
+        // Emergent auto-respawn when body deficit provides enough margin for a full star system.
+        const deficit = targetObjectCount - bodies.length;
+        if (deficit >= plannedNextSystemSize) {
+          respawnTimer += FIXED_DT;
+          if (respawnTimer >= RESPAWN_DELAY_SECONDS) {
+            const spawned = spawnNewStarSystem(bodies, physicsConfig, simTime);
+            for (let i = 0; i < spawned.spawnedBodies.length; i++) {
+              const sb = spawned.spawnedBodies[i];
+              pushTrailPoint(sb.trail, sb.position.x, sb.position.y);
+            }
+            renderer.syncBodies(bodies);
+            renderer.addEffects([spawned.event]);
+            respawnTimer = 0;
+            plannedNextSystemSize = rollNextSystemMargin();
+          }
+        } else {
+          respawnTimer = 0;
+        }
+
         accumulator -= FIXED_DT;
-        subSteps++;
+        simTime += FIXED_DT;
+        stepCounter++;
+        substeps++;
+
+        if (stepCounter % TRAIL_SAMPLE_INTERVAL === 0) {
+          for (let i = 0; i < bodies.length; i++) {
+            const b = bodies[i];
+            pushTrailPoint(b.trail, b.position.x, b.position.y);
+          }
+        }
       }
-    } else {
-      accumulator = 0;
+
+      // Drop excess backlog if clamped so UI stays responsive at high time scales.
+      if (substeps >= MAX_SUBSTEPS_PER_FRAME && accumulator > FIXED_DT * 4) {
+        accumulator = FIXED_DT;
+      }
     }
 
-    camera.update(world.ship.x, world.ship.y, frameDt);
+    camera.update(realDt, bodies);
 
-    worldLayer.scale.set(camera.zoom);
-    worldLayer.position.set(
-      app.screen.width / 2 - camera.x * camera.zoom,
-      app.screen.height / 2 - camera.y * camera.zoom
-    );
+    // Recompute predicted trajectory for selected body (~every 2 frames or immediately after changes).
+    if (camera.selectedBodyId) {
+      if (lastPredFrame === 0 || !paused) {
+        cachedPrediction = predictTrajectory(
+          bodies,
+          camera.selectedBodyId,
+          predictionDuration,
+          physicsConfig,
+        );
+        lastPredFrame = 1;
+      }
+    } else {
+      cachedPrediction = null;
+      lastPredFrame = 0;
+    }
 
-    scene.render(world, camera.zoom);
-    overlay.render(world, camera.zoom, showRendezvousAid);
-    hud.update(world, mapPaused);
+    renderer.render(realDt, bodies, camera, cachedPrediction);
+
+    hudStatsElapsed += realDt;
+    if (hudStatsElapsed >= HUD_STATS_INTERVAL_SEC) {
+      hudStatsElapsed = 0;
+      refreshStats();
+      if (camera.selectedBodyId) {
+        refreshInspector();
+      }
+    }
   });
 }
 
-bootstrap().catch((err) => {
-  console.error('Failed to start orbital-proto:', err);
-});
+void main();

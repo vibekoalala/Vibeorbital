@@ -1,5 +1,5 @@
 {
-  "name": "orbital-proto",
+  "name": "vibeorbital",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,10 +9,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "pixi.js": "^8.6.6"
+    "pixi.js": "^8.24.0"
   },
   "devDependencies": {
-    "typescript": "^5.7.2",
-    "vite": "^6.0.5"
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
   }
 }

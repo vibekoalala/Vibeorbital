@@ -1,248 +1,317 @@
-import type { AssistOrientation, BrakeMode, WorldState } from '../sim/types';
+import type { BodyType, CelestialBody } from '../simulation/body';
+import type { PredictedCollision } from '../simulation/prediction';
 
-export interface HudCallbacks {
-  onToggleBrakeMode: () => void;
-  onToggleRendezvousAid: () => void;
-  onTogglePauseMap: () => void;
-  onCycleTarget: () => void;
-  onReset: () => void;
-  onSetAssist: (mode: AssistOrientation) => void;
+export interface HudStats {
+  simTime: number;
+  bodyCount: number;
+  targetCount: number;
+  suns: number;
+  planets: number;
+  orphanPlanets: number;
+  moons: number;
+  mergers: number;
+  supernovas: number;
+  respawnStatus: string;
 }
 
-export class HudView {
-  private readonly statusBadge: HTMLElement;
-  private readonly fuelPct: HTMLElement;
-  private readonly solarRate: HTMLElement;
-  private readonly fuelFill: HTMLElement;
-  private readonly valDeltaV: HTMLElement;
-  private readonly valTime: HTMLElement;
-  private readonly valG: HTMLElement;
-  private readonly valSpeed: HTMLElement;
-  private readonly targetName: HTMLElement;
-  private readonly targetDist: HTMLElement;
-  private readonly targetRelV: HTMLElement;
-  private readonly btnBrakeMode: HTMLButtonElement;
-  private readonly btnRdvAid: HTMLButtonElement;
-  private readonly btnPause: HTMLButtonElement;
-  private readonly btnPrograde: HTMLButtonElement;
-  private readonly btnRetrograde: HTMLButtonElement;
-  private readonly btnTarget: HTMLButtonElement;
-  private readonly banner: HTMLElement;
-  private readonly bannerText: HTMLElement;
+export interface InspectorData {
+  body: CelestialBody;
+  isOrphan: boolean;
+  parentName: string | null;
+  distanceFromCenter: number;
+  speed: number;
+  isFollowing: boolean;
+  collision: PredictedCollision | null;
+}
 
-  constructor(root: HTMLElement, callbacks: HudCallbacks) {
-    root.insertAdjacentHTML(
-      'beforeend',
-      `
-      <aside class="hud-panel telemetry-panel" aria-label="Télémétrie du vaisseau">
-        <div class="panel-header">
-          <span class="brand-title">Orbital Proto</span>
-          <span id="status-badge" class="status-badge solar">SOLAIRE</span>
+export interface HudCallbacks {
+  onTogglePause: () => boolean;
+  onFrameGalaxy: () => void;
+  onReset: () => void;
+  onSpeedChange: (speed: number) => void;
+  onTargetCountChange: (count: number) => void;
+  onGravityChange: (G: number) => void;
+  onBlackHoleMassScaleChange: (scale: number) => void;
+  onPredictionDurationChange: (seconds: number) => void;
+  onTrailOpacityChange: (opacity: number) => void;
+  onFollowSelected: () => void;
+  onDeselect: () => void;
+}
+
+export interface HudInitialValues {
+  speed: number;
+  targetCount: number;
+  G: number;
+  blackHoleMassScale: number;
+  predictionDuration: number;
+  trailOpacity: number;
+}
+
+function getTypeLabel(type: BodyType, isOrphan: boolean): { text: string; cls: string } {
+  if (type === 'black_hole') return { text: 'Trou Noir Central', cls: 'badge-bh' };
+  if (type === 'sun') return { text: 'Soleil', cls: 'badge-sun' };
+  if (type === 'planet') {
+    return isOrphan
+      ? { text: 'Planète orpheline', cls: 'badge-orphan' }
+      : { text: 'Planète', cls: 'badge-planet' };
+  }
+  return { text: 'Lune', cls: 'badge-moon' };
+}
+
+function formatMass(mass: number): string {
+  if (mass >= 1_000_000) return `${(mass / 1_000_000).toFixed(2)} M`;
+  if (mass >= 1_000) return `${(mass / 1_000).toFixed(1)} k`;
+  if (mass >= 10) return mass.toFixed(1);
+  return mass.toFixed(2);
+}
+
+export class HudController {
+  private readonly toggleBtn: HTMLButtonElement;
+  private readonly timeEl: HTMLSpanElement;
+  private readonly objectsEl: HTMLSpanElement;
+  private readonly sunsEl: HTMLSpanElement;
+  private readonly planetsEl: HTMLSpanElement;
+  private readonly moonsEl: HTMLSpanElement;
+  private readonly collisionsEl: HTMLSpanElement;
+  private readonly respawnEl: HTMLSpanElement;
+
+  private readonly inspectorEl: HTMLElement;
+  private readonly inspNameEl: HTMLDivElement;
+  private readonly inspBadgeEl: HTMLSpanElement;
+  private readonly inspCamBadgeEl: HTMLDivElement;
+  private readonly inspMassEl: HTMLSpanElement;
+  private readonly inspRadiusEl: HTMLSpanElement;
+  private readonly inspSpeedEl: HTMLSpanElement;
+  private readonly inspDistEl: HTMLSpanElement;
+  private readonly inspOrbitEl: HTMLSpanElement;
+  private readonly inspMergesEl: HTMLSpanElement;
+  private readonly inspCollisionAlertEl: HTMLDivElement;
+  private readonly inspFollowBtn: HTMLButtonElement;
+
+  constructor(initial: HudInitialValues, callbacks: HudCallbacks) {
+    const panel = document.createElement('aside');
+    panel.className = 'hud control-panel';
+    panel.innerHTML = `
+      <div class="hud-header">
+        <div>
+          <div class="hud-title">Vibeorbital</div>
+          <div class="hud-subtitle">Galaxie N-corps émergente</div>
         </div>
-
-        <div class="fuel-block">
-          <div class="fuel-row">
-            <span>Réserve propulsive</span>
-            <span><strong id="fuel-pct">100%</strong> · <span id="solar-rate">+0.0/s</span></span>
-          </div>
-          <div class="fuel-bar">
-            <div id="fuel-fill" class="fuel-fill"></div>
-          </div>
-        </div>
-
-        <div class="metrics-grid">
-          <div class="metric">
-            <span class="metric-label">Δv dépensé</span>
-            <span id="val-dv" class="metric-value">0.0 u/s</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Temps trajet</span>
-            <span id="val-time" class="metric-value">0.0 s</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Gravité (pic)</span>
-            <span id="val-g" class="metric-value">0.00 (0.00)</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Vitesse abs.</span>
-            <span id="val-speed" class="metric-value">0.0 u/s</span>
-          </div>
-        </div>
-
-        <div class="target-box">
-          <div class="target-header">
-            <span id="target-name" class="target-name">—</span>
-            <button id="btn-cycle-target" type="button" class="target-cycle-btn" title="Changer de cible (Tab)">Tab</button>
-          </div>
-          <div class="target-stats">
-            <span id="target-dist">d: —</span>
-            <span id="target-relv">v_r: —</span>
-          </div>
-        </div>
-      </aside>
-
-      <div id="center-banner" class="hud-panel center-banner hidden" role="status">
-        <span id="banner-text"></span>
-        <button id="btn-banner-reset" type="button" class="hud-btn">Reset <span class="kbd">R</span></button>
+        <button id="btn-collapse" class="icon-btn" type="button" title="Replier / Déplier">−</button>
       </div>
+      <div class="hud-body" id="hud-body">
+        <div class="hud-stats">
+          <span class="label">Temps sim.</span><span id="stat-time">0.0 s</span>
+          <span class="label">Objets</span><span id="stat-objects">0 / 0</span>
+          <span class="label">Soleils</span><span id="stat-suns">0</span>
+          <span class="label">Planètes</span><span id="stat-planets">0</span>
+          <span class="label">Lunes</span><span id="stat-moons">0</span>
+          <span class="label">Collisions</span><span id="stat-collisions">0 • 0</span>
+          <span class="label">Régénération</span><span id="stat-respawn">Stable</span>
+        </div>
 
-      <div class="legend-strip">
-        <span><span class="kbd">W</span> Poussée</span>
-        <span><span class="kbd">S</span> Frein</span>
-        <span><span class="kbd">A/D</span> Rotation</span>
-        <span><span class="kbd">Molette</span> Zoom</span>
-        <span><span class="kbd">Clic</span> Cible</span>
+        <div class="hud-divider"></div>
+
+        <label class="hud-slider">
+          <span class="hud-slider-row"><span>Vitesse du temps</span><span id="val-speed">${initial.speed.toFixed(1)}×</span></span>
+          <input id="slider-speed" type="range" min="0.1" max="12" step="0.1" value="${initial.speed}" />
+        </label>
+
+        <label class="hud-slider">
+          <span class="hud-slider-row"><span>Objets cible</span><span id="val-target">${initial.targetCount}</span></span>
+          <input id="slider-target" type="range" min="40" max="500" step="5" value="${initial.targetCount}" />
+        </label>
+
+        <label class="hud-slider">
+          <span class="hud-slider-row"><span>Constante G</span><span id="val-g">${Math.round(initial.G)}</span></span>
+          <input id="slider-g" type="range" min="300" max="2500" step="25" value="${initial.G}" />
+        </label>
+
+        <label class="hud-slider">
+          <span class="hud-slider-row"><span>Masse Trou Noir</span><span id="val-bh">${initial.blackHoleMassScale.toFixed(1)}×</span></span>
+          <input id="slider-bh" type="range" min="0.3" max="3.0" step="0.1" value="${initial.blackHoleMassScale}" />
+        </label>
+
+        <label class="hud-slider">
+          <span class="hud-slider-row"><span>Prédiction traj.</span><span id="val-pred">${initial.predictionDuration.toFixed(1)} s</span></span>
+          <input id="slider-pred" type="range" min="1" max="12" step="0.5" value="${initial.predictionDuration}" />
+        </label>
+
+        <label class="hud-slider">
+          <span class="hud-slider-row"><span>Traînées</span><span id="val-trails">${Math.round(initial.trailOpacity * 100)}%</span></span>
+          <input id="slider-trails" type="range" min="0" max="100" step="5" value="${Math.round(initial.trailOpacity * 100)}" />
+        </label>
+
+        <div class="hud-controls">
+          <button id="btn-toggle" type="button">Pause</button>
+          <button id="btn-frame" type="button">Galaxie</button>
+          <button id="btn-reset" type="button">Reset</button>
+        </div>
       </div>
+    `;
+    document.body.appendChild(panel);
 
-      <div class="hud-panel controls-bar" aria-label="Commandes et comparaisons A/B">
-        <button id="btn-brake-mode" type="button" class="hud-btn amber" title="Basculer le comportement de la touche S">
-          S: Axe arrière <span class="kbd">B</span>
-        </button>
-        <button id="btn-rdv-aid" type="button" class="hud-btn" title="Afficher ou masquer le fantôme d'approche minimale et la vitesse relative">
-          Aide RDV: OFF <span class="kbd">V</span>
-        </button>
-        <span class="divider"></span>
-        <button id="btn-assist-pro" type="button" class="hud-btn" title="Aligner sur prograde">PRO <span class="kbd">Q</span></button>
-        <button id="btn-assist-ret" type="button" class="hud-btn" title="Aligner sur rétrograde">RET <span class="kbd">E</span></button>
-        <button id="btn-assist-tgt" type="button" class="hud-btn" title="Aligner sur la cible">CIB <span class="kbd">T</span></button>
-        <span class="divider"></span>
-        <button id="btn-pause-map" type="button" class="hud-btn" title="Mettre en pause et afficher tout le système">
-          Carte <span class="kbd">M</span>
-        </button>
-        <button id="btn-reset" type="button" class="hud-btn danger" title="Recommencer la tentative">
-          Reset <span class="kbd">R</span>
-        </button>
+    const inspector = document.createElement('aside');
+    inspector.className = 'hud inspector-panel hidden';
+    inspector.innerHTML = `
+      <div class="insp-header">
+        <div class="insp-name" id="insp-name">—</div>
+        <span class="badge" id="insp-badge">—</span>
       </div>
-      `
-    );
+      <div class="cam-status" id="insp-cam-status">Suivi caméra actif</div>
+      <div class="hud-stats">
+        <span class="label">Masse</span><span id="insp-mass">0</span>
+        <span class="label">Rayon</span><span id="insp-radius">0</span>
+        <span class="label">Vitesse</span><span id="insp-speed">0</span>
+        <span class="label">Dist. centre</span><span id="insp-dist">0</span>
+        <span class="label">Liaison</span><span id="insp-orbit">—</span>
+        <span class="label">Fusions</span><span id="insp-merges">0</span>
+      </div>
+      <div class="collision-alert hidden" id="insp-collision-alert"></div>
+      <div class="hud-controls">
+        <button id="btn-insp-follow" type="button">Suivre (F)</button>
+        <button id="btn-insp-clear" type="button">Désélectionner</button>
+      </div>
+    `;
+    document.body.appendChild(inspector);
 
-    this.statusBadge = root.querySelector('#status-badge')!;
-    this.fuelPct = root.querySelector('#fuel-pct')!;
-    this.solarRate = root.querySelector('#solar-rate')!;
-    this.fuelFill = root.querySelector('#fuel-fill')!;
-    this.valDeltaV = root.querySelector('#val-dv')!;
-    this.valTime = root.querySelector('#val-time')!;
-    this.valG = root.querySelector('#val-g')!;
-    this.valSpeed = root.querySelector('#val-speed')!;
-    this.targetName = root.querySelector('#target-name')!;
-    this.targetDist = root.querySelector('#target-dist')!;
-    this.targetRelV = root.querySelector('#target-relv')!;
-    this.btnBrakeMode = root.querySelector('#btn-brake-mode')!;
-    this.btnRdvAid = root.querySelector('#btn-rdv-aid')!;
-    this.btnPause = root.querySelector('#btn-pause-map')!;
-    this.btnPrograde = root.querySelector('#btn-assist-pro')!;
-    this.btnRetrograde = root.querySelector('#btn-assist-ret')!;
-    this.btnTarget = root.querySelector('#btn-assist-tgt')!;
-    this.banner = root.querySelector('#center-banner')!;
-    this.bannerText = root.querySelector('#banner-text')!;
+    const hint = document.createElement('div');
+    hint.className = 'controls-hint';
+    hint.textContent =
+      'Clic : sélectionner & suivre · Glisser / ZQSD : caméra libre (garde la sélection) · Molette : zoom · F : recentrer · Espace : pause · Échap : désélectionner';
+    document.body.appendChild(hint);
 
-    this.btnBrakeMode.addEventListener('click', callbacks.onToggleBrakeMode);
-    this.btnRdvAid.addEventListener('click', callbacks.onToggleRendezvousAid);
-    this.btnPause.addEventListener('click', callbacks.onTogglePauseMap);
-    root.querySelector('#btn-cycle-target')!.addEventListener('click', callbacks.onCycleTarget);
-    root.querySelector('#btn-reset')!.addEventListener('click', callbacks.onReset);
-    root.querySelector('#btn-banner-reset')!.addEventListener('click', callbacks.onReset);
+    // Query control panel elements
+    const collapseBtn = panel.querySelector<HTMLButtonElement>('#btn-collapse')!;
+    const hudBody = panel.querySelector<HTMLDivElement>('#hud-body')!;
+    collapseBtn.addEventListener('click', () => {
+      const collapsed = hudBody.classList.toggle('collapsed');
+      collapseBtn.textContent = collapsed ? '+' : '−';
+    });
 
-    this.btnPrograde.addEventListener('click', () => callbacks.onSetAssist('prograde'));
-    this.btnRetrograde.addEventListener('click', () => callbacks.onSetAssist('retrograde'));
-    this.btnTarget.addEventListener('click', () => callbacks.onSetAssist('target'));
+    this.toggleBtn = panel.querySelector<HTMLButtonElement>('#btn-toggle')!;
+    const frameBtn = panel.querySelector<HTMLButtonElement>('#btn-frame')!;
+    const resetBtn = panel.querySelector<HTMLButtonElement>('#btn-reset')!;
+
+    this.timeEl = panel.querySelector<HTMLSpanElement>('#stat-time')!;
+    this.objectsEl = panel.querySelector<HTMLSpanElement>('#stat-objects')!;
+    this.sunsEl = panel.querySelector<HTMLSpanElement>('#stat-suns')!;
+    this.planetsEl = panel.querySelector<HTMLSpanElement>('#stat-planets')!;
+    this.moonsEl = panel.querySelector<HTMLSpanElement>('#stat-moons')!;
+    this.collisionsEl = panel.querySelector<HTMLSpanElement>('#stat-collisions')!;
+    this.respawnEl = panel.querySelector<HTMLSpanElement>('#stat-respawn')!;
+
+    const bindSlider = (
+      sliderId: string,
+      valueId: string,
+      formatter: (v: number) => string,
+      handler: (v: number) => void,
+    ) => {
+      const slider = panel.querySelector<HTMLInputElement>(sliderId)!;
+      const valEl = panel.querySelector<HTMLSpanElement>(valueId)!;
+      slider.addEventListener('input', () => {
+        const v = Number.parseFloat(slider.value);
+        valEl.textContent = formatter(v);
+        handler(v);
+      });
+    };
+
+    bindSlider('#slider-speed', '#val-speed', (v) => `${v.toFixed(1)}×`, callbacks.onSpeedChange);
+    bindSlider('#slider-target', '#val-target', (v) => `${Math.round(v)}`, (v) => callbacks.onTargetCountChange(Math.round(v)));
+    bindSlider('#slider-g', '#val-g', (v) => `${Math.round(v)}`, callbacks.onGravityChange);
+    bindSlider('#slider-bh', '#val-bh', (v) => `${v.toFixed(1)}×`, callbacks.onBlackHoleMassScaleChange);
+    bindSlider('#slider-pred', '#val-pred', (v) => `${v.toFixed(1)} s`, callbacks.onPredictionDurationChange);
+    bindSlider('#slider-trails', '#val-trails', (v) => `${Math.round(v)}%`, (v) => callbacks.onTrailOpacityChange(v / 100));
+
+    this.toggleBtn.addEventListener('click', () => {
+      const paused = callbacks.onTogglePause();
+      this.setPaused(paused);
+    });
+    frameBtn.addEventListener('click', () => callbacks.onFrameGalaxy());
+    resetBtn.addEventListener('click', () => callbacks.onReset());
+
+    // Query inspector elements
+    this.inspectorEl = inspector;
+    this.inspNameEl = inspector.querySelector<HTMLDivElement>('#insp-name')!;
+    this.inspBadgeEl = inspector.querySelector<HTMLSpanElement>('#insp-badge')!;
+    this.inspCamBadgeEl = inspector.querySelector<HTMLDivElement>('#insp-cam-status')!;
+    this.inspMassEl = inspector.querySelector<HTMLSpanElement>('#insp-mass')!;
+    this.inspRadiusEl = inspector.querySelector<HTMLSpanElement>('#insp-radius')!;
+    this.inspSpeedEl = inspector.querySelector<HTMLSpanElement>('#insp-speed')!;
+    this.inspDistEl = inspector.querySelector<HTMLSpanElement>('#insp-dist')!;
+    this.inspOrbitEl = inspector.querySelector<HTMLSpanElement>('#insp-orbit')!;
+    this.inspMergesEl = inspector.querySelector<HTMLSpanElement>('#insp-merges')!;
+    this.inspCollisionAlertEl = inspector.querySelector<HTMLDivElement>('#insp-collision-alert')!;
+    this.inspFollowBtn = inspector.querySelector<HTMLButtonElement>('#btn-insp-follow')!;
+    const clearBtn = inspector.querySelector<HTMLButtonElement>('#btn-insp-clear')!;
+
+    this.inspFollowBtn.addEventListener('click', () => callbacks.onFollowSelected());
+    clearBtn.addEventListener('click', () => callbacks.onDeselect());
   }
 
-  public updateToggles(
-    brakeMode: BrakeMode,
-    showRdvAid: boolean,
-    mapPaused: boolean,
-    assist: AssistOrientation
-  ): void {
-    this.btnBrakeMode.innerHTML =
-      brakeMode === 'rear-axis'
-        ? `S: Axe arrière <span class="kbd">B</span>`
-        : `S: Rétro assisté <span class="kbd">B</span>`;
-    this.btnBrakeMode.classList.toggle('active', brakeMode === 'retrograde-assist');
-
-    this.btnRdvAid.innerHTML = showRdvAid
-      ? `Aide RDV: ON <span class="kbd">V</span>`
-      : `Aide RDV: OFF <span class="kbd">V</span>`;
-    this.btnRdvAid.classList.toggle('active', showRdvAid);
-
-    this.btnPause.classList.toggle('active', mapPaused);
-    this.btnPrograde.classList.toggle('active', assist === 'prograde');
-    this.btnRetrograde.classList.toggle('active', assist === 'retrograde');
-    this.btnTarget.classList.toggle('active', assist === 'target');
+  public setPaused(paused: boolean): void {
+    this.toggleBtn.textContent = paused ? 'Reprendre' : 'Pause';
+    this.toggleBtn.classList.toggle('btn-active', paused);
   }
 
-  public update(world: WorldState, mapPaused: boolean): void {
-    const { ship, telemetry, config } = world;
-    const fuelFraction = config.fuelCapacity > 0 ? ship.fuel / config.fuelCapacity : 0;
-    const pct = Math.round(fuelFraction * 100);
+  public updateStats(stats: HudStats): void {
+    this.timeEl.textContent = `${stats.simTime.toFixed(1)} s`;
+    this.objectsEl.textContent = `${stats.bodyCount} / ${stats.targetCount}`;
+    this.sunsEl.textContent = `${stats.suns}`;
+    this.planetsEl.textContent =
+      stats.orphanPlanets > 0
+        ? `${stats.planets} (dont ${stats.orphanPlanets} orph.)`
+        : `${stats.planets}`;
+    this.moonsEl.textContent = `${stats.moons}`;
+    this.collisionsEl.textContent = `${stats.mergers} fus. • ${stats.supernovas} sn.`;
+    this.respawnEl.textContent = stats.respawnStatus;
+  }
 
-    this.fuelPct.textContent = `${pct}%`;
-    this.solarRate.textContent = `+${telemetry.solar.rate.toFixed(1)}/s`;
-    this.fuelFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-    this.fuelFill.classList.toggle('low', fuelFraction < 0.22);
-    this.fuelFill.classList.toggle('charging', fuelFraction >= 0.22 && !telemetry.solar.inShadow && telemetry.solar.intensity > 1.2);
-
-    this.valDeltaV.textContent = `${telemetry.deltaVSpent.toFixed(1)} u/s`;
-    this.valTime.textContent = `${telemetry.transferTime.toFixed(1)} s`;
-    this.valG.textContent = `${telemetry.currentG.toFixed(2)} (${telemetry.peakG.toFixed(2)})`;
-    this.valSpeed.textContent = `${telemetry.speed.toFixed(1)} u/s`;
-
-    // Status badge
-    this.statusBadge.className = 'status-badge';
-    if (ship.status === 'crashed') {
-      this.statusBadge.textContent = 'IMPACT';
-      this.statusBadge.classList.add('crashed');
-    } else if (ship.status === 'docked') {
-      this.statusBadge.textContent = 'AMARRÉ';
-      this.statusBadge.classList.add('docked');
-    } else if (mapPaused) {
-      this.statusBadge.textContent = 'PAUSE CARTE';
-      this.statusBadge.classList.add('paused');
-    } else if (telemetry.solar.inShadow) {
-      this.statusBadge.textContent = 'OMBRE';
-      this.statusBadge.classList.add('shadow');
-    } else {
-      this.statusBadge.textContent = `SOL ×${telemetry.solar.intensity.toFixed(1)}`;
-      this.statusBadge.classList.add('solar');
+  public updateInspector(data: InspectorData | null): void {
+    if (!data) {
+      this.inspectorEl.classList.add('hidden');
+      return;
     }
 
-    // Target readout
-    const target = world.selectedTargetId
-      ? world.stations.find((s) => s.def.id === world.selectedTargetId) ?? null
-      : null;
-    if (target) {
-      this.targetName.textContent = target.def.name;
-      this.targetDist.textContent =
-        telemetry.distToTarget !== null ? `d: ${Math.round(telemetry.distToTarget)} u` : 'd: —';
-      if (telemetry.relSpeedToTarget !== null) {
-        const ok = telemetry.relSpeedToTarget <= config.dockMaxRelSpeed;
-        this.targetRelV.textContent = `v_r: ${telemetry.relSpeedToTarget.toFixed(1)}`;
-        this.targetRelV.className = ok ? 'ok' : 'fast';
-      } else {
-        this.targetRelV.textContent = 'v_r: —';
-        this.targetRelV.className = '';
-      }
+    this.inspectorEl.classList.remove('hidden');
+    const { body, isOrphan, parentName, distanceFromCenter, speed, isFollowing, collision } = data;
+    const typeInfo = getTypeLabel(body.type, isOrphan);
+
+    this.inspNameEl.textContent = body.name;
+    this.inspBadgeEl.textContent = typeInfo.text;
+    this.inspBadgeEl.className = `badge ${typeInfo.cls}`;
+
+    this.inspCamBadgeEl.textContent = isFollowing
+      ? 'Suivi caméra actif'
+      : 'Caméra libre (sélection conservée)';
+    this.inspCamBadgeEl.className = isFollowing ? 'cam-status following' : 'cam-status free';
+
+    this.inspMassEl.textContent = formatMass(body.mass);
+    this.inspRadiusEl.textContent = `${body.radius.toFixed(1)} u`;
+    this.inspSpeedEl.textContent = `${speed.toFixed(1)} u/s`;
+    this.inspDistEl.textContent =
+      body.type === 'black_hole' ? '0 u' : `${Math.round(distanceFromCenter).toLocaleString('fr-FR')} u`;
+
+    if (body.type === 'black_hole') {
+      this.inspOrbitEl.textContent = 'Centre galactique';
+    } else if (parentName) {
+      this.inspOrbitEl.textContent = parentName;
+    } else if (body.type === 'planet') {
+      this.inspOrbitEl.textContent = 'Aucune (orpheline)';
     } else {
-      this.targetName.textContent = 'Aucune cible';
-      this.targetDist.textContent = 'd: —';
-      this.targetRelV.textContent = 'v_r: —';
-      this.targetRelV.className = '';
+      this.inspOrbitEl.textContent = 'Libre';
     }
 
-    // Center banner
-    this.banner.className = 'hud-panel center-banner';
-    if (ship.status === 'crashed') {
-      const body = world.bodies.find((b) => b.def.id === ship.crashedBodyId);
-      this.bannerText.innerHTML = `<strong>Impact</strong> sur ${body?.def.name ?? 'un astre'}.`;
-      this.banner.classList.add('crashed');
-    } else if (ship.status === 'docked') {
-      this.bannerText.innerHTML = `<strong>${telemetry.lastDockMessage ?? 'Amarré'}</strong> — Poussez avec W/S pour repartir.`;
-      this.banner.classList.add('docked');
-    } else if (mapPaused) {
-      this.bannerText.innerHTML = `<strong>Carte orbitale en pause</strong> — M ou Espace pour reprendre.`;
-      this.banner.classList.add('paused');
+    this.inspMergesEl.textContent = `${body.mergeCount}`;
+
+    if (collision) {
+      this.inspCollisionAlertEl.classList.remove('hidden');
+      this.inspCollisionAlertEl.textContent = `Impact prévu avec ${collision.colliderName} dans ${collision.timeToImpact.toFixed(1)} s`;
     } else {
-      this.banner.classList.add('hidden');
+      this.inspCollisionAlertEl.classList.add('hidden');
     }
+
+    this.inspFollowBtn.classList.toggle('btn-highlight', !isFollowing);
+    this.inspFollowBtn.textContent = isFollowing ? 'Suivi actif' : 'Suivre (F)';
   }
 }
