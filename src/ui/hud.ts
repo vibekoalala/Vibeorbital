@@ -1,4 +1,5 @@
-import type { BodyType, CelestialBody } from '../simulation/body';
+import { WEAPON_ORDER, WEAPONS } from '../game/catalog';
+import type { GameState, WeaponId } from '../game/types';
 import type { PredictedCollision } from '../simulation/prediction';
 
 export interface HudStats {
@@ -7,26 +8,18 @@ export interface HudStats {
   targetCount: number;
   suns: number;
   planets: number;
-  orphanPlanets: number;
   moons: number;
   mergers: number;
   supernovas: number;
   respawnStatus: string;
-}
-
-export interface InspectorData {
-  body: CelestialBody;
-  isOrphan: boolean;
-  parentName: string | null;
-  distanceFromCenter: number;
-  speed: number;
-  isFollowing: boolean;
+  shipSpeed: number;
   collision: PredictedCollision | null;
 }
 
 export interface HudCallbacks {
   onTogglePause: () => boolean;
   onFrameGalaxy: () => void;
+  onRecenterShip: () => void;
   onReset: () => void;
   onSpeedChange: (speed: number) => void;
   onTargetCountChange: (count: number) => void;
@@ -34,8 +27,8 @@ export interface HudCallbacks {
   onBlackHoleMassScaleChange: (scale: number) => void;
   onPredictionDurationChange: (seconds: number) => void;
   onTrailOpacityChange: (opacity: number) => void;
-  onFollowSelected: () => void;
-  onDeselect: () => void;
+  onSelectWeapon: (id: WeaponId) => void;
+  onDockClick: () => void;
 }
 
 export interface HudInitialValues {
@@ -47,26 +40,14 @@ export interface HudInitialValues {
   trailOpacity: number;
 }
 
-function getTypeLabel(type: BodyType, isOrphan: boolean): { text: string; cls: string } {
-  if (type === 'black_hole') return { text: 'Trou Noir Central', cls: 'badge-bh' };
-  if (type === 'sun') return { text: 'Soleil', cls: 'badge-sun' };
-  if (type === 'planet') {
-    return isOrphan
-      ? { text: 'Planète orpheline', cls: 'badge-orphan' }
-      : { text: 'Planète', cls: 'badge-planet' };
-  }
-  return { text: 'Lune', cls: 'badge-moon' };
-}
-
-function formatMass(mass: number): string {
-  if (mass >= 1_000_000) return `${(mass / 1_000_000).toFixed(2)} M`;
-  if (mass >= 1_000) return `${(mass / 1_000).toFixed(1)} k`;
-  if (mass >= 10) return mass.toFixed(1);
-  return mass.toFixed(2);
-}
-
 export class HudController {
   private readonly toggleBtn: HTMLButtonElement;
+  private readonly debrisValEl: HTMLSpanElement;
+  private readonly killsValEl: HTMLSpanElement;
+  private readonly enemiesValEl: HTMLSpanElement;
+  private readonly shipSpeedEl: HTMLSpanElement;
+  private readonly collisionAlertEl: HTMLDivElement;
+
   private readonly timeEl: HTMLSpanElement;
   private readonly objectsEl: HTMLSpanElement;
   private readonly sunsEl: HTMLSpanElement;
@@ -75,31 +56,54 @@ export class HudController {
   private readonly collisionsEl: HTMLSpanElement;
   private readonly respawnEl: HTMLSpanElement;
 
-  private readonly inspectorEl: HTMLElement;
-  private readonly inspNameEl: HTMLDivElement;
-  private readonly inspBadgeEl: HTMLSpanElement;
-  private readonly inspCamBadgeEl: HTMLDivElement;
-  private readonly inspMassEl: HTMLSpanElement;
-  private readonly inspRadiusEl: HTMLSpanElement;
-  private readonly inspSpeedEl: HTMLSpanElement;
-  private readonly inspDistEl: HTMLSpanElement;
-  private readonly inspOrbitEl: HTMLSpanElement;
-  private readonly inspMergesEl: HTMLSpanElement;
-  private readonly inspCollisionAlertEl: HTMLDivElement;
-  private readonly inspFollowBtn: HTMLButtonElement;
+  private readonly hotbarBtns = new Map<WeaponId, HTMLButtonElement>();
+  private readonly alertStackEl: HTMLDivElement;
+  private readonly dockPanelEl: HTMLDivElement;
+  private readonly dockNameEl: HTMLDivElement;
+  private readonly dockDistEl: HTMLSpanElement;
+  private readonly dockSpeedEl: HTMLSpanElement;
+  private readonly dockTipEl: HTMLDivElement;
+  private readonly dockBtnEl: HTMLButtonElement;
 
   constructor(initial: HudInitialValues, callbacks: HudCallbacks) {
+    // Top-left Player + collapsible Simulation panel
     const panel = document.createElement('aside');
     panel.className = 'hud control-panel';
     panel.innerHTML = `
       <div class="hud-header">
         <div>
           <div class="hud-title">Vibeorbital</div>
-          <div class="hud-subtitle">Galaxie N-corps émergente</div>
+          <div class="hud-subtitle">Exploration &amp; Combat Orbital</div>
         </div>
-        <button id="btn-collapse" class="icon-btn" type="button" title="Replier / Déplier">−</button>
+        <span class="invincible-badge">INVINCIBLE · TEST</span>
       </div>
-      <div class="hud-body" id="hud-body">
+
+      <div class="currency-banner">
+        <span class="debris-diamond">◆</span>
+        <span id="hud-debris" class="currency-value">0</span>
+        <span class="currency-label">Débris</span>
+      </div>
+
+      <div class="hud-stats">
+        <span class="label">Éliminations</span><span id="hud-kills">0</span>
+        <span class="label">Ennemis actifs</span><span id="hud-enemies">0</span>
+        <span class="label">Vitesse vaisseau</span><span id="hud-ship-speed">0 u/s</span>
+      </div>
+
+      <div class="collision-alert hidden" id="hud-collision-alert"></div>
+
+      <div class="hud-controls">
+        <button id="btn-toggle" type="button">Pause</button>
+        <button id="btn-ship" type="button">Vaisseau</button>
+        <button id="btn-frame" type="button">Galaxie</button>
+        <button id="btn-reset" type="button">Reset</button>
+      </div>
+
+      <button id="btn-sim-drawer" class="drawer-toggle" type="button">
+        <span>Simulation N-corps</span><span id="sim-drawer-icon">+</span>
+      </button>
+
+      <div class="hud-body collapsed" id="hud-sim-body">
         <div class="hud-stats">
           <span class="label">Temps sim.</span><span id="stat-time">0.0 s</span>
           <span class="label">Objets</span><span id="stat-objects">0 / 0</span>
@@ -141,57 +145,84 @@ export class HudController {
           <span class="hud-slider-row"><span>Traînées</span><span id="val-trails">${Math.round(initial.trailOpacity * 100)}%</span></span>
           <input id="slider-trails" type="range" min="0" max="100" step="5" value="${Math.round(initial.trailOpacity * 100)}" />
         </label>
-
-        <div class="hud-controls">
-          <button id="btn-toggle" type="button">Pause</button>
-          <button id="btn-frame" type="button">Galaxie</button>
-          <button id="btn-reset" type="button">Reset</button>
-        </div>
       </div>
     `;
     document.body.appendChild(panel);
 
-    const inspector = document.createElement('aside');
-    inspector.className = 'hud inspector-panel hidden';
-    inspector.innerHTML = `
-      <div class="insp-header">
-        <div class="insp-name" id="insp-name">—</div>
-        <span class="badge" id="insp-badge">—</span>
-      </div>
-      <div class="cam-status" id="insp-cam-status">Suivi caméra actif</div>
-      <div class="hud-stats">
-        <span class="label">Masse</span><span id="insp-mass">0</span>
-        <span class="label">Rayon</span><span id="insp-radius">0</span>
-        <span class="label">Vitesse</span><span id="insp-speed">0</span>
-        <span class="label">Dist. centre</span><span id="insp-dist">0</span>
-        <span class="label">Liaison</span><span id="insp-orbit">—</span>
-        <span class="label">Fusions</span><span id="insp-merges">0</span>
-      </div>
-      <div class="collision-alert hidden" id="insp-collision-alert"></div>
-      <div class="hud-controls">
-        <button id="btn-insp-follow" type="button">Suivre (F)</button>
-        <button id="btn-insp-clear" type="button">Désélectionner</button>
-      </div>
-    `;
-    document.body.appendChild(inspector);
+    // Bottom-left Weapon hotbar
+    const hotbar = document.createElement('div');
+    hotbar.className = 'weapon-hotbar';
+    for (let i = 0; i < WEAPON_ORDER.length; i++) {
+      const id = WEAPON_ORDER[i];
+      const spec = WEAPONS[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hotbar-slot';
+      const hex = `#${spec.color.toString(16).padStart(6, '0')}`;
+      btn.innerHTML = `
+        <span class="slot-key">${i + 1}</span>
+        <span class="slot-dot" style="background:${hex}"></span>
+        <span class="slot-name">${spec.name.split(' ')[0]}</span>
+      `;
+      btn.title = spec.name;
+      btn.addEventListener('click', () => {
+        btn.blur();
+        callbacks.onSelectWeapon(id);
+      });
+      this.hotbarBtns.set(id, btn);
+      hotbar.appendChild(btn);
+    }
+    document.body.appendChild(hotbar);
 
+    // Top-center tactical alerts stack
+    this.alertStackEl = document.createElement('div');
+    this.alertStackEl.className = 'alert-stack';
+    document.body.appendChild(this.alertStackEl);
+
+    // Bottom-center live docking prompt
+    this.dockPanelEl = document.createElement('div');
+    this.dockPanelEl.className = 'dock-panel hidden';
+    this.dockPanelEl.innerHTML = `
+      <div class="dock-header">
+        <span class="dock-icon">⬡</span>
+        <div class="dock-name" id="dock-name">—</div>
+      </div>
+      <div class="dock-metrics">
+        <span id="dock-dist" class="dock-metric">Dist. —</span>
+        <span id="dock-speed" class="dock-metric">V. rel. —</span>
+      </div>
+      <div class="dock-tip" id="dock-tip">Maintenez Shift pour égaliser la vitesse</div>
+      <button id="btn-dock-action" class="dock-action-btn" type="button">[E] S’arrimer</button>
+    `;
+    document.body.appendChild(this.dockPanelEl);
+
+    // Controls hint bar
     const hint = document.createElement('div');
     hint.className = 'controls-hint';
     hint.textContent =
-      'Clic : sélectionner & suivre · Glisser / ZQSD : caméra libre (garde la sélection) · Molette : zoom · F : recentrer · Espace : pause · Échap : désélectionner';
+      'ZQSD / Flèches : Voler · Espace : Boost · Shift : Frein relatif · Souris + Clic : Viser & Tirer · E : S’arrimer · 1–5 : Armes · Molette / G : Zoom / Galaxie · F : Recentrer · P : Pause';
     document.body.appendChild(hint);
 
-    // Query control panel elements
-    const collapseBtn = panel.querySelector<HTMLButtonElement>('#btn-collapse')!;
-    const hudBody = panel.querySelector<HTMLDivElement>('#hud-body')!;
-    collapseBtn.addEventListener('click', () => {
-      const collapsed = hudBody.classList.toggle('collapsed');
-      collapseBtn.textContent = collapsed ? '+' : '−';
-    });
+    // Wire panel refs
+    this.debrisValEl = panel.querySelector<HTMLSpanElement>('#hud-debris')!;
+    this.killsValEl = panel.querySelector<HTMLSpanElement>('#hud-kills')!;
+    this.enemiesValEl = panel.querySelector<HTMLSpanElement>('#hud-enemies')!;
+    this.shipSpeedEl = panel.querySelector<HTMLSpanElement>('#hud-ship-speed')!;
+    this.collisionAlertEl = panel.querySelector<HTMLDivElement>('#hud-collision-alert')!;
 
     this.toggleBtn = panel.querySelector<HTMLButtonElement>('#btn-toggle')!;
+    const shipBtn = panel.querySelector<HTMLButtonElement>('#btn-ship')!;
     const frameBtn = panel.querySelector<HTMLButtonElement>('#btn-frame')!;
     const resetBtn = panel.querySelector<HTMLButtonElement>('#btn-reset')!;
+
+    const drawerBtn = panel.querySelector<HTMLButtonElement>('#btn-sim-drawer')!;
+    const drawerIcon = panel.querySelector<HTMLSpanElement>('#sim-drawer-icon')!;
+    const simBody = panel.querySelector<HTMLDivElement>('#hud-sim-body')!;
+    drawerBtn.addEventListener('click', () => {
+      const collapsed = simBody.classList.toggle('collapsed');
+      drawerIcon.textContent = collapsed ? '+' : '−';
+      drawerBtn.blur();
+    });
 
     this.timeEl = panel.querySelector<HTMLSpanElement>('#stat-time')!;
     this.objectsEl = panel.querySelector<HTMLSpanElement>('#stat-objects')!;
@@ -214,6 +245,7 @@ export class HudController {
         valEl.textContent = formatter(v);
         handler(v);
       });
+      slider.addEventListener('change', () => slider.blur());
     };
 
     bindSlider('#slider-speed', '#val-speed', (v) => `${v.toFixed(1)}×`, callbacks.onSpeedChange);
@@ -226,27 +258,30 @@ export class HudController {
     this.toggleBtn.addEventListener('click', () => {
       const paused = callbacks.onTogglePause();
       this.setPaused(paused);
+      this.toggleBtn.blur();
     });
-    frameBtn.addEventListener('click', () => callbacks.onFrameGalaxy());
-    resetBtn.addEventListener('click', () => callbacks.onReset());
+    shipBtn.addEventListener('click', () => {
+      callbacks.onRecenterShip();
+      shipBtn.blur();
+    });
+    frameBtn.addEventListener('click', () => {
+      callbacks.onFrameGalaxy();
+      frameBtn.blur();
+    });
+    resetBtn.addEventListener('click', () => {
+      callbacks.onReset();
+      resetBtn.blur();
+    });
 
-    // Query inspector elements
-    this.inspectorEl = inspector;
-    this.inspNameEl = inspector.querySelector<HTMLDivElement>('#insp-name')!;
-    this.inspBadgeEl = inspector.querySelector<HTMLSpanElement>('#insp-badge')!;
-    this.inspCamBadgeEl = inspector.querySelector<HTMLDivElement>('#insp-cam-status')!;
-    this.inspMassEl = inspector.querySelector<HTMLSpanElement>('#insp-mass')!;
-    this.inspRadiusEl = inspector.querySelector<HTMLSpanElement>('#insp-radius')!;
-    this.inspSpeedEl = inspector.querySelector<HTMLSpanElement>('#insp-speed')!;
-    this.inspDistEl = inspector.querySelector<HTMLSpanElement>('#insp-dist')!;
-    this.inspOrbitEl = inspector.querySelector<HTMLSpanElement>('#insp-orbit')!;
-    this.inspMergesEl = inspector.querySelector<HTMLSpanElement>('#insp-merges')!;
-    this.inspCollisionAlertEl = inspector.querySelector<HTMLDivElement>('#insp-collision-alert')!;
-    this.inspFollowBtn = inspector.querySelector<HTMLButtonElement>('#btn-insp-follow')!;
-    const clearBtn = inspector.querySelector<HTMLButtonElement>('#btn-insp-clear')!;
-
-    this.inspFollowBtn.addEventListener('click', () => callbacks.onFollowSelected());
-    clearBtn.addEventListener('click', () => callbacks.onDeselect());
+    this.dockNameEl = this.dockPanelEl.querySelector<HTMLDivElement>('#dock-name')!;
+    this.dockDistEl = this.dockPanelEl.querySelector<HTMLSpanElement>('#dock-dist')!;
+    this.dockSpeedEl = this.dockPanelEl.querySelector<HTMLSpanElement>('#dock-speed')!;
+    this.dockTipEl = this.dockPanelEl.querySelector<HTMLDivElement>('#dock-tip')!;
+    this.dockBtnEl = this.dockPanelEl.querySelector<HTMLButtonElement>('#btn-dock-action')!;
+    this.dockBtnEl.addEventListener('click', () => {
+      callbacks.onDockClick();
+      this.dockBtnEl.blur();
+    });
   }
 
   public setPaused(paused: boolean): void {
@@ -254,64 +289,84 @@ export class HudController {
     this.toggleBtn.classList.toggle('btn-active', paused);
   }
 
-  public updateStats(stats: HudStats): void {
+  public updateStats(stats: HudStats, game: GameState): void {
+    this.debrisValEl.textContent = `${Math.floor(game.player.debris)}`;
+    this.killsValEl.textContent = `${game.player.totalKills}`;
+    this.enemiesValEl.textContent = `${game.enemies.length}`;
+    this.shipSpeedEl.textContent = `${Math.round(stats.shipSpeed)} u/s`;
+
+    if (stats.collision) {
+      this.collisionAlertEl.classList.remove('hidden');
+      this.collisionAlertEl.textContent = `Impact prévu : ${stats.collision.colliderName} dans ${stats.collision.timeToImpact.toFixed(1)} s`;
+    } else {
+      this.collisionAlertEl.classList.add('hidden');
+    }
+
     this.timeEl.textContent = `${stats.simTime.toFixed(1)} s`;
     this.objectsEl.textContent = `${stats.bodyCount} / ${stats.targetCount}`;
     this.sunsEl.textContent = `${stats.suns}`;
-    this.planetsEl.textContent =
-      stats.orphanPlanets > 0
-        ? `${stats.planets} (dont ${stats.orphanPlanets} orph.)`
-        : `${stats.planets}`;
+    this.planetsEl.textContent = `${stats.planets}`;
     this.moonsEl.textContent = `${stats.moons}`;
     this.collisionsEl.textContent = `${stats.mergers} fus. • ${stats.supernovas} sn.`;
     this.respawnEl.textContent = stats.respawnStatus;
   }
 
-  public updateInspector(data: InspectorData | null): void {
-    if (!data) {
-      this.inspectorEl.classList.add('hidden');
+  public updateGameHud(game: GameState): void {
+    this.debrisValEl.textContent = `${Math.floor(game.player.debris)}`;
+    this.killsValEl.textContent = `${game.player.totalKills}`;
+    this.enemiesValEl.textContent = `${game.enemies.length}`;
+
+    // Weapon hotbar
+    for (let i = 0; i < WEAPON_ORDER.length; i++) {
+      const id = WEAPON_ORDER[i];
+      const btn = this.hotbarBtns.get(id);
+      if (!btn) continue;
+      const owned = game.player.ownedWeapons.includes(id);
+      const equipped = game.player.equippedWeapon === id;
+      btn.classList.toggle('is-owned', owned);
+      btn.classList.toggle('is-equipped', equipped);
+      btn.disabled = !owned;
+    }
+
+    // Alerts stack
+    this.alertStackEl.innerHTML = '';
+    for (let i = 0; i < game.alerts.length; i++) {
+      const a = game.alerts[i];
+      const el = document.createElement('div');
+      el.className = `alert-toast tone-${a.tone}`;
+      const fade = a.age > a.duration - 0.8 ? Math.max(0, (a.duration - a.age) / 0.8) : 1;
+      el.style.opacity = `${fade}`;
+      el.textContent = a.message;
+      this.alertStackEl.appendChild(el);
+    }
+
+    // Docking prompt
+    const dock = game.dockingStatus;
+    if (!dock || game.shopOpen) {
+      this.dockPanelEl.classList.add('hidden');
       return;
     }
 
-    this.inspectorEl.classList.remove('hidden');
-    const { body, isOrphan, parentName, distanceFromCenter, speed, isFollowing, collision } = data;
-    const typeInfo = getTypeLabel(body.type, isOrphan);
+    this.dockPanelEl.classList.remove('hidden');
+    this.dockNameEl.textContent = dock.station.name;
+    this.dockDistEl.textContent = `Dist. ${Math.round(dock.distance)} / ${Math.round(dock.maxDistance)} u`;
+    this.dockDistEl.className = `dock-metric ${dock.distanceOk ? 'ok' : 'warn'}`;
+    this.dockSpeedEl.textContent = `V. rel. ${Math.round(dock.relSpeed)} / ${Math.round(dock.maxRelSpeed)} u/s`;
+    this.dockSpeedEl.className = `dock-metric ${dock.speedOk ? 'ok' : 'warn'}`;
 
-    this.inspNameEl.textContent = body.name;
-    this.inspBadgeEl.textContent = typeInfo.text;
-    this.inspBadgeEl.className = `badge ${typeInfo.cls}`;
-
-    this.inspCamBadgeEl.textContent = isFollowing
-      ? 'Suivi caméra actif'
-      : 'Caméra libre (sélection conservée)';
-    this.inspCamBadgeEl.className = isFollowing ? 'cam-status following' : 'cam-status free';
-
-    this.inspMassEl.textContent = formatMass(body.mass);
-    this.inspRadiusEl.textContent = `${body.radius.toFixed(1)} u`;
-    this.inspSpeedEl.textContent = `${speed.toFixed(1)} u/s`;
-    this.inspDistEl.textContent =
-      body.type === 'black_hole' ? '0 u' : `${Math.round(distanceFromCenter).toLocaleString('fr-FR')} u`;
-
-    if (body.type === 'black_hole') {
-      this.inspOrbitEl.textContent = 'Centre galactique';
-    } else if (parentName) {
-      this.inspOrbitEl.textContent = parentName;
-    } else if (body.type === 'planet') {
-      this.inspOrbitEl.textContent = 'Aucune (orpheline)';
+    this.dockPanelEl.classList.toggle('ready', dock.canDock);
+    if (dock.canDock) {
+      this.dockTipEl.textContent = 'Conditions remplies — appuyez sur E pour ouvrir le magasin';
+      this.dockBtnEl.classList.remove('hidden');
     } else {
-      this.inspOrbitEl.textContent = 'Libre';
+      this.dockBtnEl.classList.add('hidden');
+      if (!dock.distanceOk && !dock.speedOk) {
+        this.dockTipEl.textContent = 'Approchez-vous et maintenez Shift pour freiner';
+      } else if (!dock.distanceOk) {
+        this.dockTipEl.textContent = 'Approchez-vous encore du port d’arrimage';
+      } else {
+        this.dockTipEl.textContent = 'Vitesse relative trop élevée — maintenez Shift';
+      }
     }
-
-    this.inspMergesEl.textContent = `${body.mergeCount}`;
-
-    if (collision) {
-      this.inspCollisionAlertEl.classList.remove('hidden');
-      this.inspCollisionAlertEl.textContent = `Impact prévu avec ${collision.colliderName} dans ${collision.timeToImpact.toFixed(1)} s`;
-    } else {
-      this.inspCollisionAlertEl.classList.add('hidden');
-    }
-
-    this.inspFollowBtn.classList.toggle('btn-highlight', !isFollowing);
-    this.inspFollowBtn.textContent = isFollowing ? 'Suivi actif' : 'Suivre (F)';
   }
 }

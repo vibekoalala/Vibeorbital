@@ -1,17 +1,13 @@
 import type { Container } from 'pixi.js';
-import type { CelestialBody, Vec2 } from '../simulation/body';
+import type { Vec2 } from '../simulation/body';
 
 export interface CameraCallbacks {
-  getBodies: () => CelestialBody[];
   getScreenSize: () => { width: number; height: number };
-  onTogglePause: () => void;
-  onSelectionChange?: (selectedId: string | null, isFollowing: boolean) => void;
 }
 
 const MIN_ZOOM = 0.015;
-const MAX_ZOOM = 4.5;
-const DRAG_THRESHOLD_PX = 5;
-const KEY_PAN_PX_PER_SEC = 650;
+const MAX_ZOOM = 3.5;
+const DEFAULT_FLIGHT_ZOOM = 0.85;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -20,29 +16,28 @@ function clamp(v: number, min: number, max: number): number {
 export class CameraController {
   public x = 0;
   public y = 0;
-  public zoom = 0.022;
-  public selectedBodyId: string | null = null;
-  public isFollowing = false;
+  public zoom = DEFAULT_FLIGHT_ZOOM;
+  public followShip = true;
+  public pointerX = 0;
+  public pointerY = 0;
+  public isFiring = false;
+  public pointerOverCanvas = false;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly callbacks: CameraCallbacks;
-  private readonly pressedKeys = new Set<string>();
 
-  private activePointerId: number | null = null;
-  private pointerButton = -1;
-  private downX = 0;
-  private downY = 0;
-  private lastX = 0;
-  private lastY = 0;
-  private isDragging = false;
+  private activePanPointerId: number | null = null;
+  private lastPanX = 0;
+  private lastPanY = 0;
+  private savedFlightZoom = DEFAULT_FLIGHT_ZOOM;
+  private isGalaxyView = false;
 
   private readonly onPointerDownBound: (e: PointerEvent) => void;
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
   private readonly onPointerUpBound: (e: PointerEvent) => void;
+  private readonly onPointerLeaveBound: () => void;
   private readonly onWheelBound: (e: WheelEvent) => void;
   private readonly onContextMenuBound: (e: MouseEvent) => void;
-  private readonly onKeyDownBound: (e: KeyboardEvent) => void;
-  private readonly onKeyUpBound: (e: KeyboardEvent) => void;
   private readonly onBlurBound: () => void;
 
   constructor(canvas: HTMLCanvasElement, callbacks: CameraCallbacks) {
@@ -52,20 +47,23 @@ export class CameraController {
     this.onPointerDownBound = (e) => this.handlePointerDown(e);
     this.onPointerMoveBound = (e) => this.handlePointerMove(e);
     this.onPointerUpBound = (e) => this.handlePointerUp(e);
+    this.onPointerLeaveBound = () => {
+      this.pointerOverCanvas = false;
+    };
     this.onWheelBound = (e) => this.handleWheel(e);
     this.onContextMenuBound = (e) => e.preventDefault();
-    this.onKeyDownBound = (e) => this.handleKeyDown(e);
-    this.onKeyUpBound = (e) => this.handleKeyUp(e);
-    this.onBlurBound = () => this.pressedKeys.clear();
+    this.onBlurBound = () => {
+      this.isFiring = false;
+      this.activePanPointerId = null;
+    };
 
     this.canvas.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('pointermove', this.onPointerMoveBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
     window.addEventListener('pointercancel', this.onPointerUpBound);
+    this.canvas.addEventListener('pointerleave', this.onPointerLeaveBound);
     this.canvas.addEventListener('wheel', this.onWheelBound, { passive: false });
     this.canvas.addEventListener('contextmenu', this.onContextMenuBound);
-    window.addEventListener('keydown', this.onKeyDownBound);
-    window.addEventListener('keyup', this.onKeyUpBound);
     window.addEventListener('blur', this.onBlurBound);
   }
 
@@ -74,118 +72,73 @@ export class CameraController {
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
     window.removeEventListener('pointercancel', this.onPointerUpBound);
+    this.canvas.removeEventListener('pointerleave', this.onPointerLeaveBound);
     this.canvas.removeEventListener('wheel', this.onWheelBound);
     this.canvas.removeEventListener('contextmenu', this.onContextMenuBound);
-    window.removeEventListener('keydown', this.onKeyDownBound);
-    window.removeEventListener('keyup', this.onKeyUpBound);
     window.removeEventListener('blur', this.onBlurBound);
   }
 
+  public clearInputs(): void {
+    this.isFiring = false;
+    this.activePanPointerId = null;
+  }
+
+  public snapToShip(shipPos: Vec2, resetZoom = false): void {
+    this.x = shipPos.x;
+    this.y = shipPos.y;
+    this.followShip = true;
+    this.isGalaxyView = false;
+    if (resetZoom) {
+      this.zoom = DEFAULT_FLIGHT_ZOOM;
+      this.savedFlightZoom = DEFAULT_FLIGHT_ZOOM;
+    }
+  }
+
+  public recenterOnShip(shipPos: Vec2): void {
+    this.x = shipPos.x;
+    this.y = shipPos.y;
+    this.followShip = true;
+    if (this.isGalaxyView) {
+      this.zoom = this.savedFlightZoom;
+      this.isGalaxyView = false;
+    }
+  }
+
   public frameGalaxy(screenW: number, screenH: number): void {
+    if (!this.isGalaxyView) {
+      this.savedFlightZoom = Math.max(this.zoom, 0.25);
+    }
     this.x = 0;
     this.y = 0;
-    this.isFollowing = false;
+    this.followShip = false;
+    this.isGalaxyView = true;
     const minDim = Math.max(Math.min(screenW, screenH), 320);
-    // Fit galactic disk radius (~29,000) with comfortable margin inside viewport.
     this.zoom = clamp(minDim / 60_000, MIN_ZOOM, MAX_ZOOM);
-    this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
   }
 
-  public selectAndFollow(bodyId: string): void {
-    this.selectedBodyId = bodyId;
-    this.isFollowing = true;
-    this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
-  }
-
-  public followSelectedOrCenter(): void {
-    if (this.selectedBodyId) {
-      this.isFollowing = true;
+  public toggleGalaxyView(screenW: number, screenH: number, shipPos: Vec2): void {
+    if (this.isGalaxyView) {
+      this.recenterOnShip(shipPos);
     } else {
-      const bh = this.callbacks.getBodies().find((b) => b.type === 'black_hole');
-      if (bh) {
-        this.x = bh.position.x;
-        this.y = bh.position.y;
+      this.frameGalaxy(screenW, screenH);
+    }
+  }
+
+  public update(realDt: number, shipPos: Vec2): void {
+    if (this.followShip) {
+      const lerp = 1 - Math.exp(-realDt * 18);
+      if (Math.hypot(shipPos.x - this.x, shipPos.y - this.y) > 400) {
+        this.x = shipPos.x;
+        this.y = shipPos.y;
       } else {
-        this.x = 0;
-        this.y = 0;
+        this.x += (shipPos.x - this.x) * lerp;
+        this.y += (shipPos.y - this.y) * lerp;
       }
-    }
-    this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
-  }
-
-  public clearSelection(): void {
-    this.selectedBodyId = null;
-    this.isFollowing = false;
-    this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
-  }
-
-  public handleSelectionRemap(
-    idRemap: Map<string, string>,
-    destroyedIds: Set<string>,
-  ): void {
-    if (!this.selectedBodyId) return;
-
-    let currentId = this.selectedBodyId;
-    let remapped = false;
-    // Follow chain in case multiple mergers occurred in the same step.
-    for (let guard = 0; guard < 10 && idRemap.has(currentId); guard++) {
-      currentId = idRemap.get(currentId)!;
-      remapped = true;
-    }
-
-    if (remapped) {
-      this.selectedBodyId = currentId;
-      this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
-      return;
-    }
-
-    if (destroyedIds.has(this.selectedBodyId)) {
-      this.selectedBodyId = null;
-      this.isFollowing = false;
-      this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
     }
   }
 
-  public update(realDt: number, bodies: CelestialBody[]): void {
-    // Keyboard continuous panning switches to free camera while preserving selection.
-    let panX = 0;
-    let panY = 0;
-    if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('KeyQ') || this.pressedKeys.has('ArrowLeft')) {
-      panX -= 1;
-    }
-    if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) {
-      panX += 1;
-    }
-    if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('KeyZ') || this.pressedKeys.has('ArrowUp')) {
-      panY -= 1;
-    }
-    if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) {
-      panY += 1;
-    }
-
-    if (panX !== 0 || panY !== 0) {
-      const len = Math.hypot(panX, panY);
-      const speed = (KEY_PAN_PX_PER_SEC / this.zoom) * realDt;
-      this.x += (panX / len) * speed;
-      this.y += (panY / len) * speed;
-      if (this.isFollowing) {
-        this.isFollowing = false;
-        this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
-      }
-    }
-
-    // Track followed body.
-    if (this.isFollowing && this.selectedBodyId) {
-      const target = bodies.find((b) => b.id === this.selectedBodyId);
-      if (target) {
-        this.x = target.position.x;
-        this.y = target.position.y;
-      } else {
-        this.selectedBodyId = null;
-        this.isFollowing = false;
-        this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
-      }
-    }
+  public getAimWorldPos(screenW: number, screenH: number): Vec2 {
+    return this.screenToWorld(this.pointerX, this.pointerY, screenW, screenH);
   }
 
   public applyToContainer(world: Container, screenW: number, screenH: number): void {
@@ -231,95 +184,48 @@ export class CameraController {
   }
 
   private handlePointerDown(e: PointerEvent): void {
-    if (this.activePointerId !== null) return;
-    this.activePointerId = e.pointerId;
-    this.pointerButton = e.button;
-
     const pos = this.getCanvasLocalPos(e);
-    this.downX = pos.x;
-    this.downY = pos.y;
-    this.lastX = pos.x;
-    this.lastY = pos.y;
-    this.isDragging = e.button === 1 || e.button === 2;
+    this.pointerX = pos.x;
+    this.pointerY = pos.y;
+    this.pointerOverCanvas = true;
+
+    if (e.button === 0) {
+      this.isFiring = true;
+      return;
+    }
+
+    if (e.button === 1 || e.button === 2) {
+      this.activePanPointerId = e.pointerId;
+      this.lastPanX = pos.x;
+      this.lastPanY = pos.y;
+      this.followShip = false;
+    }
   }
 
   private handlePointerMove(e: PointerEvent): void {
-    if (e.pointerId !== this.activePointerId) return;
-
     const pos = this.getCanvasLocalPos(e);
-    if (!this.isDragging) {
-      const dist = Math.hypot(pos.x - this.downX, pos.y - this.downY);
-      if (dist >= DRAG_THRESHOLD_PX) {
-        this.isDragging = true;
-      }
-    }
+    this.pointerX = pos.x;
+    this.pointerY = pos.y;
+    this.pointerOverCanvas = e.target === this.canvas;
 
-    if (this.isDragging) {
-      const dx = pos.x - this.lastX;
-      const dy = pos.y - this.lastY;
+    if (e.pointerId === this.activePanPointerId) {
+      const dx = pos.x - this.lastPanX;
+      const dy = pos.y - this.lastPanY;
       this.x -= dx / this.zoom;
       this.y -= dy / this.zoom;
-      // Preserve selectedBodyId when manually panning the camera!
-      if (this.isFollowing) {
-        this.isFollowing = false;
-        this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
-      }
+      this.lastPanX = pos.x;
+      this.lastPanY = pos.y;
+      this.isGalaxyView = false;
     }
-
-    this.lastX = pos.x;
-    this.lastY = pos.y;
   }
 
   private handlePointerUp(e: PointerEvent): void {
-    if (e.pointerId !== this.activePointerId) return;
-    const wasDragging = this.isDragging;
-    const button = this.pointerButton;
-    const pos = this.getCanvasLocalPos(e);
-
-    this.activePointerId = null;
-    this.pointerButton = -1;
-    this.isDragging = false;
-
-    if (!wasDragging && button === 0) {
-      const hit = this.hitTestBody(pos.x, pos.y);
-      if (hit) {
-        this.selectedBodyId = hit.id;
-        this.isFollowing = true;
-      } else {
-        this.selectedBodyId = null;
-        this.isFollowing = false;
-      }
-      this.callbacks.onSelectionChange?.(this.selectedBodyId, this.isFollowing);
+    if (e.button === 0) {
+      this.isFiring = false;
     }
-  }
-
-  private hitTestBody(screenX: number, screenY: number): CelestialBody | null {
-    const bodies = this.callbacks.getBodies();
-    const { width, height } = this.callbacks.getScreenSize();
-
-    let bestBody: CelestialBody | null = null;
-    let bestScore = Infinity;
-
-    for (let i = 0; i < bodies.length; i++) {
-      const body = bodies[i];
-      const sp = this.worldToScreen(body.position.x, body.position.y, width, height);
-      const dist = Math.hypot(screenX - sp.x, screenY - sp.y);
-      const visualRadius = body.radius * this.zoom;
-      const hitRadius = Math.max(visualRadius + 4, 12);
-
-      if (dist <= hitRadius) {
-        // Favor exact cursor overlap and smaller bodies (e.g. moons next to planets).
-        const typeBias =
-          body.type === 'moon' ? 0 : body.type === 'planet' ? 2 : body.type === 'sun' ? 4 : 6;
-        const score = dist + typeBias;
-        if (score < bestScore) {
-          bestScore = score;
-          bestBody = body;
-        }
-      }
+    if (e.pointerId === this.activePanPointerId) {
+      this.activePanPointerId = null;
     }
-
-    return bestBody;
   }
 
   private handleWheel(e: WheelEvent): void {
@@ -329,11 +235,10 @@ export class CameraController {
     const newZoom = clamp(oldZoom * factor, MIN_ZOOM, MAX_ZOOM);
     if (Math.abs(newZoom - oldZoom) < 1e-7) return;
 
-    if (this.isFollowing && this.selectedBodyId) {
-      // Zoom smoothly around the followed body.
+    this.isGalaxyView = false;
+    if (this.followShip) {
       this.zoom = newZoom;
     } else {
-      // Zoom keeping world point under cursor stationary.
       const { width, height } = this.callbacks.getScreenSize();
       const pos = this.getCanvasLocalPos(e);
       const worldBefore = this.screenToWorld(pos.x, pos.y, width, height);
@@ -341,37 +246,5 @@ export class CameraController {
       this.x = worldBefore.x - (pos.x - width * 0.5) / newZoom;
       this.y = worldBefore.y - (pos.y - height * 0.5) / newZoom;
     }
-  }
-
-  private handleKeyDown(e: KeyboardEvent): void {
-    const target = e.target as HTMLElement | null;
-    if (
-      target &&
-      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON')
-    ) {
-      return;
-    }
-
-    if (e.code === 'Space') {
-      e.preventDefault();
-      this.callbacks.onTogglePause();
-      return;
-    }
-
-    if (e.code === 'KeyF') {
-      this.followSelectedOrCenter();
-      return;
-    }
-
-    if (e.code === 'Escape') {
-      this.clearSelection();
-      return;
-    }
-
-    this.pressedKeys.add(e.code);
-  }
-
-  private handleKeyUp(e: KeyboardEvent): void {
-    this.pressedKeys.delete(e.code);
   }
 }

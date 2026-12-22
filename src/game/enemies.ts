@@ -1,0 +1,1026 @@
+import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
+import type { VisualEffectEvent } from '../simulation/collisions';
+import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
+import { spawnDebrisFromEnemy } from './debris';
+import type { Enemy, EnemyRole, EnemyType, GameState, Station } from './types';
+
+export interface EnemyClassSpec {
+  type: EnemyType;
+  label: string;
+  radius: number;
+  hp: number;
+  thrust: number;
+  maxRelSpeed: number;
+  debrisValue: number;
+  debrisCount: number;
+  color: number;
+  fireCooldown: number;
+  fireRange: number;
+  boltSpeed: number;
+  burstCount: number;
+  spread: number;
+}
+
+export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
+  swarmer: {
+    type: 'swarmer',
+    label: 'Essaimeur',
+    radius: 4.0,
+    hp: 2,
+    thrust: 320,
+    maxRelSpeed: 240,
+    debrisValue: 7,
+    debrisCount: 2,
+    color: 0xff595e,
+    fireCooldown: 0,
+    fireRange: 0,
+    boltSpeed: 0,
+    burstCount: 0,
+    spread: 0,
+  },
+  interceptor: {
+    type: 'interceptor',
+    label: 'Intercepteur',
+    radius: 6.2,
+    hp: 4,
+    thrust: 360,
+    maxRelSpeed: 310,
+    debrisValue: 16,
+    debrisCount: 3,
+    color: 0xff924c,
+    fireCooldown: 1.7,
+    fireRange: 460,
+    boltSpeed: 320,
+    burstCount: 1,
+    spread: 0.04,
+  },
+  gunship: {
+    type: 'gunship',
+    label: 'Canonnière',
+    radius: 9.5,
+    hp: 10,
+    thrust: 235,
+    maxRelSpeed: 215,
+    debrisValue: 36,
+    debrisCount: 5,
+    color: 0xffca3a,
+    fireCooldown: 2.0,
+    fireRange: 540,
+    boltSpeed: 290,
+    burstCount: 2,
+    spread: 0.14,
+  },
+  dreadnought: {
+    type: 'dreadnought',
+    label: 'Cuirassé',
+    radius: 15.0,
+    hp: 25,
+    thrust: 155,
+    maxRelSpeed: 155,
+    debrisValue: 85,
+    debrisCount: 9,
+    color: 0xd90429,
+    fireCooldown: 2.4,
+    fireRange: 600,
+    boltSpeed: 265,
+    burstCount: 3,
+    spread: 0.28,
+  },
+};
+
+const MAX_ACTIVE_PURSUERS = 24;
+const MAX_TOTAL_ENEMIES = 95;
+const PURSUER_DESPAWN_DIST = 4_500;
+
+const gravityScratch: Vec2 = { x: 0, y: 0 };
+
+function circularSpeed(r: number, mass: number, config: PhysicsConfig): number {
+  const s2 = config.softening * config.softening;
+  const denom = Math.pow(r * r + s2, 0.75);
+  return (r * Math.sqrt(config.G * mass)) / denom;
+}
+
+function createEnemy(
+  id: string,
+  type: EnemyType,
+  role: EnemyRole,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  anchorBodyId: string | null = null,
+  orbitRadius = 0,
+  orbitAngle = 0,
+  orbitSpin = 1,
+  alertRadius = 500,
+): Enemy {
+  const spec = ENEMY_SPECS[type];
+  return {
+    id,
+    type,
+    role,
+    anchorBodyId,
+    orbitRadius,
+    orbitAngle,
+    orbitSpin,
+    position: { x, y },
+    prevPosition: { x, y },
+    velocity: { x: vx, y: vy },
+    angle: Math.random() * Math.PI * 2,
+    radius: spec.radius,
+    hp: spec.hp,
+    maxHp: spec.hp,
+    thrust: spec.thrust,
+    maxRelSpeed: spec.maxRelSpeed,
+    debrisValue: spec.debrisValue,
+    debrisCount: spec.debrisCount,
+    color: spec.color,
+    fireCooldown: spec.fireCooldown > 0 ? 0.6 + Math.random() * spec.fireCooldown : 999,
+    hitFlashTimer: 0,
+    alerted: role === 'pursuer',
+    alertRadius,
+    evadeBodyId: null,
+    evadeSide: 1,
+    isEvading: false,
+  };
+}
+
+function spawnOrbitingGuardian(
+  enemies: Enemy[],
+  body: CelestialBody,
+  type: EnemyType,
+  orbitRadius: number,
+  angle: number,
+  spin: number,
+  alertRadius: number,
+  physics: PhysicsConfig,
+  nextId: () => string,
+): void {
+  const speed = circularSpeed(orbitRadius, body.mass, physics);
+  const x = body.position.x + Math.cos(angle) * orbitRadius;
+  const y = body.position.y + Math.sin(angle) * orbitRadius;
+  const vx = body.velocity.x - Math.sin(angle) * speed * spin;
+  const vy = body.velocity.y + Math.cos(angle) * speed * spin;
+  enemies.push(
+    createEnemy(
+      nextId(),
+      type,
+      'guardian',
+      x,
+      y,
+      vx,
+      vy,
+      body.id,
+      orbitRadius,
+      angle,
+      spin,
+      alertRadius,
+    ),
+  );
+}
+
+export function spawnGuardiansForSystemBodies(
+  systemBodies: CelestialBody[],
+  stations: Station[],
+  starterPlanetId: string | null,
+  physics: PhysicsConfig,
+  nextId: () => string,
+  targetEnemies: Enemy[],
+): void {
+  const stationPlanets = new Set<string>();
+  for (let i = 0; i < stations.length; i++) {
+    stationPlanets.add(stations[i].hostPlanetId);
+  }
+
+  for (let i = 0; i < systemBodies.length; i++) {
+    if (targetEnemies.length >= MAX_TOTAL_ENEMIES) break;
+    const b = systemBodies[i];
+
+    if (b.type === 'sun') {
+      if (Math.random() < 0.45) {
+        const isDread = Math.random() < 0.35;
+        const baseR = Math.max(b.radius * 4.2, b.radius + 115) + Math.random() * 45;
+        const angle = Math.random() * Math.PI * 2;
+        const spin = Math.random() < 0.5 ? 1 : -1;
+        spawnOrbitingGuardian(
+          targetEnemies,
+          b,
+          isDread ? 'dreadnought' : 'gunship',
+          baseR,
+          angle,
+          spin,
+          720,
+          physics,
+          nextId,
+        );
+        if (isDread) {
+          for (let e = 0; e < 2 && targetEnemies.length < MAX_TOTAL_ENEMIES; e++) {
+            spawnOrbitingGuardian(
+              targetEnemies,
+              b,
+              'swarmer',
+              baseR + 28,
+              angle + (e === 0 ? 0.35 : -0.35),
+              spin,
+              720,
+              physics,
+              nextId,
+            );
+          }
+        }
+      }
+      continue;
+    }
+
+    if (b.type === 'planet') {
+      if (b.id === starterPlanetId) continue;
+      const chance = stationPlanets.has(b.id) ? 0.14 : 0.34;
+      if (Math.random() < chance) {
+        const roll = Math.random();
+        const spin = Math.random() < 0.5 ? 1 : -1;
+        const baseAngle = Math.random() * Math.PI * 2;
+        const baseR = b.radius + 38 + Math.random() * 18;
+
+        if (roll < 0.38) {
+          for (let s = 0; s < 3 && targetEnemies.length < MAX_TOTAL_ENEMIES; s++) {
+            spawnOrbitingGuardian(
+              targetEnemies,
+              b,
+              'swarmer',
+              baseR,
+              baseAngle + (s * Math.PI * 2) / 3,
+              spin,
+              500,
+              physics,
+              nextId,
+            );
+          }
+        } else if (roll < 0.78) {
+          const count = Math.random() < 0.45 ? 2 : 1;
+          for (let s = 0; s < count && targetEnemies.length < MAX_TOTAL_ENEMIES; s++) {
+            spawnOrbitingGuardian(
+              targetEnemies,
+              b,
+              'interceptor',
+              baseR,
+              baseAngle + s * Math.PI,
+              spin,
+              500,
+              physics,
+              nextId,
+            );
+          }
+        } else {
+          spawnOrbitingGuardian(
+            targetEnemies,
+            b,
+            'gunship',
+            baseR + 8,
+            baseAngle,
+            spin,
+            520,
+            physics,
+            nextId,
+          );
+        }
+      }
+    }
+  }
+}
+
+export function spawnGuardiansForGalaxy(
+  bodies: CelestialBody[],
+  stations: Station[],
+  starterPlanetId: string | null,
+  physics: PhysicsConfig,
+  nextId: () => string,
+): Enemy[] {
+  const enemies: Enemy[] = [];
+  spawnGuardiansForSystemBodies(bodies, stations, starterPlanetId, physics, nextId, enemies);
+  return enemies;
+}
+
+function pickClearSpawnPointNearPlayer(
+  px: number,
+  py: number,
+  bodies: CelestialBody[],
+): Vec2 {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 620 + Math.random() * 300;
+    const cx = px + Math.cos(angle) * dist;
+    const cy = py + Math.sin(angle) * dist;
+
+    let clear = true;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      const safeR =
+        b.radius + (b.type === 'black_hole' ? 180 : b.type === 'sun' ? 120 : b.type === 'planet' ? 48 : 30);
+      const dx = cx - b.position.x;
+      const dy = cy - b.position.y;
+      if (dx * dx + dy * dy < safeR * safeR) {
+        clear = false;
+        break;
+      }
+    }
+    if (clear) return { x: cx, y: cy };
+  }
+  const fallbackA = Math.random() * Math.PI * 2;
+  return { x: px + Math.cos(fallbackA) * 760, y: py + Math.sin(fallbackA) * 760 };
+}
+
+export function pushAlert(
+  state: GameState,
+  message: string,
+  tone: 'info' | 'warning' | 'danger' | 'success',
+  duration = 4.2,
+): void {
+  state.alerts.push({
+    id: state.nextAlertId++,
+    message,
+    tone,
+    age: 0,
+    duration,
+  });
+  if (state.alerts.length > 5) {
+    state.alerts.shift();
+  }
+}
+
+export function stepEnemySpawner(
+  state: GameState,
+  bodies: CelestialBody[],
+  dt: number,
+): void {
+  if (state.player.dockedStationId) return;
+
+  state.nextWaveTimer -= dt;
+  if (state.nextWaveTimer > 0) return;
+
+  state.nextWaveTimer = 15 + Math.random() * 8;
+
+  let activePursuers = 0;
+  for (let i = 0; i < state.enemies.length; i++) {
+    if (state.enemies[i].role === 'pursuer') activePursuers++;
+  }
+  if (activePursuers >= MAX_ACTIVE_PURSUERS || state.enemies.length >= MAX_TOTAL_ENEMIES) {
+    return;
+  }
+
+  const player = state.player;
+  const basePt = pickClearSpawnPointNearPlayer(player.position.x, player.position.y, bodies);
+  const toPx = player.position.x - basePt.x;
+  const toPy = player.position.y - basePt.y;
+  const toPLen = Math.hypot(toPx, toPy) || 1;
+  const closingVx = (toPx / toPLen) * 55;
+  const closingVy = (toPy / toPLen) * 55;
+
+  const isHorde = Math.random() < 0.45;
+  state.waveCount++;
+
+  if (isHorde) {
+    const swarmerCount = 5 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < swarmerCount; i++) {
+      if (state.enemies.length >= MAX_TOTAL_ENEMIES || activePursuers >= MAX_ACTIVE_PURSUERS) break;
+      const ox = (Math.random() - 0.5) * 90;
+      const oy = (Math.random() - 0.5) * 90;
+      state.enemies.push(
+        createEnemy(
+          `en-${state.nextEntityId++}`,
+          'swarmer',
+          'pursuer',
+          basePt.x + ox,
+          basePt.y + oy,
+          player.velocity.x + closingVx,
+          player.velocity.y + closingVy,
+        ),
+      );
+      activePursuers++;
+    }
+
+    if (
+      state.enemies.length < MAX_TOTAL_ENEMIES &&
+      activePursuers < MAX_ACTIVE_PURSUERS &&
+      Math.random() < 0.65
+    ) {
+      const leaderType: EnemyType =
+        player.totalKills >= 10 && Math.random() < 0.35 ? 'gunship' : 'interceptor';
+      state.enemies.push(
+        createEnemy(
+          `en-${state.nextEntityId++}`,
+          leaderType,
+          'pursuer',
+          basePt.x,
+          basePt.y,
+          player.velocity.x + closingVx,
+          player.velocity.y + closingVy,
+        ),
+      );
+    }
+
+    pushAlert(state, `Alerte horde ! ${swarmerCount} chasseurs en approche`, 'danger', 4.8);
+  } else {
+    let type: EnemyType = 'interceptor';
+    const roll = Math.random();
+    if (player.totalKills >= 8 && roll < 0.22) {
+      type = 'dreadnought';
+    } else if (roll < 0.52) {
+      type = 'gunship';
+    }
+    state.enemies.push(
+      createEnemy(
+        `en-${state.nextEntityId++}`,
+        type,
+        'pursuer',
+        basePt.x,
+        basePt.y,
+        player.velocity.x + closingVx,
+        player.velocity.y + closingVy,
+      ),
+    );
+    const label = ENEMY_SPECS[type].label;
+    pushAlert(
+      state,
+      `${label} ennemi détecté en poursuite`,
+      type === 'dreadnought' ? 'danger' : 'warning',
+      4.2,
+    );
+  }
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+function getSafeClearance(body: CelestialBody, enemy: Enemy): number {
+  const margin =
+    body.type === 'black_hole'
+      ? 140
+      : body.type === 'sun'
+        ? 70
+        : body.type === 'planet'
+          ? 24
+          : 16;
+  return body.radius + enemy.radius + margin;
+}
+
+function getBodyLookahead(body: CelestialBody): number {
+  if (body.type === 'black_hole') return 4.2;
+  if (body.type === 'sun') return 3.2;
+  if (body.type === 'planet') return 2.2;
+  return 1.6;
+}
+
+/**
+ * Deterministic left/right tie-breaker (+1 or -1) when heading straight at an obstacle.
+ */
+function pickDeterministicSide(enemyId: string, bodyId: string): number {
+  let hash = 0;
+  for (let i = 0; i < enemyId.length; i++) hash = (hash * 31 + enemyId.charCodeAt(i)) | 0;
+  for (let i = 0; i < bodyId.length; i++) hash = (hash * 31 + bodyId.charCodeAt(i)) | 0;
+  return (hash & 1) === 0 ? 1 : -1;
+}
+
+/**
+ * Checks whether a celestial body blocks the direct firing line between two points.
+ */
+function hasClearLineOfFire(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  bodies: CelestialBody[],
+): boolean {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-4) return true;
+
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i];
+    const bx = b.position.x - fromX;
+    const by = b.position.y - fromY;
+    const proj = (bx * dx + by * dy) / lenSq;
+    if (proj <= 0 || proj >= 1) continue;
+
+    const closestX = fromX + dx * proj;
+    const closestY = fromY + dy * proj;
+    const distSq = (b.position.x - closestX) ** 2 + (b.position.y - closestY) ** 2;
+    const blockR = b.radius + 2.5;
+    if (distSq <= blockR * blockR) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function stepEnemies(
+  state: GameState,
+  bodies: CelestialBody[],
+  dt: number,
+  physics: PhysicsConfig,
+  effects: VisualEffectEvent[],
+): void {
+  const player = state.player;
+  const bodyById = new Map<string, CelestialBody>();
+  for (let i = 0; i < bodies.length; i++) {
+    bodyById.set(bodies[i].id, bodies[i]);
+  }
+
+  const softeningSq = physics.softening * physics.softening;
+  const enemies = state.enemies;
+  let writeIdx = 0;
+
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (e.hp <= 0) continue;
+
+    if (e.hitFlashTimer > 0) e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
+    if (e.fireCooldown > 0) e.fireCooldown = Math.max(0, e.fireCooldown - dt);
+
+    const toPx = player.position.x - e.position.x;
+    const toPy = player.position.y - e.position.y;
+    const distToPlayer = Math.hypot(toPx, toPy);
+
+    // Despawn very distant pursuers.
+    if (e.role === 'pursuer' && distToPlayer > PURSUER_DESPAWN_DIST) {
+      continue;
+    }
+
+    e.prevPosition.x = e.position.x;
+    e.prevPosition.y = e.position.y;
+
+    // Anchor & guardian aggro logic.
+    const anchor = e.anchorBodyId ? bodyById.get(e.anchorBodyId) : undefined;
+    if (e.role === 'guardian') {
+      if (!anchor) {
+        e.role = 'pursuer';
+        e.alerted = distToPlayer < 950;
+      } else {
+        const distToAnchor = Math.hypot(
+          e.position.x - anchor.position.x,
+          e.position.y - anchor.position.y,
+        );
+        if (!player.dockedStationId && distToPlayer <= e.alertRadius) {
+          e.alerted = true;
+        } else if (e.alerted && distToAnchor > 1_700 && distToPlayer > 1_100) {
+          e.alerted = false;
+        }
+      }
+    }
+
+    const isIdleGuardian = e.role === 'guardian' && anchor !== undefined && !e.alerted;
+    const spec = ENEMY_SPECS[e.type];
+    let targetX = e.position.x;
+    let targetY = e.position.y;
+    let targetVx = e.velocity.x;
+    let targetVy = e.velocity.y;
+    let desiredStandOff = 0;
+
+    if (isIdleGuardian && anchor) {
+      const safeR = Math.max(e.orbitRadius, anchor.radius + e.radius + 26);
+      const circV = circularSpeed(safeR, anchor.mass, physics);
+      const omega = (circV / Math.max(safeR, 1)) * e.orbitSpin;
+      e.orbitAngle += omega * dt;
+      targetX = anchor.position.x + Math.cos(e.orbitAngle) * safeR;
+      targetY = anchor.position.y + Math.sin(e.orbitAngle) * safeR;
+      targetVx = anchor.velocity.x - Math.sin(e.orbitAngle) * circV * e.orbitSpin;
+      targetVy = anchor.velocity.y + Math.cos(e.orbitAngle) * circV * e.orbitSpin;
+    } else if (!player.dockedStationId && (e.role === 'pursuer' || e.alerted)) {
+      targetX = player.position.x;
+      targetY = player.position.y;
+      targetVx = player.velocity.x;
+      targetVy = player.velocity.y;
+      desiredStandOff =
+        e.type === 'swarmer' ? 24 : e.type === 'interceptor' ? 140 : e.type === 'gunship' ? 220 : 280;
+    }
+
+    // Desired direction toward target.
+    const dxT = targetX - e.position.x;
+    const dyT = targetY - e.position.y;
+    const distT = Math.hypot(dxT, dyT);
+
+    let desiredDirX = 0;
+    let desiredDirY = 0;
+    if (distT > 1e-3) {
+      desiredDirX = dxT / distT;
+      desiredDirY = dyT / distT;
+    }
+
+    // --- Layer A: Line-of-sight tangent detour around blocking celestial bodies ---
+    let blockingBody: CelestialBody | null = null;
+    let blockingProj = Infinity;
+    let blockingSafeR = 0;
+    let blockingDist = 0;
+    let blockingBx = 0;
+    let blockingBy = 0;
+
+    if (!isIdleGuardian && distT > 20) {
+      for (let bIdx = 0; bIdx < bodies.length; bIdx++) {
+        const b = bodies[bIdx];
+        const bx = b.position.x - e.position.x;
+        const by = b.position.y - e.position.y;
+        const proj = bx * desiredDirX + by * desiredDirY;
+        if (proj <= 0 || proj >= distT) continue;
+
+        const safeR = getSafeClearance(b, e);
+        const corridorR = safeR + 18;
+        const bDistSq = bx * bx + by * by;
+        // Skip bodies far beyond both the path segment and reasonable horizon.
+        if (bDistSq > (distT + corridorR) ** 2) continue;
+
+        const perpX = bx - desiredDirX * proj;
+        const perpY = by - desiredDirY * proj;
+        const perpDistSq = perpX * perpX + perpY * perpY;
+
+        if (perpDistSq < corridorR * corridorR && proj < blockingProj) {
+          blockingProj = proj;
+          blockingBody = b;
+          blockingSafeR = safeR;
+          blockingDist = Math.sqrt(bDistSq);
+          blockingBx = bx;
+          blockingBy = by;
+        }
+      }
+    }
+
+    let detourActive = false;
+    let detourDirX = desiredDirX;
+    let detourDirY = desiredDirY;
+
+    if (blockingBody && blockingDist > 1e-3) {
+      // Commit to a consistent bypass side around this obstacle to prevent left-right jitter.
+      let side: number;
+      if (e.evadeBodyId === blockingBody.id && e.evadeSide !== 0) {
+        side = e.evadeSide;
+      } else {
+        const cross = blockingBx * desiredDirY - blockingBy * desiredDirX;
+        if (Math.abs(cross) > 4) {
+          side = cross > 0 ? -1 : 1;
+        } else {
+          // Collinear: prefer side matching current relative tangential velocity, else deterministic hash.
+          const rvx = e.velocity.x - blockingBody.velocity.x;
+          const rvy = e.velocity.y - blockingBody.velocity.y;
+          const velCross = blockingBx * rvy - blockingBy * rvx;
+          side =
+            Math.abs(velCross) > 10
+              ? velCross > 0
+                ? -1
+                : 1
+              : pickDeterministicSide(e.id, blockingBody.id);
+        }
+        e.evadeBodyId = blockingBody.id;
+        e.evadeSide = side;
+      }
+
+      const toBodyX = blockingBx / blockingDist;
+      const toBodyY = blockingBy / blockingDist;
+      // Outward normal from obstacle to enemy: n = -toBody.
+      // Tangent vector matching Layer B convention: (-ny * side, nx * side) = (toBodyY * side, -toBodyX * side).
+      const tangX = toBodyY * side;
+      const tangY = -toBodyX * side;
+
+      const bypassR = blockingSafeR + 42;
+      let wpDirX = tangX;
+      let wpDirY = tangY;
+
+      if (blockingDist > bypassR) {
+        // Aim smoothly along the tangent ray grazing the safe circle around the obstacle.
+        const sinTheta = clamp(bypassR / blockingDist, 0, 1);
+        const cosTheta = Math.sqrt(Math.max(0, 1 - sinTheta * sinTheta));
+        wpDirX = toBodyX * cosTheta + tangX * sinTheta;
+        wpDirY = toBodyY * cosTheta + tangY * sinTheta;
+      } else {
+        // Already inside bypass radius: swing around along tangent with gentle outward climb.
+        const radialPush = clamp((bypassR - blockingDist) / 42, 0.25, 0.85);
+        wpDirX = tangX * (1 - radialPush * 0.4) - toBodyX * radialPush;
+        wpDirY = tangY * (1 - radialPush * 0.4) - toBodyY * radialPush;
+        const wl = Math.hypot(wpDirX, wpDirY) || 1;
+        wpDirX /= wl;
+        wpDirY /= wl;
+      }
+
+      detourDirX = wpDirX;
+      detourDirY = wpDirY;
+      detourActive = true;
+    }
+
+    // Compute desired velocity toward target (or detour tangent direction).
+    let desiredVx = targetVx;
+    let desiredVy = targetVy;
+    if (distT > 1e-3) {
+      if (detourActive && blockingBody) {
+        // Keep brisk maneuvering speed when swinging around a planet or star.
+        const detourSpeed = Math.max(e.maxRelSpeed * 0.92, 120);
+        desiredVx = blockingBody.velocity.x * 0.55 + targetVx * 0.45 + detourDirX * detourSpeed;
+        desiredVy = blockingBody.velocity.y * 0.55 + targetVy * 0.45 + detourDirY * detourSpeed;
+      } else if (desiredStandOff > 0 && distT < desiredStandOff * 1.15) {
+        const tangSign = (i & 1) === 0 ? 1 : -1;
+        const radialErr = clamp((distT - desiredStandOff) / 80, -1, 1);
+        const speed = e.maxRelSpeed * 0.7;
+        desiredVx = targetVx + (-desiredDirY * tangSign * 0.8 + desiredDirX * radialErr * 0.5) * speed;
+        desiredVy = targetVy + (desiredDirX * tangSign * 0.8 + desiredDirY * radialErr * 0.5) * speed;
+      } else {
+        const approachFactor = Math.min(1, distT / 140);
+        desiredVx = targetVx + desiredDirX * e.maxRelSpeed * approachFactor;
+        desiredVy = targetVy + desiredDirY * e.maxRelSpeed * approachFactor;
+      }
+    }
+
+    // PD steering thrust (base combat maneuvering clamped by ship class thrust).
+    let steerX = (desiredVx - e.velocity.x) * (isIdleGuardian ? 5.2 : 3.4);
+    let steerY = (desiredVy - e.velocity.y) * (isIdleGuardian ? 5.2 : 3.4);
+    const steerMag = Math.hypot(steerX, steerY);
+    if (steerMag > e.thrust) {
+      const s = e.thrust / steerMag;
+      steerX *= s;
+      steerY *= s;
+    }
+
+    // --- Layer B & C: Predictive CPA evasion + hard clearance + gravity-well autopilot ---
+    let evadeAccX = 0;
+    let evadeAccY = 0;
+    let strongestThreat = 0;
+    let closestThreatBodyId: string | null = null;
+    let closestThreatSide = e.evadeSide;
+
+    for (let bIdx = 0; bIdx < bodies.length; bIdx++) {
+      const b = bodies[bIdx];
+      const rx = e.position.x - b.position.x;
+      const ry = e.position.y - b.position.y;
+      const distSq = rx * rx + ry * ry;
+
+      const safeR = getSafeClearance(b, e);
+      const isAnchorIdle = isIdleGuardian && anchor?.id === b.id;
+      const scanPadding =
+        b.type === 'black_hole' ? 700 : b.type === 'sun' ? 420 : b.type === 'planet' ? 210 : 120;
+      const maxScanR = safeR + scanPadding;
+      if (distSq > maxScanR * maxScanR) continue;
+
+      const dist = Math.sqrt(distSq) || 1e-4;
+      const nx = rx / dist; // outward unit vector from body to enemy
+      const ny = ry / dist;
+
+      const rvx = e.velocity.x - b.velocity.x;
+      const rvy = e.velocity.y - b.velocity.y;
+      const vRelSq = rvx * rvx + rvy * rvy;
+      // Positive when moving inward toward the body.
+      const closing = -(nx * rvx + ny * rvy);
+
+      // Skip normal anchor orbit unless actually drifting close to safeR.
+      if (isAnchorIdle && dist > safeR * 1.08 && closing < 15) {
+        continue;
+      }
+
+      // Layer B: Closest Point of Approach (CPA) collision prediction.
+      const lookahead = getBodyLookahead(b);
+      let cpaThreat = 0;
+      if (closing > 2 && vRelSq > 1e-2) {
+        const tCpa = clamp(-(rx * rvx + ry * rvy) / vRelSq, 0, lookahead);
+        const cx = rx + rvx * tCpa;
+        const cy = ry + rvy * tCpa;
+        const dMin = Math.hypot(cx, cy);
+        const alertClearance = isAnchorIdle ? safeR : safeR * 1.18;
+
+        if (dMin < alertClearance) {
+          const timeFactor = clamp(1 - tCpa / lookahead, 0.25, 1.0);
+          const depthFactor = clamp((alertClearance - dMin) / Math.max(alertClearance * 0.65, 1), 0.2, 1.6);
+          cpaThreat = timeFactor * depthFactor;
+
+          // Choose a stable evasion side (reuse committed side for this body).
+          let side: number;
+          if (e.evadeBodyId === b.id && e.evadeSide !== 0) {
+            side = e.evadeSide;
+          } else {
+            const cross = rx * rvy - ry * rvx;
+            side = Math.abs(cross) > 6 ? (cross > 0 ? 1 : -1) : pickDeterministicSide(e.id, b.id);
+          }
+
+          // Outward tangent + radial avoidance push.
+          const tangX = -ny * side;
+          const tangY = nx * side;
+          const evadeStrength = e.thrust * (1.2 + 2.1 * cpaThreat);
+          evadeAccX += (tangX * 0.72 + nx * 0.69) * evadeStrength;
+          evadeAccY += (tangY * 0.72 + ny * 0.69) * evadeStrength;
+
+          // Emergency inward velocity braking to turn a dive into a clean flyby.
+          const brakeAccel = clamp(closing / Math.max(tCpa, 0.25), 0, 950) * (0.65 + 0.55 * timeFactor);
+          evadeAccX += nx * brakeAccel;
+          evadeAccY += ny * brakeAccel;
+
+          if (cpaThreat > strongestThreat) {
+            strongestThreat = cpaThreat;
+            closestThreatBodyId = b.id;
+            closestThreatSide = side;
+          }
+        }
+      }
+
+      // Layer C: Hard safety clearance & radial gravity-well escape autopilot.
+      const gravityOuterR = safeR * (b.type === 'black_hole' || b.type === 'sun' ? 2.1 : 1.45);
+      if (dist < gravityOuterR && (!isAnchorIdle || dist < safeR * 1.05 || closing > 12)) {
+        const prox = clamp((gravityOuterR - dist) / Math.max(gravityOuterR - safeR, 1), 0, 1);
+
+        // Radial inward gravity from THIS body only.
+        const softDistSq = distSq + softeningSq;
+        const bodyGravMag = (physics.G * b.mass) / softDistSq;
+
+        if (dist <= safeR) {
+          // Inside safety margin: cancel 100%+ inward gravity + climb out strongly.
+          const pen = clamp((safeR - dist) / Math.max(safeR - b.radius, 1), 0, 1);
+          const escapeClimb = e.thrust * (1.6 + 2.4 * pen) + bodyGravMag * 1.08;
+          evadeAccX += nx * escapeClimb;
+          evadeAccY += ny * escapeClimb;
+
+          if (closing > 0) {
+            const emergencyBrake = closing / Math.max(dt * 4, 0.06);
+            evadeAccX += nx * Math.min(emergencyBrake, 2_200);
+            evadeAccY += ny * Math.min(emergencyBrake, 2_200);
+          }
+
+          if (1.0 + pen > strongestThreat) {
+            strongestThreat = 1.0 + pen;
+            closestThreatBodyId = b.id;
+          }
+        } else if (closing > 0) {
+          // Approaching inside gravity zone: progressively cancel inward pull so ship can slingshot cleanly.
+          const gravCancel = bodyGravMag * prox * (b.type === 'black_hole' || b.type === 'sun' ? 1.0 : 0.85);
+          evadeAccX += nx * gravCancel;
+          evadeAccY += ny * gravCancel;
+        }
+      }
+    }
+
+    // Update anti-oscillation evasion memory.
+    if (closestThreatBodyId) {
+      e.evadeBodyId = closestThreatBodyId;
+      e.evadeSide = closestThreatSide;
+    } else if (!detourActive) {
+      e.evadeBodyId = null;
+    }
+    e.isEvading = strongestThreat > 0.25 || detourActive;
+
+    // Combine base steering with avoidance burn (preserve tangential detour when bypassing).
+    const chaseWeight = detourActive
+      ? 1.0
+      : strongestThreat > 0.6
+        ? clamp(1.3 - strongestThreat, 0.25, 1)
+        : 1.0;
+    let totalSteerX = steerX * chaseWeight + evadeAccX;
+    let totalSteerY = steerY * chaseWeight + evadeAccY;
+
+    // Boid separation between nearby enemies (scans all active enemies, cheap with <= 95 cap).
+    for (let j = 0; j < enemies.length; j++) {
+      if (j === i) continue;
+      const other = enemies[j];
+      if (other.hp <= 0) continue;
+      const sx = e.position.x - other.position.x;
+      const sy = e.position.y - other.position.y;
+      const sepR = e.radius + other.radius + 14;
+      const distSq = sx * sx + sy * sy;
+      if (distSq < sepR * sepR && distSq > 1e-4) {
+        const d = Math.sqrt(distSq);
+        const push = ((sepR - d) / sepR) * 165;
+        totalSteerX += (sx / d) * push;
+        totalSteerY += (sy / d) * push;
+      }
+    }
+
+    // Integrate under N-body gravity + AI steering + emergency autopilot thrust.
+    computeGravitationalAccelerationInto(
+      e.position.x,
+      e.position.y,
+      bodies,
+      physics,
+      gravityScratch,
+    );
+    e.velocity.x += (gravityScratch.x + totalSteerX) * dt;
+    e.velocity.y += (gravityScratch.y + totalSteerY) * dt;
+    e.position.x += e.velocity.x * dt;
+    e.position.y += e.velocity.y * dt;
+
+    // Orient nose: show active evasion turn when dodging an obstacle, else aim at player or velocity.
+    if (strongestThreat > 0.5 && (evadeAccX * evadeAccX + evadeAccY * evadeAccY > 25)) {
+      e.angle = Math.atan2(evadeAccY, evadeAccX);
+    } else if (detourActive) {
+      e.angle = Math.atan2(detourDirY, detourDirX);
+    } else if (!player.dockedStationId && (e.role === 'pursuer' || e.alerted) && distToPlayer < 900) {
+      e.angle = Math.atan2(toPy, toPx);
+    } else {
+      const rvx = e.velocity.x - targetVx;
+      const rvy = e.velocity.y - targetVy;
+      if (rvx * rvx + rvy * rvy > 25) {
+        e.angle = Math.atan2(rvy, rvx);
+      }
+    }
+
+    // Enemy firing (gravity-following bolts, only with clear immediate line of fire).
+    if (
+      !player.dockedStationId &&
+      (e.role === 'pursuer' || e.alerted) &&
+      spec.burstCount > 0 &&
+      e.fireCooldown <= 0 &&
+      distToPlayer <= spec.fireRange &&
+      hasClearLineOfFire(e.position.x, e.position.y, player.position.x, player.position.y, bodies)
+    ) {
+      e.fireCooldown = spec.fireCooldown * (0.85 + Math.random() * 0.3);
+      // Slight lead prediction on player relative velocity.
+      const tFlight = distToPlayer / Math.max(spec.boltSpeed, 1);
+      const leadX = player.position.x + (player.velocity.x - e.velocity.x) * Math.min(tFlight, 0.7);
+      const leadY = player.position.y + (player.velocity.y - e.velocity.y) * Math.min(tFlight, 0.7);
+      const baseAngle = Math.atan2(leadY - e.position.y, leadX - e.position.x);
+
+      for (let b = 0; b < spec.burstCount; b++) {
+        const offset =
+          spec.burstCount === 1
+            ? (Math.random() - 0.5) * spec.spread
+            : (b / (spec.burstCount - 1) - 0.5) * spec.spread;
+        const a = baseAngle + offset;
+        const sx = e.position.x + Math.cos(a) * (e.radius + 3);
+        const sy = e.position.y + Math.sin(a) * (e.radius + 3);
+        state.projectiles.push({
+          id: `ep-${state.nextEntityId++}`,
+          owner: 'enemy',
+          position: { x: sx, y: sy },
+          prevPosition: { x: sx, y: sy },
+          velocity: {
+            x: e.velocity.x + Math.cos(a) * spec.boltSpeed,
+            y: e.velocity.y + Math.sin(a) * spec.boltSpeed,
+          },
+          radius: 2.6,
+          damage: 1,
+          gravityScale: 1.0,
+          age: 0,
+          maxAge: 3.4,
+          color: e.type === 'dreadnought' ? 0xff4d6d : 0xff7b29,
+          pierceLeft: 1,
+          splashRadius: 0,
+          hitEnemyIds: new Set(),
+          trail: createTrailBuffer(12),
+        });
+      }
+    }
+
+    // Check enemy collision with celestial bodies.
+    let crashed = false;
+    for (let bIdx = 0; bIdx < bodies.length; bIdx++) {
+      const b = bodies[bIdx];
+      const dx = e.position.x - b.position.x;
+      const dy = e.position.y - b.position.y;
+      const minDist = e.radius + b.radius;
+      if (dx * dx + dy * dy <= minDist * minDist) {
+        crashed = true;
+        if (distToPlayer < 900) {
+          spawnDebrisFromEnemy(e, state.debris, () => `db-${state.nextEntityId++}`);
+        }
+        effects.push({
+          kind: 'enemy_explode',
+          x: e.position.x,
+          y: e.position.y,
+          radius: e.radius,
+          maxRadius: e.radius * 4.5 + 10,
+          color: e.color,
+          secondaryColor: 0xffe5b4,
+          duration: 0.48,
+        });
+        break;
+      }
+    }
+    if (crashed) continue;
+
+    // Bounce off invincible player ship.
+    if (!player.dockedStationId) {
+      const dx = e.position.x - player.position.x;
+      const dy = e.position.y - player.position.y;
+      const minDist = e.radius + player.radius;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < minDist * minDist) {
+        const d = Math.sqrt(distSq) || 1;
+        const nx = dx / d;
+        const ny = dy / d;
+        e.position.x = player.position.x + nx * (minDist + 2);
+        e.position.y = player.position.y + ny * (minDist + 2);
+        e.velocity.x += nx * 160;
+        e.velocity.y += ny * 160;
+
+        if (player.shieldFlashTimer <= 0.05) {
+          effects.push({
+            kind: 'shield_hit',
+            x: player.position.x + nx * player.radius,
+            y: player.position.y + ny * player.radius,
+            radius: player.radius * 1.4,
+            maxRadius: player.radius * 4.5,
+            color: 0x64dfdf,
+            secondaryColor: 0xffffff,
+            duration: 0.3,
+          });
+        }
+        player.shieldFlashTimer = 0.22;
+      }
+    }
+
+    enemies[writeIdx++] = e;
+  }
+
+  enemies.length = writeIdx;
+}

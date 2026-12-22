@@ -223,3 +223,177 @@ export function predictTrajectory(
 
   return { points, timeTicks, collision };
 }
+
+/**
+ * Predicts the future N-body trajectory of the player ship (zero gravitational mass)
+ * over `horizonSeconds` using a fast shadow Velocity-Verlet rollout including the
+ * black hole, all suns, and all nearby planets/moons.
+ */
+export function predictShipTrajectory(
+  ship: { position: Vec2; velocity: Vec2; radius: number },
+  bodies: CelestialBody[],
+  horizonSeconds: number,
+  config: PhysicsConfig,
+): TrajectoryPrediction {
+  const shipX = ship.position.x;
+  const shipY = ship.position.y;
+  const localRangeSq = SHIP_LOCAL_BODY_RANGE * SHIP_LOCAL_BODY_RANGE;
+
+  const subset: CelestialBody[] = [];
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i];
+    if (b.type === 'black_hole' || b.type === 'sun') {
+      subset.push(b);
+      continue;
+    }
+
+    const dx = b.position.x - shipX;
+    const dy = b.position.y - shipY;
+    if (dx * dx + dy * dy <= localRangeSq) {
+      subset.push(b);
+    }
+  }
+
+  const n = 1 + subset.length;
+  ensureCapacity(n);
+
+  const { G, softening } = config;
+  const softeningSq = softening * softening;
+
+  // Index 0 is the massless player ship.
+  px[0] = shipX;
+  py[0] = shipY;
+  vx[0] = ship.velocity.x;
+  vy[0] = ship.velocity.y;
+  mass[0] = 0;
+  rad[0] = ship.radius;
+  ax[0] = 0;
+  ay[0] = 0;
+
+  for (let i = 0; i < subset.length; i++) {
+    const b = subset[i];
+    const idx = i + 1;
+    px[idx] = b.position.x;
+    py[idx] = b.position.y;
+    vx[idx] = b.velocity.x;
+    vy[idx] = b.velocity.y;
+    mass[idx] = b.mass;
+    rad[idx] = b.radius;
+    ax[idx] = 0;
+    ay[idx] = 0;
+  }
+
+  // Initial accelerations for the shadow subset.
+  for (let i = 0; i < n; i++) {
+    const xi = px[i];
+    const yi = py[i];
+    const mi = mass[i];
+    let axi = ax[i];
+    let ayi = ay[i];
+
+    for (let j = i + 1; j < n; j++) {
+      const dx = px[j] - xi;
+      const dy = py[j] - yi;
+      const distSq = dx * dx + dy * dy + softeningSq;
+      const invDist3 = 1 / (distSq * Math.sqrt(distSq));
+      const fI = G * mass[j] * invDist3;
+      const fJ = G * mi * invDist3;
+      axi += dx * fI;
+      ayi += dy * fI;
+      ax[j] -= dx * fJ;
+      ay[j] -= dy * fJ;
+    }
+
+    ax[i] = axi;
+    ay[i] = ayi;
+  }
+
+  const rawSteps = Math.max(1, Math.ceil(horizonSeconds / BASE_PRED_DT));
+  const steps = Math.min(MAX_PRED_STEPS, rawSteps);
+  const dt = horizonSeconds / steps;
+  const halfDt = 0.5 * dt;
+  const halfDtSq = 0.5 * dt * dt;
+  const sampleStride = Math.max(1, Math.ceil(steps / MAX_STORED_POINTS));
+
+  const points: TrajectoryPoint[] = [{ x: px[0], y: py[0], t: 0 }];
+  const timeTicks: Vec2[] = [];
+  let nextTickTime = 1.0;
+  let collision: PredictedCollision | null = null;
+
+  for (let step = 1; step <= steps; step++) {
+    const t = step * dt;
+
+    for (let i = 0; i < n; i++) {
+      pax[i] = ax[i];
+      pay[i] = ay[i];
+      px[i] += vx[i] * dt + pax[i] * halfDtSq;
+      py[i] += vy[i] * dt + pay[i] * halfDtSq;
+      ax[i] = 0;
+      ay[i] = 0;
+    }
+
+    for (let i = 0; i < n; i++) {
+      const xi = px[i];
+      const yi = py[i];
+      const mi = mass[i];
+      let axi = ax[i];
+      let ayi = ay[i];
+
+      for (let j = i + 1; j < n; j++) {
+        const dx = px[j] - xi;
+        const dy = py[j] - yi;
+        const distSq = dx * dx + dy * dy + softeningSq;
+        const invDist3 = 1 / (distSq * Math.sqrt(distSq));
+        const fI = G * mass[j] * invDist3;
+        const fJ = G * mi * invDist3;
+        axi += dx * fI;
+        ayi += dy * fI;
+        ax[j] -= dx * fJ;
+        ay[j] -= dy * fJ;
+      }
+
+      ax[i] = axi;
+      ay[i] = ayi;
+    }
+
+    for (let i = 0; i < n; i++) {
+      vx[i] += (pax[i] + ax[i]) * halfDt;
+      vy[i] += (pay[i] + ay[i]) * halfDt;
+    }
+
+    const sx = px[0];
+    const sy = py[0];
+    const sr = rad[0];
+
+    for (let j = 1; j < n; j++) {
+      const dx = px[j] - sx;
+      const dy = py[j] - sy;
+      const minDist = sr + rad[j];
+      if (dx * dx + dy * dy <= minDist * minDist) {
+        const collider = subset[j - 1];
+        collision = {
+          x: sx,
+          y: sy,
+          timeToImpact: t,
+          colliderName: collider.name,
+          colliderType: collider.type,
+        };
+        points.push({ x: sx, y: sy, t });
+        break;
+      }
+    }
+
+    if (collision) break;
+
+    if (step % sampleStride === 0 || step === steps) {
+      points.push({ x: sx, y: sy, t });
+    }
+
+    if (t >= nextTickTime && nextTickTime <= horizonSeconds + 1e-6) {
+      timeTicks.push({ x: sx, y: sy });
+      nextTickTime += 1.0;
+    }
+  }
+
+  return { points, timeTicks, collision };
+}
