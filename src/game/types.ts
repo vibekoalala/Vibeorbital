@@ -99,19 +99,33 @@ export interface WeaponSpec {
   name: string;
   shortName: string;
   description: string;
+  /** Coût d'achat en station (débris ◆ ; 0 = gratuit). */
   price: number;
+  /** Dégâts de base par impact (PV). */
   damage: number;
-  fireRate: number; // shots per second
+  /** Cadence de tir (tirs / s). */
+  fireRate: number;
+  /** Vitesse initiale du projectile relative au vaisseau (u / s). */
   muzzleSpeed: number;
+  /** Multiplicateur de gravité locale (sans unité ; 1.0 = gravité nominale). */
   gravityScale: number;
+  /** Nombre de projectiles tirés par salve (entier). */
   count: number;
-  spread: number; // radians
+  /** Dispersion angulaire de la salve ou du tir (rad). */
+  spread: number;
+  /** Rayon de collision du projectile (u). */
   radius: number;
+  /** Durée de vie maximale avant disparition ou implosion (s). */
   maxAge: number;
+  /** Nombre de cibles traversables avant destruction (entier). */
   pierce: number;
+  /** Rayon d'explosion de zone (u ; 0 = pas de dégâts de zone). */
   splashRadius: number;
+  /** Couleur du projectile (hex RGB 0xRRGGBB). */
   color: number;
+  /** Taux de guidage des missiles (rad / s ; utilisé pour l'accélération latérale en u / s²). */
   homingTurnRate?: number;
+  /** Rayon d'attraction du vortex gravitationnel (u). */
   vortexPullRadius?: number;
 }
 
