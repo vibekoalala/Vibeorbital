@@ -303,6 +303,8 @@ export interface Projectile {
   pierceLeft: number;
   splashRadius: number;
   homingTurnRate: number;
+  homingSpeed?: number;
+  homingTargetId?: string | null;
   vortexPullRadius: number;
   bouncesLeft: number;
   isCrit?: boolean;

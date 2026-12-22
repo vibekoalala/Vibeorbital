@@ -15,7 +15,127 @@ import { applyDamageToPlayer } from './ship';
 import type { Enemy, GameState, Projectile } from './types';
 
 const MAX_PROJECTILES = 240;
+const HOMING_ACQUIRE_RANGE = 580;
+const HOMING_RETAIN_RANGE = 720;
+const HOMING_SPEED_BOOST = 1.15;
+const HOMING_MAX_REL_SPEED_MUL = 1.75;
+const HOMING_ACCEL_MUL = 1.15;
+const HOMING_RESPONSE_TAU = 0.12;
+const HOMING_MAX_GRAV_LEAD_TIME = 1.0;
+
 const gravityScratch: Vec2 = { x: 0, y: 0 };
+const targetGravityScratch: Vec2 = { x: 0, y: 0 };
+
+function selectHomingTarget(p: Projectile, enemies: Enemy[]): Enemy | null {
+  const acquireSq = HOMING_ACQUIRE_RANGE * HOMING_ACQUIRE_RANGE;
+  const retainSq = HOMING_RETAIN_RANGE * HOMING_RETAIN_RANGE;
+
+  let lockedEnemy: Enemy | null = null;
+  let lockedDistSq = Infinity;
+  let bestEnemy: Enemy | null = null;
+  let bestDistSq = acquireSq;
+
+  for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
+    const e = enemies[eIdx];
+    if (e.hp <= 0 || p.hitEnemyIds.has(e.id)) continue;
+
+    const dx = e.position.x - p.position.x;
+    const dy = e.position.y - p.position.y;
+    const dSq = dx * dx + dy * dy;
+
+    if (p.homingTargetId && e.id === p.homingTargetId && dSq <= retainSq) {
+      lockedEnemy = e;
+      lockedDistSq = dSq;
+    }
+
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestEnemy = e;
+    }
+  }
+
+  // Keep locked target unless another enemy is dramatically closer.
+  let chosen: Enemy | null = bestEnemy;
+  if (lockedEnemy && (!bestEnemy || bestDistSq >= lockedDistSq * 0.35)) {
+    chosen = lockedEnemy;
+  }
+
+  p.homingTargetId = chosen ? chosen.id : null;
+  return chosen;
+}
+
+/**
+ * Guides a homing missile toward a direct / gravity-compensated intercept trajectory.
+ * Works in the target's relative velocity frame (avoiding tail-chasing curves in orbit)
+ * and accounts for the differential gravitational acceleration between missile and target.
+ */
+export function steerHomingProjectile(
+  p: Projectile,
+  target: Enemy,
+  missileGravX: number,
+  missileGravY: number,
+  bodies: CelestialBody[],
+  physics: PhysicsConfig,
+  dt: number,
+): void {
+  const rx = target.position.x - p.position.x;
+  const ry = target.position.y - p.position.y;
+  const dist = Math.hypot(rx, ry);
+  if (dist < 1e-4) return;
+
+  const ux = rx / dist;
+  const uy = ry / dist;
+
+  const baseSpeed = p.homingSpeed && p.homingSpeed > 0 ? p.homingSpeed : 390;
+  const cruiseRelSpeed = baseSpeed * HOMING_SPEED_BOOST;
+
+  // Relative velocity of missile w.r.t. target; preserve high head-on closing speed.
+  const rvx = p.velocity.x - target.velocity.x;
+  const rvy = p.velocity.y - target.velocity.y;
+  const closingSpeed = rvx * ux + rvy * uy;
+  const desiredRelSpeed = Math.max(
+    cruiseRelSpeed,
+    Math.min(closingSpeed, cruiseRelSpeed * HOMING_MAX_REL_SPEED_MUL),
+  );
+
+  // Time-to-go along the direct intercept line, plus gravity-differential lead term.
+  const tGo = Math.min(2.2, Math.max(0.04, dist / desiredRelSpeed));
+  const tGrav = Math.min(tGo, HOMING_MAX_GRAV_LEAD_TIME);
+
+  computeGravitationalAccelerationInto(
+    target.position.x,
+    target.position.y,
+    bodies,
+    physics,
+    targetGravityScratch,
+  );
+
+  let gravLeadX = 0.5 * (targetGravityScratch.x - missileGravX) * tGrav;
+  let gravLeadY = 0.5 * (targetGravityScratch.y - missileGravY) * tGrav;
+  const gravLeadMag = Math.hypot(gravLeadX, gravLeadY);
+  const maxGravLead = cruiseRelSpeed * 0.75;
+  if (gravLeadMag > maxGravLead) {
+    const scale = maxGravLead / gravLeadMag;
+    gravLeadX *= scale;
+    gravLeadY *= scale;
+  }
+
+  // Exact velocity that drives zero-effort miss to zero under gravity:
+  // v_m* = v_t + (r / tGo) + 0.5 * (g_t - g_m) * tGrav
+  const desiredVx = target.velocity.x + ux * desiredRelSpeed + gravLeadX;
+  const desiredVy = target.velocity.y + uy * desiredRelSpeed + gravLeadY;
+
+  const dvx = desiredVx - p.velocity.x;
+  const dvy = desiredVy - p.velocity.y;
+  const dvMag = Math.hypot(dvx, dvy);
+  if (dvMag <= 1e-4) return;
+
+  const maxAccel = p.homingTurnRate * Math.max(baseSpeed, 390) * HOMING_ACCEL_MUL;
+  const stepDv = Math.min(dvMag, maxAccel * dt, (dvMag / HOMING_RESPONSE_TAU) * dt);
+  const inv = stepDv / dvMag;
+  p.velocity.x += dvx * inv;
+  p.velocity.y += dvy * inv;
+}
 
 export function tryFirePlayerWeapon(
   state: GameState,
@@ -94,6 +214,8 @@ export function tryFirePlayerWeapon(
       pierceLeft: spec.pierce,
       splashRadius: spec.splashRadius,
       homingTurnRate: spec.homingTurnRate ?? 0,
+      homingSpeed: spec.homingTurnRate ? speed : 0,
+      homingTargetId: null,
       vortexPullRadius: spec.vortexPullRadius ?? 0,
       bouncesLeft: ricochetStacks,
       isCrit,
@@ -215,34 +337,22 @@ export function stepProjectiles(
     p.prevPosition.x = p.position.x;
     p.prevPosition.y = p.position.y;
 
-    // Homing steering for seeker missiles
+    // Evaluate local gravity once per projectile (shared by homing guidance & ballistic integration).
+    computeGravitationalAccelerationInto(
+      p.position.x,
+      p.position.y,
+      bodies,
+      physics,
+      gravityScratch,
+    );
+    const missileGravX = gravityScratch.x * p.gravityScale;
+    const missileGravY = gravityScratch.y * p.gravityScale;
+
+    // Direct / gravity-compensated intercept guidance for seeker missiles.
     if (p.homingTurnRate > 0 && p.owner === 'player') {
-      let bestEnemy: Enemy | null = null;
-      let bestDistSq = 520 * 520;
-      for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
-        const e = enemies[eIdx];
-        if (e.hp <= 0) continue;
-        const dSq = (e.position.x - p.position.x) ** 2 + (e.position.y - p.position.y) ** 2;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          bestEnemy = e;
-        }
-      }
-      if (bestEnemy) {
-        const spd = Math.hypot(p.velocity.x, p.velocity.y) || 1;
-        const curA = Math.atan2(p.velocity.y, p.velocity.x);
-        const targetA = Math.atan2(
-          bestEnemy.position.y - p.position.y,
-          bestEnemy.position.x - p.position.x,
-        );
-        let diff = targetA - curA;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        const maxTurn = p.homingTurnRate * dt;
-        const clamped = Math.max(-maxTurn, Math.min(maxTurn, diff));
-        const nextA = curA + clamped;
-        p.velocity.x = Math.cos(nextA) * spd;
-        p.velocity.y = Math.sin(nextA) * spd;
+      const target = selectHomingTarget(p, enemies);
+      if (target) {
+        steerHomingProjectile(p, target, missileGravX, missileGravY, bodies, physics, dt);
       }
     }
 
@@ -290,15 +400,8 @@ export function stepProjectiles(
     }
 
     // Gravity-following ballistic integration.
-    computeGravitationalAccelerationInto(
-      p.position.x,
-      p.position.y,
-      bodies,
-      physics,
-      gravityScratch,
-    );
-    p.velocity.x += gravityScratch.x * p.gravityScale * dt;
-    p.velocity.y += gravityScratch.y * p.gravityScale * dt;
+    p.velocity.x += missileGravX * dt;
+    p.velocity.y += missileGravY * dt;
     p.position.x += p.velocity.x * dt;
     p.position.y += p.velocity.y * dt;
 
