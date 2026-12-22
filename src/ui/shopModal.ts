@@ -14,6 +14,7 @@ import {
   getHyperdriveJumpCost,
   STATION_SPECIALTIES,
 } from '../game/economy';
+import { canExtractAtStation } from '../game/gameWorld';
 import type {
   CommodityId,
   Contract,
@@ -31,6 +32,7 @@ export interface ShopModalCallbacks {
   onAcceptContract: (contract: Contract) => void;
   onAbandonContract: () => void;
   onHyperdriveJump: (targetStation: Station) => void;
+  onExtract: () => void;
   onUndock: () => void;
 }
 
@@ -49,6 +51,7 @@ export class ShopModalController {
   private readonly marketListEl: HTMLDivElement;
   private readonly contractsColEl: HTMLDivElement;
   private readonly hyperdriveColEl: HTMLDivElement;
+  private readonly extractBtn: HTMLButtonElement;
   private readonly callbacks: ShopModalCallbacks;
   private activeTab: ShopTabId = 'arsenal';
   private wasOpen = false;
@@ -76,6 +79,9 @@ export class ShopModalController {
               <span id="shop-debris-val">0</span>
               <span class="shop-debris-lbl">Débris</span>
             </div>
+            <button id="btn-shop-extract" class="shop-extract-btn" type="button">
+              ✦ S'extraire (+25% ✦)
+            </button>
             <button id="btn-shop-undock" class="shop-undock-btn" type="button">
               Désarrimer (E / Échap)
             </button>
@@ -143,6 +149,12 @@ export class ShopModalController {
       });
     }
 
+    this.extractBtn = this.root.querySelector<HTMLButtonElement>('#btn-shop-extract')!;
+    this.extractBtn.addEventListener('click', () => {
+      this.extractBtn.blur();
+      this.callbacks.onExtract();
+    });
+
     const undockBtn = this.root.querySelector<HTMLButtonElement>('#btn-shop-undock')!;
     undockBtn.addEventListener('click', () => {
       undockBtn.blur();
@@ -180,6 +192,7 @@ export class ShopModalController {
     this.specialtyEl.style.backgroundColor = `${meta.badgeColor}1f`;
 
     this.debrisEl.textContent = `${Math.floor(state.player.debris)}`;
+    this.syncExtractButton(state);
     this.root.classList.remove('hidden');
 
     if (this.activeTab === 'arsenal') {
@@ -189,6 +202,28 @@ export class ShopModalController {
       this.renderMarket(state, station);
     } else {
       this.renderContractsAndHyperdrive(state, station);
+    }
+  }
+
+  private syncExtractButton(state: GameState): void {
+    const player = state.player;
+    if (player.invincible || player.usedInvincible) {
+      this.extractBtn.classList.add('hidden');
+      this.extractBtn.disabled = true;
+      return;
+    }
+
+    this.extractBtn.classList.remove('hidden');
+    if (canExtractAtStation(state)) {
+      this.extractBtn.classList.remove('is-locked');
+      this.extractBtn.disabled = false;
+      this.extractBtn.textContent = "✦ S'extraire (+25% ✦)";
+      this.extractBtn.title = "Terminer l'expédition et sécuriser +25% d'Éclats Quantiques";
+    } else {
+      this.extractBtn.classList.add('is-locked');
+      this.extractBtn.disabled = true;
+      this.extractBtn.textContent = 'Extraction dès Vague 5 / 1 Boss';
+      this.extractBtn.title = 'Atteignez la Vague 5 ou éliminez 1 Boss pour débloquer l’extraction';
     }
   }
 

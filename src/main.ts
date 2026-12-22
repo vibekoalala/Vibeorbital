@@ -14,18 +14,35 @@ import {
   buyUpgrade,
   createGameState,
   dockAtNearestStation,
+  extractAtDockedStation,
   onNewStarSystemSpawned,
   stepGameWorld,
   tickAlerts,
   undockFromStation,
 } from './game/gameWorld';
-import { loadRecords, pushAlert, saveRecords, type PersistentRecords } from './game/progression';
+import { pushAlert } from './game/progression';
+import {
+  buyMetaUpgrade,
+  computeRunShardBreakdown,
+  computeShipRunBonuses,
+  loadMetaProfile,
+  refundMetaUpgrades,
+  saveMetaProfile,
+  selectPerkChoice,
+  unlockOrSelectShip,
+  type MetaProfile,
+  type ShardRewardBreakdown,
+} from './game/roguelite';
 import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/ship';
 import type {
   CommodityId,
   Contract,
+  DifficultyId,
   GameState,
+  MetaUpgradeId,
+  PerkId,
   PlayerControlsState,
+  ShipClassId,
   Station,
   UpgradeId,
   WeaponId,
@@ -45,8 +62,10 @@ import { predictShipTrajectory, type TrajectoryPrediction } from './simulation/p
 import { CameraController } from './render/camera';
 import { SceneRenderer } from './render/sceneRenderer';
 import { GameOverModalController } from './ui/gameOverModal';
+import { HomeModalController } from './ui/homeModal';
 import { HudController } from './ui/hud';
 import { MinimapController } from './ui/minimap';
+import { PerkModalController } from './ui/perkModal';
 import { ShopModalController } from './ui/shopModal';
 
 const FIXED_DT = 1 / 120;
@@ -73,8 +92,8 @@ async function main(): Promise<void> {
   });
   container.appendChild(app.canvas);
 
-  const records: PersistentRecords = loadRecords();
-  const sound = new SoundEngine(records.muted);
+  const metaProfile: MetaProfile = loadMetaProfile();
+  const sound = new SoundEngine(metaProfile.muted);
 
   const renderer = new SceneRenderer(app);
   const camera = new CameraController(app.canvas, {
@@ -92,6 +111,7 @@ async function main(): Promise<void> {
   let predictionDuration = 5.0;
   let trailOpacity = 0.75;
   let paused = false;
+  let inHomeScreen = true;
 
   // Simulation & Game state
   let bodies: CelestialBody[] = [];
@@ -107,6 +127,7 @@ async function main(): Promise<void> {
   let cachedPrediction: TrajectoryPrediction | null = null;
   let isNewRecordThisRun = false;
   let wasGameOver = false;
+  let lastShardBreakdown: ShardRewardBreakdown | null = null;
 
   const pressedKeys = new Set<string>();
   const controls: PlayerControlsState = {
@@ -134,7 +155,7 @@ async function main(): Promise<void> {
   }
 
   function syncControls(): void {
-    if (gameState.shopOpen || paused || gameState.player.gameOver) {
+    if (inHomeScreen || gameState.shopOpen || gameState.perkModalOpen || paused || gameState.player.gameOver) {
       controls.up = false;
       controls.down = false;
       controls.left = false;
@@ -168,23 +189,59 @@ async function main(): Promise<void> {
     return `Création ${remaining.toFixed(1)} s`;
   }
 
-  function checkAndSaveRecords(): void {
+  function finalizeRunRewardsAndRecords(): void {
+    const extracted = gameState.player.runEndReason === 'extracted';
+    const breakdown = computeRunShardBreakdown(gameState, metaProfile, extracted);
+    lastShardBreakdown = breakdown;
+
+    if (breakdown.totalShards > 0) {
+      metaProfile.quantumShards += breakdown.totalShards;
+      metaProfile.totalShardsEarned += breakdown.totalShards;
+    }
+    if (extracted) {
+      metaProfile.extractionsCount += 1;
+    }
+    if (gameState.player.score > metaProfile.bestScore) {
+      metaProfile.bestScore = gameState.player.score;
+      isNewRecordThisRun = true;
+    }
+    if (gameState.player.totalKills > metaProfile.bestKills) {
+      metaProfile.bestKills = gameState.player.totalKills;
+    }
+    if (gameState.player.survivalTimeSec > metaProfile.bestSurvivalSec) {
+      metaProfile.bestSurvivalSec = gameState.player.survivalTimeSec;
+    }
+    if (gameState.discoveredSystems.size > metaProfile.bestSystems) {
+      metaProfile.bestSystems = gameState.discoveredSystems.size;
+    }
+    if (!gameState.player.usedInvincible && !gameState.player.invincible) {
+      metaProfile.totalLifetimeKills += gameState.player.totalKills;
+      metaProfile.totalBossKills += gameState.player.bossKills;
+    }
+    saveMetaProfile(metaProfile);
+  }
+
+  function checkMidRunRecords(): void {
     let dirty = false;
-    if (gameState.player.score > records.bestScore) {
-      records.bestScore = gameState.player.score;
+    if (gameState.player.score > metaProfile.bestScore) {
+      metaProfile.bestScore = gameState.player.score;
       isNewRecordThisRun = true;
       dirty = true;
     }
-    if (gameState.player.totalKills > records.bestKills) {
-      records.bestKills = gameState.player.totalKills;
+    if (gameState.player.totalKills > metaProfile.bestKills) {
+      metaProfile.bestKills = gameState.player.totalKills;
       dirty = true;
     }
-    if (gameState.discoveredSystems.size > records.bestSystems) {
-      records.bestSystems = gameState.discoveredSystems.size;
+    if (gameState.player.survivalTimeSec > metaProfile.bestSurvivalSec) {
+      metaProfile.bestSurvivalSec = gameState.player.survivalTimeSec;
+      dirty = true;
+    }
+    if (gameState.discoveredSystems.size > metaProfile.bestSystems) {
+      metaProfile.bestSystems = gameState.discoveredSystems.size;
       dirty = true;
     }
     if (dirty) {
-      saveRecords(records);
+      saveMetaProfile(metaProfile);
     }
   }
 
@@ -192,6 +249,30 @@ async function main(): Promise<void> {
   let shopModal: ShopModalController;
   let minimap: MinimapController;
   let gameOverModal: GameOverModalController;
+  let homeModal: HomeModalController;
+  let perkModal: PerkModalController;
+
+  function setHomeScreenVisible(visible: boolean): void {
+    inHomeScreen = visible;
+    document.body.classList.toggle('in-home-screen', visible);
+    if (visible) {
+      clearAllInputs();
+      paused = false;
+      hud.setPaused(false);
+      camera.frameGalaxy(app.screen.width, app.screen.height);
+      shopModal.sync({ ...gameState, shopOpen: false });
+      perkModal.sync({ ...gameState, perkModalOpen: false });
+      gameOverModal.sync(
+        { ...gameState, player: { ...gameState.player, gameOver: false } },
+        metaProfile,
+        null,
+        false,
+      );
+      homeModal.show(metaProfile);
+    } else {
+      homeModal.hide();
+    }
+  }
 
   function refreshStats(): void {
     let suns = 0;
@@ -224,7 +305,7 @@ async function main(): Promise<void> {
   }
 
   function tryDockOrUndock(): void {
-    if (gameState.player.gameOver) return;
+    if (inHomeScreen || gameState.perkModalOpen || gameState.player.gameOver) return;
     if (gameState.shopOpen) {
       undockFromStation(gameState);
       shopModal.sync(gameState);
@@ -242,6 +323,7 @@ async function main(): Promise<void> {
   }
 
   function handleSelectWeapon(id: WeaponId): void {
+    if (inHomeScreen || gameState.perkModalOpen) return;
     if (gameState.shopOpen) {
       buyOrEquipWeapon(gameState, id, sound);
       shopModal.sync(gameState);
@@ -299,30 +381,51 @@ async function main(): Promise<void> {
     }
   }
 
+  function handleExtract(): void {
+    if (extractAtDockedStation(gameState, sound)) {
+      shopModal.sync(gameState);
+      hud.updateGameHud(gameState, bodies);
+    }
+  }
+
+  function handlePickPerk(id: PerkId): void {
+    if (selectPerkChoice(gameState, id, sound)) {
+      perkModal.sync(gameState);
+      hud.updateGameHud(gameState, bodies);
+    }
+  }
+
   function handleToggleInvincible(): void {
+    if (inHomeScreen || gameState.player.gameOver) return;
     const next = !gameState.player.invincible;
     gameState.player.invincible = next;
-    records.preferInvincible = next;
-    saveRecords(records);
+    if (next) {
+      gameState.player.usedInvincible = true;
+    }
     pushAlert(
       gameState,
-      next ? 'Mode Invincible (Bac à sable) activé.' : 'Mode Survie activé — boucliers et coque actifs !',
-      next ? 'info' : 'warning',
-      3.0,
+      next
+        ? 'Mode Invincible activé — cette expédition ne rapportera pas d’Éclats Quantiques ✦.'
+        : 'Mode Survie activé — boucliers et coque actifs !',
+      next ? 'warning' : 'info',
+      3.8,
     );
     hud.updateGameHud(gameState, bodies);
   }
 
   function handleToggleMute(): boolean {
     const muted = sound.toggleMute();
-    records.muted = muted;
-    saveRecords(records);
+    metaProfile.muted = muted;
+    saveMetaProfile(metaProfile);
     hud.setMuted(muted);
+    homeModal.sync(metaProfile);
     return muted;
   }
 
   function handleWarpDash(): void {
-    if (gameState.shopOpen || paused || gameState.player.gameOver) return;
+    if (inHomeScreen || gameState.shopOpen || gameState.perkModalOpen || paused || gameState.player.gameOver) {
+      return;
+    }
     const aim = camera.getAimWorldPos(app.screen.width, app.screen.height);
     const fx: ReturnType<typeof stepGameWorld> = [];
     if (tryTriggerWarpDash(gameState, aim.x, aim.y, bodies, fx, sound)) {
@@ -331,22 +434,20 @@ async function main(): Promise<void> {
   }
 
   function handleEmpNova(): void {
-    if (gameState.shopOpen || paused || gameState.player.gameOver) return;
+    if (inHomeScreen || gameState.shopOpen || gameState.perkModalOpen || paused || gameState.player.gameOver) {
+      return;
+    }
     const fx: ReturnType<typeof stepGameWorld> = [];
     if (tryTriggerEmpNova(gameState, fx, sound)) {
       renderer.addEffects(fx);
     }
   }
 
-  function resetSimulation(forceInvincible?: boolean): void {
+  function resetSimulation(sandboxInvincible = false, stayInHome = false): void {
     clearAllInputs();
     renderer.clearAll();
-
-    const preferInv = typeof forceInvincible === 'boolean' ? forceInvincible : records.preferInvincible;
-    if (typeof forceInvincible === 'boolean') {
-      records.preferInvincible = forceInvincible;
-      saveRecords(records);
-    }
+    paused = false;
+    hud.setPaused(false);
 
     bodies = createGalaxy({
       targetObjectCount,
@@ -358,7 +459,13 @@ async function main(): Promise<void> {
       pushTrailPoint(bodies[i].trail, bodies[i].position.x, bodies[i].position.y);
     }
 
-    gameState = createGameState(bodies, physicsConfig, preferInv);
+    const bonuses = computeShipRunBonuses(metaProfile, metaProfile.selectedShip);
+    gameState = createGameState(bodies, physicsConfig, {
+      preferInvincible: sandboxInvincible,
+      shipClass: metaProfile.selectedShip,
+      difficulty: metaProfile.selectedDifficulty,
+      bonuses,
+    });
 
     simTime = 0;
     accumulator = 0;
@@ -371,14 +478,65 @@ async function main(): Promise<void> {
     hudStatsElapsed = 0;
     isNewRecordThisRun = false;
     wasGameOver = false;
+    lastShardBreakdown = null;
 
     renderer.syncBodies(bodies);
-    camera.snapToShip(gameState.player.position, true);
+    if (stayInHome) {
+      setHomeScreenVisible(true);
+    } else {
+      setHomeScreenVisible(false);
+      if (!sandboxInvincible) {
+        metaProfile.runsPlayed += 1;
+        saveMetaProfile(metaProfile);
+      }
+      camera.snapToShip(gameState.player.position, true);
+    }
     shopModal.sync(gameState);
-    gameOverModal.sync(gameState, records, false);
+    perkModal.sync(gameState);
+    gameOverModal.sync(gameState, metaProfile, null, false);
     hud.updateGameHud(gameState, bodies);
     refreshStats();
   }
+
+  homeModal = new HomeModalController({
+    onLaunchRun: (sandboxInvincible) => {
+      sound.unlock();
+      resetSimulation(sandboxInvincible, false);
+    },
+    onSelectShip: (shipId: ShipClassId) => {
+      sound.unlock();
+      if (unlockOrSelectShip(metaProfile, shipId)) {
+        sound.playBuy();
+      }
+      homeModal.sync(metaProfile);
+    },
+    onSelectDifficulty: (diffId: DifficultyId) => {
+      sound.unlock();
+      metaProfile.selectedDifficulty = diffId;
+      saveMetaProfile(metaProfile);
+      homeModal.sync(metaProfile);
+    },
+    onBuyMetaUpgrade: (id: MetaUpgradeId) => {
+      sound.unlock();
+      if (buyMetaUpgrade(metaProfile, id)) {
+        sound.playBuy();
+      }
+      homeModal.sync(metaProfile);
+    },
+    onRefundMetaUpgrades: () => {
+      sound.unlock();
+      const refunded = refundMetaUpgrades(metaProfile);
+      if (refunded > 0) {
+        sound.playPickup(5);
+      }
+      homeModal.sync(metaProfile);
+    },
+    onToggleMute: handleToggleMute,
+  });
+
+  perkModal = new PerkModalController({
+    onPickPerk: handlePickPerk,
+  });
 
   minimap = new MinimapController({
     onSetWaypoint: (wp) => {
@@ -387,20 +545,23 @@ async function main(): Promise<void> {
   });
 
   gameOverModal = new GameOverModalController({
+    onReturnToHangar: () => {
+      setHomeScreenVisible(true);
+    },
     onRestartSurvival: () => {
-      resetSimulation(false);
+      resetSimulation(false, false);
     },
     onContinueInvincible: () => {
       gameState.player.invincible = true;
+      gameState.player.usedInvincible = true;
       gameState.player.gameOver = false;
+      gameState.player.runEndReason = 'none';
       gameState.player.hull = gameState.player.maxHull;
       gameState.player.shield = gameState.player.maxShield;
       gameState.player.energy = gameState.player.maxEnergy;
       wasGameOver = false;
-      records.preferInvincible = true;
-      saveRecords(records);
-      pushAlert(gameState, 'Reprise en mode Invincible — bon vol !', 'info', 3.4);
-      gameOverModal.sync(gameState, records, isNewRecordThisRun);
+      pushAlert(gameState, 'Reprise en mode Invincible (0 ✦ supplémentaires) — bon vol !', 'info', 3.6);
+      gameOverModal.sync(gameState, metaProfile, null, isNewRecordThisRun);
       hud.updateGameHud(gameState, bodies);
     },
   });
@@ -413,6 +574,7 @@ async function main(): Promise<void> {
     onAcceptContract: handleAcceptContract,
     onAbandonContract: handleAbandonContract,
     onHyperdriveJump: handleHyperdriveJump,
+    onExtract: handleExtract,
     onUndock: () => {
       undockFromStation(gameState);
       shopModal.sync(gameState);
@@ -442,7 +604,10 @@ async function main(): Promise<void> {
         camera.recenterOnShip(gameState.player.position);
       },
       onReset: () => {
-        resetSimulation();
+        resetSimulation(gameState.player.invincible, false);
+      },
+      onOpenHome: () => {
+        setHomeScreenVisible(true);
       },
       onToggleInvincible: handleToggleInvincible,
       onToggleMute: handleToggleMute,
@@ -508,13 +673,27 @@ async function main(): Promise<void> {
 
     if (e.repeat) return;
 
-    if (e.code === 'Tab') {
-      minimap.toggleMode();
+    if (e.key.toLowerCase() === 'm') {
+      handleToggleMute();
       return;
     }
 
-    if (e.key.toLowerCase() === 'm') {
-      handleToggleMute();
+    if (inHomeScreen) return;
+
+    // Perk draft quick selection via 1 / 2 / 3
+    if (gameState.perkModalOpen && gameState.player.pendingPerkChoices.length > 0) {
+      if (e.code.startsWith('Digit')) {
+        const idx = Number.parseInt(e.code.slice(5), 10) - 1;
+        const choice = gameState.player.pendingPerkChoices[idx];
+        if (choice) {
+          handlePickPerk(choice);
+        }
+      }
+      return;
+    }
+
+    if (e.code === 'Tab') {
+      minimap.toggleMode();
       return;
     }
 
@@ -584,9 +763,12 @@ async function main(): Promise<void> {
     clearAllInputs();
   });
 
-  resetSimulation();
+  resetSimulation(false, true);
 
   window.addEventListener('resize', () => {
+    if (inHomeScreen) {
+      camera.frameGalaxy(app.screen.width, app.screen.height);
+    }
     renderer.render(0, bodies, gameState, camera, cachedPrediction);
   });
 
@@ -594,9 +776,12 @@ async function main(): Promise<void> {
     const realDt = Math.min(ticker.deltaMS / 1000, 0.05);
 
     syncControls();
-    tickAlerts(gameState, realDt);
+    if (!inHomeScreen) {
+      tickAlerts(gameState, realDt);
+    }
 
-    if (!paused && !gameState.shopOpen) {
+    const activeStepping = !paused && !gameState.shopOpen && !gameState.perkModalOpen;
+    if (activeStepping) {
       accumulator += realDt * timeScale;
       let substeps = 0;
 
@@ -610,7 +795,7 @@ async function main(): Promise<void> {
           totalSupernovas += colResult.supernovasCount;
         }
 
-        if (colResult.supernovasCount > 0) {
+        if (colResult.supernovasCount > 0 && !inHomeScreen) {
           for (let i = 0; i < colResult.effects.length; i++) {
             const ev = colResult.effects[i];
             if (ev.kind === 'supernova') {
@@ -631,22 +816,24 @@ async function main(): Promise<void> {
           renderer.syncBodies(bodies, colResult.destroyedIds, colResult.radiusChangedIds);
         }
 
-        const gameFx = stepGameWorld(
-          gameState,
-          controls,
-          bodies,
-          colResult.destroyedIds,
-          FIXED_DT,
-          physicsConfig,
-          sound,
-        );
-        if (gameFx.length > 0) {
-          renderer.addEffects(gameFx);
-        }
+        if (!inHomeScreen) {
+          const gameFx = stepGameWorld(
+            gameState,
+            controls,
+            bodies,
+            colResult.destroyedIds,
+            FIXED_DT,
+            physicsConfig,
+            sound,
+          );
+          if (gameFx.length > 0) {
+            renderer.addEffects(gameFx);
+          }
 
-        if (gameState.pendingShake > 0) {
-          camera.addShake(gameState.pendingShake);
-          gameState.pendingShake = 0;
+          if (gameState.pendingShake > 0) {
+            camera.addShake(gameState.pendingShake);
+            gameState.pendingShake = 0;
+          }
         }
 
         // Emergent auto-respawn when body deficit allows a new star system.
@@ -679,7 +866,7 @@ async function main(): Promise<void> {
             const b = bodies[i];
             pushTrailPoint(b.trail, b.position.x, b.position.y);
           }
-          if (!gameState.player.gameOver) {
+          if (!inHomeScreen && !gameState.player.gameOver) {
             pushTrailPoint(
               gameState.player.trail,
               gameState.player.position.x,
@@ -694,11 +881,23 @@ async function main(): Promise<void> {
       }
     }
 
+    if (inHomeScreen) {
+      // Gentle cinematic panoramic camera drift around the galactic core
+      camera.followShip = false;
+      camera.x = Math.cos(simTime * 0.08) * 1_600;
+      camera.y = Math.sin(simTime * 0.06) * 1_100;
+      cachedPrediction = null;
+      renderer.render(realDt, bodies, gameState, camera, null);
+      return;
+    }
+
     if (gameState.player.gameOver && !wasGameOver) {
       wasGameOver = true;
-      checkAndSaveRecords();
-      gameOverModal.sync(gameState, records, isNewRecordThisRun);
+      finalizeRunRewardsAndRecords();
+      gameOverModal.sync(gameState, metaProfile, lastShardBreakdown, isNewRecordThisRun);
     }
+
+    perkModal.sync(gameState);
 
     camera.update(realDt, gameState.player.position);
 
@@ -721,7 +920,7 @@ async function main(): Promise<void> {
     hudStatsElapsed += realDt;
     if (hudStatsElapsed >= HUD_STATS_INTERVAL_SEC) {
       hudStatsElapsed = 0;
-      checkAndSaveRecords();
+      checkMidRunRecords();
       refreshStats();
     }
   });

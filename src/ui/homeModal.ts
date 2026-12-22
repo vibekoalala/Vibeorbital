@@ -1,0 +1,417 @@
+import { WEAPONS } from '../game/catalog';
+import {
+  DIFFICULTIES,
+  DIFFICULTY_ORDER,
+  META_UPGRADES,
+  META_UPGRADE_ORDER,
+  SHIP_CLASSES,
+  SHIP_CLASS_ORDER,
+  getMetaUpgradeCost,
+  type MetaProfile,
+} from '../game/roguelite';
+import type {
+  DifficultyId,
+  MetaUpgradeId,
+  ShipClassId,
+} from '../game/types';
+
+export interface HomeModalCallbacks {
+  onLaunchRun: (sandboxInvincible: boolean) => void;
+  onSelectShip: (shipId: ShipClassId) => void;
+  onSelectDifficulty: (diffId: DifficultyId) => void;
+  onBuyMetaUpgrade: (id: MetaUpgradeId) => void;
+  onRefundMetaUpgrades: () => void;
+  onToggleMute: () => boolean;
+}
+
+type HomeTabId = 'deploy' | 'meta' | 'archives';
+
+function formatInt(value: number): string {
+  return Math.round(value)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  if (total < 60) return `${total} s`;
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}m ${secs.toString().padStart(2, '0')}s`;
+}
+
+function hexColor(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`;
+}
+
+export class HomeModalController {
+  private readonly callbacks: HomeModalCallbacks;
+  private readonly backdropEl: HTMLDivElement;
+  private readonly walletEl: HTMLSpanElement;
+  private readonly muteBtn: HTMLButtonElement;
+  private readonly tabButtons: Map<HomeTabId, HTMLButtonElement> = new Map();
+  private readonly tabPanels: Map<HomeTabId, HTMLDivElement> = new Map();
+  private readonly shipGridEl: HTMLDivElement;
+  private readonly difficultyGridEl: HTMLDivElement;
+  private readonly metaGridEl: HTMLDivElement;
+  private readonly refundBtn: HTMLButtonElement;
+  private readonly archivesStatsEl: HTMLDivElement;
+
+  private activeTab: HomeTabId = 'deploy';
+
+  constructor(callbacks: HomeModalCallbacks) {
+    this.callbacks = callbacks;
+
+    this.backdropEl = document.createElement('div');
+    this.backdropEl.className = 'home-backdrop hidden';
+    this.backdropEl.innerHTML = `
+      <div class="home-card" role="dialog" aria-modal="true" aria-labelledby="home-title">
+        <div class="home-header">
+          <div class="home-brand">
+            <div class="home-title-row">
+              <h1 class="home-title" id="home-title">VIBEORBITAL</h1>
+              <span class="home-edition-badge">ÉDITION ROGUELITE GALACTIQUE</span>
+            </div>
+            <p class="home-subtitle">Hangar Orbital · Navigation Gravitationnelle &amp; Expéditions</p>
+          </div>
+          <div class="home-header-actions">
+            <span class="home-wallet-pill" id="home-wallet">✦ 0 Éclats Quantiques</span>
+            <button class="mute-btn home-mute-btn" id="home-mute-btn" type="button" title="Couper / Activer l'audio (M)">🔊</button>
+          </div>
+        </div>
+
+        <div class="home-tabs" role="tablist" aria-label="Sections du Hangar">
+          <button class="home-tab-btn is-active" data-tab="deploy" type="button" role="tab" aria-selected="true">Déploiement</button>
+          <button class="home-tab-btn" data-tab="meta" type="button" role="tab" aria-selected="false">Atelier Méta</button>
+          <button class="home-tab-btn" data-tab="archives" type="button" role="tab" aria-selected="false">Archives &amp; Commandes</button>
+        </div>
+
+        <div class="home-body">
+          <div class="home-tab-panel" data-panel="deploy">
+            <div class="home-section">
+              <div class="home-section-head">
+                <h2 class="home-section-title">Châssis de Vaisseau</h2>
+                <span class="home-section-hint">Sélectionnez ou débloquez un appareil avec vos Éclats Quantiques</span>
+              </div>
+              <div class="ship-grid" id="home-ship-grid"></div>
+            </div>
+
+            <div class="home-section">
+              <div class="home-section-head">
+                <h2 class="home-section-title">Secteur de Déploiement</h2>
+                <span class="home-section-hint">Plus le secteur est hostile, plus le rendement en ✦ augmente</span>
+              </div>
+              <div class="difficulty-grid" id="home-difficulty-grid"></div>
+            </div>
+
+            <div class="home-launch-row">
+              <button class="home-launch-btn primary" id="home-launch-survival" type="button">🚀 Lancer l'Expédition (Survie)</button>
+              <button class="home-launch-btn secondary" id="home-launch-sandbox" type="button">🧪 Bac à Sable (Invincible · 0 ✦)</button>
+            </div>
+          </div>
+
+          <div class="home-tab-panel hidden" data-panel="meta">
+            <div class="home-section">
+              <div class="home-section-head">
+                <h2 class="home-section-title">Améliorations Permanentes</h2>
+                <span class="home-section-hint">Bonus persistants appliqués à chaque nouvelle expédition</span>
+              </div>
+              <div class="meta-grid" id="home-meta-grid"></div>
+            </div>
+            <div class="home-refund-row">
+              <button class="home-refund-btn" id="home-refund-btn" type="button">↺ Réinitialiser &amp; Rembourser (100%)</button>
+            </div>
+          </div>
+
+          <div class="home-tab-panel hidden" data-panel="archives">
+            <div class="home-section">
+              <div class="home-section-head">
+                <h2 class="home-section-title">États de Service</h2>
+                <span class="home-section-hint">Historique cumulé de vos expéditions orbitales</span>
+              </div>
+              <div class="archives-stats-grid" id="home-archives-stats"></div>
+            </div>
+
+            <div class="home-section">
+              <div class="home-section-head">
+                <h2 class="home-section-title">Commandes de Vol</h2>
+                <span class="home-section-hint">Raccourcis clavier &amp; visée tactique</span>
+              </div>
+              <div class="controls-cheatsheet">
+                <div class="control-item"><kbd>ZQSD / Flèches</kbd><span>Poussée directionnelle</span></div>
+                <div class="control-item"><kbd>Espace</kbd><span>Frein orbital relatif</span></div>
+                <div class="control-item"><kbd>Shift</kbd><span>Boost des propulseurs</span></div>
+                <div class="control-item"><kbd>Souris + Clic</kbd><span>Visée &amp; Tir</span></div>
+                <div class="control-item"><kbd>1–7</kbd><span>Changer d'arme</span></div>
+                <div class="control-item"><kbd>E</kbd><span>Saut Warp vers le curseur</span></div>
+                <div class="control-item"><kbd>X</kbd><span>Nova IEM</span></div>
+                <div class="control-item"><kbd>C</kbd><span>S'arrimer / Terminal station</span></div>
+                <div class="control-item"><kbd>Tab</kbd><span>Carte Galactique</span></div>
+                <div class="control-item"><kbd>I</kbd><span>Basculer Invincible</span></div>
+                <div class="control-item"><kbd>M</kbd><span>Couper / Activer le son</span></div>
+                <div class="control-item"><kbd>F / G / P</kbd><span>Caméra / Grille / Pause</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(this.backdropEl);
+
+    this.walletEl = this.backdropEl.querySelector<HTMLSpanElement>('#home-wallet')!;
+    this.muteBtn = this.backdropEl.querySelector<HTMLButtonElement>('#home-mute-btn')!;
+    this.shipGridEl = this.backdropEl.querySelector<HTMLDivElement>('#home-ship-grid')!;
+    this.difficultyGridEl = this.backdropEl.querySelector<HTMLDivElement>('#home-difficulty-grid')!;
+    this.metaGridEl = this.backdropEl.querySelector<HTMLDivElement>('#home-meta-grid')!;
+    this.refundBtn = this.backdropEl.querySelector<HTMLButtonElement>('#home-refund-btn')!;
+    this.archivesStatsEl = this.backdropEl.querySelector<HTMLDivElement>('#home-archives-stats')!;
+
+    this.backdropEl.querySelectorAll<HTMLButtonElement>('.home-tab-btn').forEach((btn) => {
+      const tab = btn.dataset.tab as HomeTabId | undefined;
+      if (!tab) return;
+      this.tabButtons.set(tab, btn);
+      btn.addEventListener('click', () => {
+        btn.blur();
+        this.setActiveTab(tab);
+      });
+    });
+
+    this.backdropEl.querySelectorAll<HTMLDivElement>('.home-tab-panel').forEach((panel) => {
+      const tab = panel.dataset.panel as HomeTabId | undefined;
+      if (tab) this.tabPanels.set(tab, panel);
+    });
+
+    this.muteBtn.addEventListener('click', () => {
+      this.muteBtn.blur();
+      const muted = this.callbacks.onToggleMute();
+      this.updateMuteButton(muted);
+    });
+
+    const launchSurvivalBtn = this.backdropEl.querySelector<HTMLButtonElement>('#home-launch-survival')!;
+    const launchSandboxBtn = this.backdropEl.querySelector<HTMLButtonElement>('#home-launch-sandbox')!;
+
+    launchSurvivalBtn.addEventListener('click', () => {
+      launchSurvivalBtn.blur();
+      this.callbacks.onLaunchRun(false);
+    });
+
+    launchSandboxBtn.addEventListener('click', () => {
+      launchSandboxBtn.blur();
+      this.callbacks.onLaunchRun(true);
+    });
+
+    this.refundBtn.addEventListener('click', () => {
+      this.refundBtn.blur();
+      this.callbacks.onRefundMetaUpgrades();
+    });
+  }
+
+  public show(profile: MetaProfile): void {
+    this.backdropEl.classList.remove('hidden');
+    this.sync(profile);
+  }
+
+  public hide(): void {
+    this.backdropEl.classList.add('hidden');
+  }
+
+  public isVisible(): boolean {
+    return !this.backdropEl.classList.contains('hidden');
+  }
+
+  public sync(profile: MetaProfile): void {
+    this.walletEl.textContent = `✦ ${formatInt(profile.quantumShards)} Éclats Quantiques`;
+    this.updateMuteButton(profile.muted);
+    this.renderShips(profile);
+    this.renderDifficulties(profile);
+    this.renderMetaUpgrades(profile);
+    this.renderArchives(profile);
+  }
+
+  private setActiveTab(tab: HomeTabId): void {
+    this.activeTab = tab;
+    this.tabButtons.forEach((btn, id) => {
+      const active = id === this.activeTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    this.tabPanels.forEach((panel, id) => {
+      panel.classList.toggle('hidden', id !== this.activeTab);
+    });
+  }
+
+  private updateMuteButton(muted: boolean): void {
+    this.muteBtn.textContent = muted ? '🔇' : '🔊';
+    this.muteBtn.setAttribute('aria-label', muted ? 'Activer le son' : 'Couper le son');
+  }
+
+  private renderShips(profile: MetaProfile): void {
+    this.shipGridEl.innerHTML = '';
+
+    for (const shipId of SHIP_CLASS_ORDER) {
+      const spec = SHIP_CLASSES[shipId];
+      const unlocked = profile.unlockedShips.includes(shipId);
+      const selected = profile.selectedShip === shipId;
+      const canAfford = profile.quantumShards >= spec.unlockCost;
+      const accent = hexColor(spec.accentColor);
+
+      const card = document.createElement('div');
+      card.className = 'ship-card';
+      if (selected) card.classList.add('is-selected');
+      if (!unlocked) card.classList.add('is-locked');
+      card.style.setProperty('--ship-accent', accent);
+
+      const badgesHtml = spec.statBadges
+        .map((badge) => `<span class="ship-stat-badge">${badge}</span>`)
+        .join('');
+
+      let btnLabel = 'Sélectionner';
+      let btnClass = 'is-select';
+      let btnDisabled = false;
+      if (selected) {
+        btnLabel = 'Sélectionné';
+        btnClass = 'is-selected';
+      } else if (!unlocked) {
+        btnLabel = `Débloquer · ${formatInt(spec.unlockCost)} ✦`;
+        btnClass = 'is-unlock';
+        btnDisabled = !canAfford;
+      }
+
+      const weaponName = WEAPONS[spec.startingWeapon].name;
+      card.innerHTML = `
+        <div class="ship-card-head">
+          <span class="ship-swatch" style="background: ${accent}; box-shadow: 0 0 10px ${accent};"></span>
+          <div class="ship-name-wrap">
+            <div class="ship-name">${spec.name}</div>
+            <div class="ship-weapon">Arme : ${weaponName}</div>
+          </div>
+        </div>
+        <p class="ship-tagline">${spec.tagline}</p>
+        <div class="ship-badges">${badgesHtml}</div>
+        <div class="ship-card-footer">
+          <button class="ship-action-btn ${btnClass}" type="button" ${btnDisabled ? 'disabled' : ''}>${btnLabel}</button>
+        </div>
+      `;
+
+      const actionBtn = card.querySelector<HTMLButtonElement>('.ship-action-btn')!;
+      actionBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        actionBtn.blur();
+        if (!selected && (unlocked || canAfford)) {
+          this.callbacks.onSelectShip(shipId);
+        }
+      });
+
+      if (unlocked && !selected) {
+        card.addEventListener('click', () => {
+          this.callbacks.onSelectShip(shipId);
+        });
+      }
+
+      this.shipGridEl.appendChild(card);
+    }
+  }
+
+  private renderDifficulties(profile: MetaProfile): void {
+    this.difficultyGridEl.innerHTML = '';
+
+    for (const diffId of DIFFICULTY_ORDER) {
+      const spec = DIFFICULTIES[diffId];
+      const selected = profile.selectedDifficulty === diffId;
+      const multText = spec.shardMul === 1 ? '×1.0 ✦' : `×${spec.shardMul.toFixed(2)} ✦`;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'difficulty-card';
+      if (selected) btn.classList.add('is-selected');
+      btn.style.setProperty('--diff-accent', spec.color);
+      btn.innerHTML = `
+        <div class="difficulty-head">
+          <span class="difficulty-name" style="color: ${spec.color};">${spec.name}</span>
+          <span class="difficulty-mult" style="border-color: ${spec.color}; color: ${spec.color};">${multText}</span>
+        </div>
+        <p class="difficulty-desc">${spec.description}</p>
+      `;
+
+      btn.addEventListener('click', () => {
+        btn.blur();
+        if (!selected) {
+          this.callbacks.onSelectDifficulty(diffId);
+        }
+      });
+
+      this.difficultyGridEl.appendChild(btn);
+    }
+  }
+
+  private renderMetaUpgrades(profile: MetaProfile): void {
+    this.metaGridEl.innerHTML = '';
+    let hasAnyUpgrade = false;
+
+    for (const id of META_UPGRADE_ORDER) {
+      const spec = META_UPGRADES[id];
+      const level = profile.metaUpgrades[id] ?? 0;
+      if (level > 0) hasAnyUpgrade = true;
+      const isMax = level >= spec.maxLevel;
+      const cost = isMax ? 0 : getMetaUpgradeCost(id, level);
+      const canAfford = !isMax && profile.quantumShards >= cost;
+
+      let pipsHtml = '';
+      for (let i = 0; i < spec.maxLevel; i++) {
+        pipsHtml += `<span class="level-pip${i < level ? ' filled' : ''}"></span>`;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'meta-card';
+      if (isMax) card.classList.add('is-maxed');
+
+      const btnText = isMax ? 'Max' : `Améliorer · ${formatInt(cost)} ✦`;
+      card.innerHTML = `
+        <div class="meta-card-head">
+          <span class="meta-name">${spec.name}</span>
+          <span class="meta-level">Niv. ${level}/${spec.maxLevel}</span>
+        </div>
+        <div class="level-pips">${pipsHtml}</div>
+        <p class="meta-desc">${spec.description}</p>
+        <div class="meta-bonus">${spec.bonusLabel}</div>
+        <button class="meta-buy-btn" type="button" ${isMax || !canAfford ? 'disabled' : ''}>${btnText}</button>
+      `;
+
+      const buyBtn = card.querySelector<HTMLButtonElement>('.meta-buy-btn')!;
+      buyBtn.addEventListener('click', () => {
+        buyBtn.blur();
+        if (!isMax && canAfford) {
+          this.callbacks.onBuyMetaUpgrade(id);
+        }
+      });
+
+      this.metaGridEl.appendChild(card);
+    }
+
+    this.refundBtn.disabled = !hasAnyUpgrade;
+  }
+
+  private renderArchives(profile: MetaProfile): void {
+    const stats: Array<{ label: string; value: string }> = [
+      { label: 'Expéditions', value: formatInt(profile.runsPlayed) },
+      { label: 'Extractions réussies', value: formatInt(profile.extractionsCount) },
+      { label: 'Meilleur score', value: formatInt(profile.bestScore) },
+      { label: 'Plus longue survie', value: formatDuration(profile.bestSurvivalSec) },
+      { label: 'Total éliminations', value: formatInt(profile.totalLifetimeKills) },
+      { label: 'Boss vaincus', value: formatInt(profile.totalBossKills) },
+      { label: 'Systèmes record', value: formatInt(profile.bestSystems) },
+      { label: 'Total ✦ récoltés', value: formatInt(profile.totalShardsEarned) },
+    ];
+
+    this.archivesStatsEl.innerHTML = stats
+      .map(
+        (stat) => `
+          <div class="archive-stat-card">
+            <span class="archive-stat-label">${stat.label}</span>
+            <span class="archive-stat-value">${stat.value}</span>
+          </div>
+        `,
+      )
+      .join('');
+  }
+}

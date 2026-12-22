@@ -13,9 +13,11 @@ import {
 } from './catalog';
 import { spawnDebrisFromEnemy } from './debris';
 import { pushAlert, pushFloatingText, registerEnemyKillScore } from './progression';
+import { DIFFICULTIES, getPerkStacks, grantPlayerXp } from './roguelite';
 import type {
   Asteroid,
   Enemy,
+  EnemyType,
   GameState,
   PowerUpKind,
   Wormhole,
@@ -109,6 +111,252 @@ export function spawnAsteroidsForSystem(
   const count = Math.random() < 0.5 ? 2 : 3;
   for (let i = 0; i < count && existingAsteroids.length < MAX_ASTEROIDS; i++) {
     existingAsteroids.push(createAsteroidAroundSun(sun, physics, nextId()));
+  }
+}
+
+export function spawnRichAsteroidNearPlayer(
+  state: GameState,
+  bodies: CelestialBody[],
+  physics: PhysicsConfig,
+): void {
+  if (state.asteroids.length >= MAX_ASTEROIDS + 8) return;
+
+  const player = state.player;
+  let spawnX = player.position.x + 520;
+  let spawnY = player.position.y;
+
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = randRange(420, 680);
+    const cx = player.position.x + Math.cos(angle) * dist;
+    const cy = player.position.y + Math.sin(angle) * dist;
+    let clear = true;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      const safeR =
+        b.radius + (b.type === 'black_hole' ? 160 : b.type === 'sun' ? 110 : 40);
+      const dx = cx - b.position.x;
+      const dy = cy - b.position.y;
+      if (dx * dx + dy * dy < safeR * safeR) {
+        clear = false;
+        break;
+      }
+    }
+    if (clear) {
+      spawnX = cx;
+      spawnY = cy;
+      break;
+    }
+  }
+
+  computeGravitationalAccelerationInto(spawnX, spawnY, bodies, physics, gravityScratch);
+  const gMag = Math.hypot(gravityScratch.x, gravityScratch.y);
+  const driftScale = gMag > 1e-3 ? 16 / gMag : 0;
+  const vx = player.velocity.x - gravityScratch.y * driftScale + randRange(-26, 26);
+  const vy = player.velocity.y + gravityScratch.x * driftScale + randRange(-26, 26);
+
+  const radius = randRange(10.0, 15.0);
+  const hp = Math.round(9 + radius * 0.65);
+  const vCount = 7 + Math.floor(Math.random() * 3);
+  const vertices: number[] = [];
+  for (let i = 0; i < vCount; i++) {
+    vertices.push(randRange(0.72, 1.18));
+  }
+
+  state.asteroids.push({
+    id: `ast-${state.nextEntityId++}`,
+    position: { x: spawnX, y: spawnY },
+    prevPosition: { x: spawnX, y: spawnY },
+    velocity: { x: vx, y: vy },
+    radius,
+    hp,
+    maxHp: hp,
+    rotation: randRange(0, Math.PI * 2),
+    rotSpeed: randRange(-0.9, 0.9),
+    vertices,
+    rich: true,
+    debrisValue: Math.round(24 + radius * 1.6),
+    color: 0x4ea8de,
+  });
+}
+
+function getEnemyXpValue(type: EnemyType): number {
+  switch (type) {
+    case 'boss':
+      return 240;
+    case 'dreadnought':
+      return 75;
+    case 'gunship':
+      return 38;
+    case 'sniper':
+      return 32;
+    case 'interceptor':
+      return 22;
+    default:
+      return 12;
+  }
+}
+
+function getEnemyScoreValue(type: EnemyType): number {
+  switch (type) {
+    case 'boss':
+      return 800;
+    case 'dreadnought':
+      return 220;
+    case 'gunship':
+      return 110;
+    case 'sniper':
+      return 95;
+    case 'interceptor':
+      return 60;
+    default:
+      return 30;
+  }
+}
+
+export function awardEnemyKillRewards(
+  state: GameState,
+  enemy: Enemy,
+  effects: VisualEffectEvent[],
+  sound: SoundEngine,
+  allowChainBlast = true,
+): void {
+  if (enemy.hp > 0) return;
+  enemy.hp = 0;
+
+  const player = state.player;
+  player.totalKills++;
+  if (enemy.eliteAffix) {
+    player.eliteKills++;
+  }
+  if (enemy.type === 'boss') {
+    player.bossKills++;
+  }
+
+  const xpAmount = Math.round(getEnemyXpValue(enemy.type) * (enemy.eliteAffix ? 1.8 : 1.0));
+  grantPlayerXp(state, xpAmount, sound);
+
+  const leechStacks = getPerkStacks(player, 'shield_leech');
+  if (leechStacks > 0) {
+    player.shield = Math.min(player.maxShield * 1.5, player.shield + 8 * leechStacks);
+  }
+
+  const basePts = getEnemyScoreValue(enemy.type);
+  const pts = enemy.eliteAffix ? Math.round(basePts * 1.6) : basePts;
+  registerEnemyKillScore(state, pts, enemy.position.x, enemy.position.y);
+
+  const hyperMagnetStacks = getPerkStacks(player, 'hyper_magnet');
+  const debrisMul =
+    (enemy.eliteAffix ? 2.0 : 1.0) *
+    player.bonuses.lootMul *
+    (1 + hyperMagnetStacks * 0.25);
+  spawnDebrisFromEnemy(enemy, state.debris, () => `db-${state.nextEntityId++}`, debrisMul);
+  maybeSpawnEnemyPowerup(state, enemy);
+
+  effects.push({
+    kind: 'enemy_explode',
+    x: enemy.position.x,
+    y: enemy.position.y,
+    radius: enemy.radius,
+    maxRadius: enemy.radius * 5.2 + 12,
+    color: enemy.color,
+    secondaryColor: 0xffd166,
+    duration: enemy.type === 'boss' ? 1.15 : enemy.type === 'dreadnought' ? 0.85 : 0.48,
+  });
+
+  const dist = Math.hypot(
+    enemy.position.x - player.position.x,
+    enemy.position.y - player.position.y,
+  );
+  sound.playExplosion(
+    enemy.type === 'boss' ? 2.2 : enemy.type === 'dreadnought' ? 1.5 : 0.9,
+    dist,
+  );
+  if (enemy.type === 'boss') {
+    state.pendingShake = Math.max(state.pendingShake, 16);
+  } else if (enemy.type === 'dreadnought') {
+    state.pendingShake = Math.max(state.pendingShake, 7);
+  }
+
+  // Chain Blast perk: secondary AoE explosion around defeated enemy
+  const chainStacks = allowChainBlast ? getPerkStacks(player, 'chain_blast') : 0;
+  if (chainStacks > 0) {
+    const chainRadius = 55;
+    const chainRSq = chainRadius * chainRadius;
+    const chainDmg = 3.5 * chainStacks * getDamageMultiplier(player);
+    effects.push({
+      kind: 'enemy_explode',
+      x: enemy.position.x,
+      y: enemy.position.y,
+      radius: 6,
+      maxRadius: chainRadius,
+      color: 0xff595e,
+      secondaryColor: 0xffd166,
+      duration: 0.34,
+    });
+    const scanCount = state.enemies.length;
+    for (let i = 0; i < scanCount; i++) {
+      const other = state.enemies[i];
+      if (other.hp <= 0 || other.id === enemy.id) continue;
+      const dx = other.position.x - enemy.position.x;
+      const dy = other.position.y - enemy.position.y;
+      if (dx * dx + dy * dy <= chainRSq) {
+        other.hp -= chainDmg;
+        other.hitFlashTimer = 0.14;
+        other.alerted = true;
+        if (other.hp <= 0) {
+          other.hp = 0;
+          awardEnemyKillRewards(state, other, effects, sound, false);
+        }
+      }
+    }
+  }
+
+  // Splitter elite affix: spawn 2 swarmer pursuers
+  if (enemy.eliteAffix === 'splitter') {
+    const diff = DIFFICULTIES[state.difficulty];
+    const swarmerHp = Math.max(1, Math.round(2 * diff.enemyHpMul * state.threatLevel * 10) / 10);
+    for (let s = 0; s < 2 && state.enemies.length < 95; s++) {
+      const a = Math.random() * Math.PI * 2;
+      const sx = enemy.position.x + Math.cos(a) * (enemy.radius + 8);
+      const sy = enemy.position.y + Math.sin(a) * (enemy.radius + 8);
+      state.enemies.push({
+        id: `en-${state.nextEntityId++}`,
+        type: 'swarmer',
+        role: 'pursuer',
+        anchorBodyId: null,
+        orbitRadius: 0,
+        orbitAngle: 0,
+        orbitSpin: 1,
+        position: { x: sx, y: sy },
+        prevPosition: { x: sx, y: sy },
+        velocity: {
+          x: enemy.velocity.x + Math.cos(a) * 75,
+          y: enemy.velocity.y + Math.sin(a) * 75,
+        },
+        angle: a,
+        radius: 4.0,
+        hp: swarmerHp,
+        maxHp: swarmerHp,
+        thrust: 210 * diff.enemySpeedMul,
+        maxRelSpeed: 165 * diff.enemySpeedMul,
+        debrisValue: 7,
+        debrisCount: 2,
+        color: 0xff595e,
+        fireCooldown: 999,
+        hitFlashTimer: 0,
+        stunTimer: 0,
+        sniperChargeTimer: 0,
+        sniperAimAngle: 0,
+        minionSpawnCooldown: 999,
+        slowTimer: 0,
+        alerted: true,
+        alertRadius: 500,
+        evadeBodyId: null,
+        evadeSide: 1,
+        isEvading: false,
+      });
+    }
   }
 }
 
@@ -239,6 +487,7 @@ export function damageAsteroid(
   }
 
   state.player.score += asteroid.rich ? 65 : 30;
+  grantPlayerXp(state, asteroid.rich ? 24 : 12, sound);
   effects.push({
     kind: 'asteroid_break',
     x: asteroid.position.x,
@@ -574,7 +823,8 @@ export function stepPlayerDrones(
   sound: SoundEngine,
 ): void {
   const player = state.player;
-  const targetCount = player.upgrades.drones;
+  const targetCount =
+    player.upgrades.drones + player.bonuses.startingDrones + getPerkStacks(player, 'free_drone');
 
   while (player.drones.length < targetCount) {
     player.drones.push({
@@ -640,33 +890,7 @@ export function stepPlayerDrones(
       });
       if (bestEnemy.hp <= 0) {
         bestEnemy.hp = 0;
-        player.totalKills++;
-        const pts =
-          bestEnemy.type === 'boss'
-            ? 800
-            : bestEnemy.type === 'dreadnought'
-              ? 220
-              : bestEnemy.type === 'gunship'
-                ? 110
-                : bestEnemy.type === 'sniper'
-                  ? 95
-                  : bestEnemy.type === 'interceptor'
-                    ? 60
-                    : 30;
-        registerEnemyKillScore(state, pts, bestEnemy.position.x, bestEnemy.position.y);
-        spawnDebrisFromEnemy(bestEnemy, state.debris, () => `db-${state.nextEntityId++}`);
-        maybeSpawnEnemyPowerup(state, bestEnemy);
-        effects.push({
-          kind: 'enemy_explode',
-          x: bestEnemy.position.x,
-          y: bestEnemy.position.y,
-          radius: bestEnemy.radius,
-          maxRadius: bestEnemy.radius * 5.0 + 12,
-          color: bestEnemy.color,
-          secondaryColor: 0xffd166,
-          duration: bestEnemy.type === 'boss' ? 1.1 : 0.48,
-        });
-        sound.playExplosion(bestEnemy.radius / 6, Math.sqrt(bestDistSq));
+        awardEnemyKillRewards(state, bestEnemy, effects, sound);
       }
       continue;
     }

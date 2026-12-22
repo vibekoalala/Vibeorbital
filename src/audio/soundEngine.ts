@@ -302,4 +302,21 @@ export class SoundEngine {
     this.playTone('sine', 165, 38, 0.65, 0.38, 0.08);
     this.playNoise('lowpass', 720, 80, 0.58, 0.28, 1.0);
   }
+
+  public playLevelUp(): void {
+    if (!this.canPlay('level_up', 180)) return;
+    this.playTone('sine', 440, 440, 0.14, 0.2, 0);
+    this.playTone('triangle', 554.37, 554.37, 0.14, 0.18, 0.065);
+    this.playTone('sine', 659.25, 659.25, 0.16, 0.2, 0.13);
+    this.playTone('sine', 880, 1046.5, 0.34, 0.22, 0.195);
+  }
+
+  public playExtract(): void {
+    if (!this.canPlay('extract', 250)) return;
+    this.playTone('sine', 110, 220, 0.55, 0.26, 0);
+    this.playTone('triangle', 392, 523.25, 0.2, 0.2, 0.04);
+    this.playTone('triangle', 523.25, 659.25, 0.2, 0.2, 0.14);
+    this.playTone('sine', 659.25, 783.99, 0.22, 0.22, 0.24);
+    this.playTone('sine', 783.99, 1046.5, 0.42, 0.26, 0.34);
+  }
 }

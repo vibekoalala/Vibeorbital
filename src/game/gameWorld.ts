@@ -5,6 +5,7 @@ import type { PhysicsConfig } from '../simulation/physics';
 import {
   spawnAsteroidsForGalaxy,
   spawnAsteroidsForSystem,
+  spawnRichAsteroidNearPlayer,
   spawnWormholesForGalaxy,
   stepAsteroids,
   stepPlayerDrones,
@@ -28,12 +29,14 @@ import {
   stepContracts,
 } from './economy';
 import {
+  spawnElitePursuerSquad,
   spawnGuardiansForGalaxy,
   spawnGuardiansForSystemBodies,
   stepEnemies,
   stepEnemySpawner,
 } from './enemies';
 import { pushAlert, stepProgression, updateOrbitalStatusLabel } from './progression';
+import { createDefaultShipRunBonuses, grantPlayerXp } from './roguelite';
 import { createPlayerShip, stepPlayerShip } from './ship';
 import {
   evaluateDocking,
@@ -42,20 +45,47 @@ import {
   stepStations,
 } from './stations';
 import type {
+  DifficultyId,
   GameState,
   PlayerControlsState,
+  ShipClassId,
+  ShipRunBonuses,
   UpgradeId,
   WeaponId,
 } from './types';
 import { stepProjectiles, tryFirePlayerWeapon } from './weapons';
 
+export interface CreateGameOptions {
+  preferInvincible?: boolean;
+  shipClass?: ShipClassId;
+  difficulty?: DifficultyId;
+  bonuses?: ShipRunBonuses;
+}
+
 export function createGameState(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
-  preferInvincible = false,
+  optionsOrInvincible: boolean | CreateGameOptions = false,
 ): GameState {
+  const opts: CreateGameOptions =
+    typeof optionsOrInvincible === 'boolean'
+      ? { preferInvincible: optionsOrInvincible }
+      : optionsOrInvincible;
+  const preferInvincible = opts.preferInvincible ?? false;
+  const shipClass: ShipClassId = opts.shipClass ?? 'vanguard';
+  const difficulty: DifficultyId = opts.difficulty ?? 'standard';
+  const bonuses = opts.bonuses ?? createDefaultShipRunBonuses(shipClass);
+
   const { stations, starterPlanet, starterStation } = spawnStationsForGalaxy(bodies, physics);
-  const player = createPlayerShip(starterPlanet, starterStation, bodies, physics, preferInvincible);
+  const player = createPlayerShip(
+    starterPlanet,
+    starterStation,
+    bodies,
+    physics,
+    preferInvincible,
+    bonuses,
+    shipClass,
+  );
   pushTrailPoint(player.trail, player.position.x, player.position.y);
 
   let nextEntityId = 1000;
@@ -65,6 +95,8 @@ export function createGameState(
     starterPlanet ? starterPlanet.id : null,
     physics,
     () => `en-${nextEntityId++}`,
+    difficulty,
+    1,
   );
   const asteroids = spawnAsteroidsForGalaxy(bodies, physics, () => `ast-${nextEntityId++}`);
   const wormholes = spawnWormholesForGalaxy(bodies, physics);
@@ -108,6 +140,11 @@ export function createGameState(
     debris: [],
     dockingStatus: evaluateDocking(player, stations),
     shopOpen: false,
+    difficulty,
+    threatLevel: 1,
+    perkModalOpen: false,
+    nextEventTimer: 38 + Math.random() * 14,
+    solarStormTimer: 0,
     activeContract: null,
     discoveredSystems,
     totalSystemsCount: Math.max(1, systemSet.size),
@@ -149,6 +186,46 @@ export function stepGameWorld(
 ): VisualEffectEvent[] {
   const effects: VisualEffectEvent[] = [];
 
+  state.threatLevel = 1 + state.player.survivalTimeSec / 135 + state.waveCount * 0.04;
+  if (state.solarStormTimer > 0) {
+    state.solarStormTimer = Math.max(0, state.solarStormTimer - dt);
+  }
+
+  if (!state.player.gameOver && !state.player.dockedStationId) {
+    state.nextEventTimer -= dt;
+    if (state.nextEventTimer <= 0) {
+      state.nextEventTimer = 38 + Math.random() * 14;
+      const roll = Math.floor(Math.random() * 3);
+      if (roll === 0) {
+        for (let i = 0; i < 4; i++) {
+          spawnRichAsteroidNearPlayer(state, bodies, physics);
+        }
+        pushAlert(
+          state,
+          '✦ Événement : Pluie d’Astéroïdes Cristallins à proximité !',
+          'info',
+          5.0,
+        );
+      } else if (roll === 1) {
+        spawnElitePursuerSquad(state, bodies, 2);
+        pushAlert(
+          state,
+          '⚠ Événement : Escadron Pirate d’Élite détecté !',
+          'warning',
+          5.0,
+        );
+      } else {
+        state.solarStormTimer = 15;
+        pushAlert(
+          state,
+          '☀ Événement : Tempête Solaire (15 s) — portée & recharge solaire doublées !',
+          'info',
+          5.2,
+        );
+      }
+    }
+  }
+
   stepStations(state.stations, bodies, dt, physics, destroyedBodyIds, effects);
   stepWormholes(state, bodies, dt, physics, effects, sound);
   stepAsteroids(state, bodies, dt, physics, effects);
@@ -160,13 +237,17 @@ export function stepGameWorld(
   stepProjectiles(state, bodies, dt, physics, effects, sound);
   stepPowerups(state, dt, effects, sound);
 
-  const collected = stepDebris(state.debris, state.player, bodies, dt, physics, effects);
+  const collected = stepDebris(state.debris, state.player, bodies, dt, physics, effects, state);
   if (collected > 0) {
     state.player.score += collected * 2;
     sound.playPickup(state.player.comboCount);
   }
 
+  const prevContracts = state.player.contractsCompleted;
   stepContracts(state, bodies, dt, sound);
+  if (state.player.contractsCompleted > prevContracts) {
+    grantPlayerXp(state, 90 * (state.player.contractsCompleted - prevContracts), sound);
+  }
   stepProgression(state, bodies, dt, physics, effects, sound);
 
   state.dockingStatus = evaluateDocking(state.player, state.stations);
@@ -213,6 +294,8 @@ export function onNewStarSystemSpawned(
     physics,
     () => `en-${state.nextEntityId++}`,
     state.enemies,
+    state.difficulty,
+    state.threatLevel,
   );
   spawnAsteroidsForSystem(spawnedBodies, state.asteroids, physics, () => `ast-${state.nextEntityId++}`);
 }
@@ -277,9 +360,33 @@ export function dockAtNearestStation(
   pushAlert(state, `Arrimé à ${st.name} — Coque & énergie restaurées`, 'success', 3.0);
 
   if (state.activeContract?.type === 'delivery' && state.activeContract.targetStationId === st.id) {
+    const prevContracts = state.player.contractsCompleted;
     completeActiveContract(state, sound);
+    if (state.player.contractsCompleted > prevContracts) {
+      grantPlayerXp(state, 90 * (state.player.contractsCompleted - prevContracts), sound);
+    }
   }
 
+  return true;
+}
+
+export function canExtractAtStation(state: GameState): boolean {
+  return (
+    !state.player.invincible &&
+    !state.player.usedInvincible &&
+    (state.waveCount >= 5 || state.player.bossKills >= 1)
+  );
+}
+
+export function extractAtDockedStation(state: GameState, sound: SoundEngine): boolean {
+  if (!canExtractAtStation(state) || !state.player.dockedStationId) {
+    return false;
+  }
+  state.player.runEndReason = 'extracted';
+  state.player.gameOver = true;
+  state.shopOpen = false;
+  state.player.dockedStationId = null;
+  sound.playExtract();
   return true;
 }
 

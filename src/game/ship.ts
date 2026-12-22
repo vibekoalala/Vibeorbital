@@ -2,7 +2,7 @@ import type { SoundEngine } from '../audio/soundEngine';
 import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
-import { maybeSpawnEnemyPowerup } from './anomalies';
+import { awardEnemyKillRewards } from './anomalies';
 import {
   getDamageMultiplier,
   getEnergyRegenRate,
@@ -13,9 +13,16 @@ import {
   getShipBrakeAccel,
   getShipThrust,
 } from './catalog';
-import { spawnDebrisFromEnemy } from './debris';
-import { pushFloatingText, registerEnemyKillScore } from './progression';
-import type { GameState, PlayerControlsState, PlayerShip, Station } from './types';
+import { pushFloatingText } from './progression';
+import { createDefaultShipRunBonuses, getPerkStacks } from './roguelite';
+import type {
+  GameState,
+  PlayerControlsState,
+  PlayerShip,
+  ShipClassId,
+  ShipRunBonuses,
+  Station,
+} from './types';
 
 const SHIP_RADIUS = 5.0;
 const MAX_REL_BH_SPEED = 3_500;
@@ -35,7 +42,10 @@ export function createPlayerShip(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
   preferInvincible = false,
+  bonuses?: ShipRunBonuses,
+  shipClass: ShipClassId = 'vanguard',
 ): PlayerShip {
+  const runBonuses = bonuses ?? createDefaultShipRunBonuses(shipClass);
   let x = 11_000;
   let y = 0;
   let vx = 0;
@@ -72,7 +82,7 @@ export function createPlayerShip(
     }
   }
 
-  return {
+  const ship: PlayerShip = {
     position: { x, y },
     prevPosition: { x, y },
     velocity: { x: vx, y: vy },
@@ -81,7 +91,20 @@ export function createPlayerShip(
       : 0,
     radius: SHIP_RADIUS,
     invincible: preferInvincible,
+    usedInvincible: preferInvincible,
+    runEndReason: 'none',
+    shipClass,
+    bonuses: runBonuses,
     gameOver: false,
+    survivalTimeSec: 0,
+    eliteKills: 0,
+    bossKills: 0,
+    xp: 0,
+    xpToNextLevel: 80,
+    level: 1,
+    pendingPerkChoices: [],
+    perks: {},
+    reactiveEmpCooldown: 0,
     hull: 100,
     maxHull: 100,
     shield: 80,
@@ -91,9 +114,9 @@ export function createPlayerShip(
     maxEnergy: 100,
     damageCooldown: 0,
     warpCooldown: 0,
-    warpMaxCooldown: WARP_COOLDOWN,
+    warpMaxCooldown: WARP_COOLDOWN * runBonuses.warpCdMul,
     empCooldown: 0,
-    empMaxCooldown: EMP_COOLDOWN,
+    empMaxCooldown: EMP_COOLDOWN * runBonuses.empCdMul,
     overdriveTimer: 0,
     wormholeCooldown: 0,
     solarScoopActive: false,
@@ -110,11 +133,11 @@ export function createPlayerShip(
     maxCombo: 0,
     slingshotCount: 0,
     contractsCompleted: 0,
-    debris: 0,
+    debris: runBonuses.startingDebris,
     totalDebrisCollected: 0,
     totalKills: 0,
-    ownedWeapons: ['pulse_cannon'],
-    equippedWeapon: 'pulse_cannon',
+    ownedWeapons: [runBonuses.startingWeapon],
+    equippedWeapon: runBonuses.startingWeapon,
     upgrades: {
       thrusters: 0,
       stabilizer: 0,
@@ -134,6 +157,87 @@ export function createPlayerShip(
     dockedStationId: null,
     trail: createTrailBuffer(110),
   };
+
+  ship.maxHull = getMaxHull(ship);
+  ship.maxShield = getMaxShield(ship);
+  ship.maxEnergy = getMaxEnergy(ship);
+  ship.hull = ship.maxHull;
+  ship.shield = ship.maxShield;
+  ship.energy = ship.maxEnergy;
+
+  return ship;
+}
+
+function triggerEmpPulse(
+  state: GameState,
+  px: number,
+  py: number,
+  radius: number,
+  damage: number,
+  stunDuration: number,
+  pushSpeed: number,
+  destroyProjectiles: boolean,
+  effects: VisualEffectEvent[],
+  sound: SoundEngine,
+): void {
+  const rSq = radius * radius;
+
+  if (destroyProjectiles) {
+    let pWrite = 0;
+    for (let i = 0; i < state.projectiles.length; i++) {
+      const p = state.projectiles[i];
+      if (p.owner === 'enemy') {
+        const dx = p.position.x - px;
+        const dy = p.position.y - py;
+        if (dx * dx + dy * dy <= rSq) {
+          continue;
+        }
+      }
+      state.projectiles[pWrite++] = p;
+    }
+    state.projectiles.length = pWrite;
+  }
+
+  const scanLen = state.enemies.length;
+  for (let i = 0; i < scanLen; i++) {
+    const e = state.enemies[i];
+    if (e.hp <= 0) continue;
+    const dx = e.position.x - px;
+    const dy = e.position.y - py;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= rSq) {
+      const d = Math.sqrt(distSq) || 1;
+      e.velocity.x += (dx / d) * pushSpeed;
+      e.velocity.y += (dy / d) * pushSpeed;
+      e.stunTimer = Math.max(e.stunTimer, stunDuration);
+      e.sniperChargeTimer = 0;
+      e.hitFlashTimer = 0.25;
+      e.hp -= damage;
+      if (e.hp <= 0) {
+        e.hp = 0;
+        awardEnemyKillRewards(state, e, effects, sound);
+      }
+    }
+  }
+
+  let eWrite = 0;
+  for (let i = 0; i < state.enemies.length; i++) {
+    if (state.enemies[i].hp > 0) {
+      state.enemies[eWrite++] = state.enemies[i];
+    }
+  }
+  state.enemies.length = eWrite;
+
+  effects.push({
+    kind: 'emp_nova',
+    x: px,
+    y: py,
+    radius: Math.min(12, radius * 0.15),
+    maxRadius: radius,
+    color: 0x00f5d4,
+    secondaryColor: 0x56cfe1,
+    duration: radius >= 200 ? 0.62 : 0.36,
+  });
 }
 
 export function applyDamageToPlayer(
@@ -171,13 +275,39 @@ export function applyDamageToPlayer(
   player.shieldRegenDelayTimer = 2.8;
   player.shieldFlashTimer = 0.25;
 
-  let remaining = rawDamage;
+  const armorStacks = getPerkStacks(player, 'armor_plating');
+  const effectiveDmg = armorStacks > 0 ? rawDamage * Math.pow(0.8, armorStacks) : rawDamage;
+  const hadShield = player.shield > 0;
+  let remaining = effectiveDmg;
   let hitHull = false;
 
   if (player.shield > 0) {
     const absorbed = Math.min(player.shield, remaining);
     player.shield -= absorbed;
     remaining -= absorbed;
+  }
+
+  if (
+    hadShield &&
+    player.shield <= 0 &&
+    getPerkStacks(player, 'reactive_emp') > 0 &&
+    player.reactiveEmpCooldown <= 0
+  ) {
+    player.reactiveEmpCooldown = 12;
+    triggerEmpPulse(
+      state,
+      player.position.x,
+      player.position.y,
+      220,
+      3.5 * getDamageMultiplier(player),
+      2.8,
+      220,
+      true,
+      effects,
+      sound,
+    );
+    sound.playEmp();
+    pushFloatingText(state, player.position.x, player.position.y - 18, '◉ IEM RÉACTIF !', '#00f5d4', 1.3);
   }
 
   if (remaining > 0) {
@@ -211,6 +341,7 @@ export function applyDamageToPlayer(
 
   if (player.hull <= 0 && hitHull) {
     player.hull = 0;
+    player.runEndReason = 'destroyed';
     player.gameOver = true;
     state.pendingShake = Math.max(state.pendingShake, 18);
     effects.push({
@@ -246,7 +377,9 @@ export function tryTriggerWarpDash(
   if (!free) {
     player.energy = Math.max(0, player.energy - WARP_ENERGY_COST);
   }
-  player.warpCooldown = WARP_COOLDOWN;
+  const warpCd = WARP_COOLDOWN * player.bonuses.warpCdMul;
+  player.warpCooldown = warpCd;
+  player.warpMaxCooldown = warpCd;
   player.damageCooldown = Math.max(player.damageCooldown, 0.45);
 
   const dx = aimWorldX - player.position.x;
@@ -304,6 +437,22 @@ export function tryTriggerWarpDash(
       duration: 0.45,
     },
   );
+  const warpShockStacks = getPerkStacks(player, 'warp_shock');
+  if (warpShockStacks > 0) {
+    triggerEmpPulse(
+      state,
+      destX,
+      destY,
+      95,
+      6 * warpShockStacks * getDamageMultiplier(player),
+      1.2,
+      180,
+      false,
+      effects,
+      sound,
+    );
+  }
+
   state.pendingShake = Math.max(state.pendingShake, 6);
   sound.playWarp();
   return true;
@@ -325,89 +474,22 @@ export function tryTriggerEmpNova(
   if (!free) {
     player.energy = Math.max(0, player.energy - EMP_ENERGY_COST);
   }
-  player.empCooldown = EMP_COOLDOWN;
+  const empCd = EMP_COOLDOWN * player.bonuses.empCdMul;
+  player.empCooldown = empCd;
+  player.empMaxCooldown = empCd;
 
-  const px = player.position.x;
-  const py = player.position.y;
-  const rSq = EMP_RADIUS * EMP_RADIUS;
-
-  // Destroy enemy projectiles inside EMP radius
-  let pWrite = 0;
-  for (let i = 0; i < state.projectiles.length; i++) {
-    const p = state.projectiles[i];
-    if (p.owner === 'enemy') {
-      const dx = p.position.x - px;
-      const dy = p.position.y - py;
-      if (dx * dx + dy * dy <= rSq) {
-        continue;
-      }
-    }
-    state.projectiles[pWrite++] = p;
-  }
-  state.projectiles.length = pWrite;
-
-  // Push, stun and damage enemies
-  const empDmg = 3.5 * getDamageMultiplier(player);
-  let eWrite = 0;
-  for (let i = 0; i < state.enemies.length; i++) {
-    const e = state.enemies[i];
-    if (e.hp <= 0) continue;
-    const dx = e.position.x - px;
-    const dy = e.position.y - py;
-    const distSq = dx * dx + dy * dy;
-    if (distSq <= rSq) {
-      const d = Math.sqrt(distSq) || 1;
-      e.velocity.x += (dx / d) * 220;
-      e.velocity.y += (dy / d) * 220;
-      e.stunTimer = Math.max(e.stunTimer, 2.8);
-      e.sniperChargeTimer = 0;
-      e.hitFlashTimer = 0.25;
-      e.hp -= empDmg;
-      if (e.hp <= 0) {
-        e.hp = 0;
-        player.totalKills++;
-        const pts =
-          e.type === 'boss'
-            ? 800
-            : e.type === 'dreadnought'
-              ? 220
-              : e.type === 'gunship'
-                ? 110
-                : e.type === 'sniper'
-                  ? 95
-                  : e.type === 'interceptor'
-                    ? 60
-                    : 30;
-        registerEnemyKillScore(state, pts, e.position.x, e.position.y);
-        spawnDebrisFromEnemy(e, state.debris, () => `db-${state.nextEntityId++}`);
-        maybeSpawnEnemyPowerup(state, e);
-        effects.push({
-          kind: 'enemy_explode',
-          x: e.position.x,
-          y: e.position.y,
-          radius: e.radius,
-          maxRadius: e.radius * 5.2 + 12,
-          color: e.color,
-          secondaryColor: 0xffd166,
-          duration: e.type === 'boss' ? 1.1 : 0.5,
-        });
-        continue;
-      }
-    }
-    state.enemies[eWrite++] = e;
-  }
-  state.enemies.length = eWrite;
-
-  effects.push({
-    kind: 'emp_nova',
-    x: px,
-    y: py,
-    radius: 12,
-    maxRadius: EMP_RADIUS,
-    color: 0x00f5d4,
-    secondaryColor: 0x56cfe1,
-    duration: 0.62,
-  });
+  triggerEmpPulse(
+    state,
+    player.position.x,
+    player.position.y,
+    EMP_RADIUS,
+    3.5 * getDamageMultiplier(player),
+    2.8,
+    220,
+    true,
+    effects,
+    sound,
+  );
   state.pendingShake = Math.max(state.pendingShake, 9);
   sound.playEmp();
   return true;
@@ -506,6 +588,12 @@ export function stepPlayerShip(
   if (player.wormholeCooldown > 0) {
     player.wormholeCooldown = Math.max(0, player.wormholeCooldown - dt);
   }
+  if (player.reactiveEmpCooldown > 0) {
+    player.reactiveEmpCooldown = Math.max(0, player.reactiveEmpCooldown - dt);
+  }
+  if (!player.invincible && !player.usedInvincible && !player.gameOver && !player.dockedStationId) {
+    player.survivalTimeSec += dt;
+  }
 
   if (player.gameOver) {
     player.thrustDir.x = 0;
@@ -546,17 +634,23 @@ export function stepPlayerShip(
   }
 
   // Check solar scoop proximity near suns
+  const stormMul = state.solarStormTimer > 0 ? 2 : 1;
   player.solarScoopActive = false;
   for (let i = 0; i < bodies.length; i++) {
     const b = bodies[i];
     if (b.type !== 'sun') continue;
-    const scoopR = b.radius * 7;
+    const scoopR = b.radius * 7 * stormMul;
     const dx = player.position.x - b.position.x;
     const dy = player.position.y - b.position.y;
     if (dx * dx + dy * dy <= scoopR * scoopR) {
       player.solarScoopActive = true;
       break;
     }
+  }
+
+  const solarMasteryStacks = getPerkStacks(player, 'solar_mastery');
+  if (player.solarScoopActive && solarMasteryStacks > 0) {
+    player.shield = Math.min(player.maxShield, player.shield + 18 * solarMasteryStacks * dt);
   }
 
   player.prevPosition.x = player.position.x;
@@ -596,7 +690,7 @@ export function stepPlayerShip(
     player.energy = Math.max(0, player.energy - 25 * dt);
   } else {
     const regenMul = player.overdriveTimer > 0 ? 2.5 : 1.0;
-    const scoopBonus = player.solarScoopActive ? 42 : 0;
+    const scoopBonus = player.solarScoopActive ? 42 * stormMul : 0;
     player.energy = Math.min(
       player.maxEnergy,
       player.energy + (getEnergyRegenRate(player) * regenMul + scoopBonus) * dt,

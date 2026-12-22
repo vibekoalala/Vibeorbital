@@ -1,5 +1,6 @@
 import { WEAPON_ORDER, WEAPONS } from '../game/catalog';
-import type { GameState, WeaponId } from '../game/types';
+import { PERKS } from '../game/roguelite';
+import type { GameState, PerkId, WeaponId } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
 import type { PredictedCollision } from '../simulation/prediction';
 
@@ -35,6 +36,7 @@ export interface HudCallbacks {
   onTrailOpacityChange: (opacity: number) => void;
   onSelectWeapon: (id: WeaponId) => void;
   onDockClick: () => void;
+  onOpenHome: () => void;
 }
 
 export interface HudInitialValues {
@@ -61,6 +63,12 @@ export class HudController {
   private readonly debrisValEl: HTMLSpanElement;
   private readonly scoreValEl: HTMLSpanElement;
   private readonly comboPillEl: HTMLSpanElement;
+  private readonly levelEl: HTMLSpanElement;
+  private readonly threatEl: HTMLSpanElement;
+  private readonly xpValEl: HTMLSpanElement;
+  private readonly xpFillEl: HTMLDivElement;
+  private readonly perksStripEl: HTMLDivElement;
+  private lastPerksKey = '';
 
   private readonly hullValEl: HTMLSpanElement;
   private readonly hullFillEl: HTMLDivElement;
@@ -140,6 +148,17 @@ export class HudController {
         <span id="hud-combo" class="combo-pill hidden">Combo ×1.25</span>
       </div>
 
+      <div class="xp-banner">
+        <div class="xp-banner-head">
+          <span id="hud-level" class="xp-level">Niv. 1</span>
+          <span id="hud-threat" class="xp-threat">Menace ×1.0</span>
+          <span id="hud-xp-val" class="xp-val">0 / 100</span>
+        </div>
+        <div class="xp-track">
+          <div id="hud-xp-fill" class="xp-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
       <div class="vital-bars">
         <div class="vital-row">
           <div class="vital-label-row">
@@ -173,6 +192,8 @@ export class HudController {
         </div>
       </div>
 
+      <div id="hud-perks-strip" class="perks-strip hidden"></div>
+
       <div class="hud-stats">
         <span class="label">Systèmes</span><span id="hud-systems">0 / 0</span>
         <span class="label">Orbite</span><span id="hud-orbital">Transit galactique</span>
@@ -184,6 +205,7 @@ export class HudController {
       <div class="collision-alert hidden" id="hud-collision-alert"></div>
 
       <div class="hud-controls">
+        <button id="btn-home" type="button">Menu</button>
         <button id="btn-toggle" type="button">Pause</button>
         <button id="btn-ship" type="button">Vaisseau</button>
         <button id="btn-frame" type="button">Galaxie</button>
@@ -347,6 +369,11 @@ export class HudController {
     this.debrisValEl = panel.querySelector<HTMLSpanElement>('#hud-debris')!;
     this.scoreValEl = panel.querySelector<HTMLSpanElement>('#hud-score')!;
     this.comboPillEl = panel.querySelector<HTMLSpanElement>('#hud-combo')!;
+    this.levelEl = panel.querySelector<HTMLSpanElement>('#hud-level')!;
+    this.threatEl = panel.querySelector<HTMLSpanElement>('#hud-threat')!;
+    this.xpValEl = panel.querySelector<HTMLSpanElement>('#hud-xp-val')!;
+    this.xpFillEl = panel.querySelector<HTMLDivElement>('#hud-xp-fill')!;
+    this.perksStripEl = panel.querySelector<HTMLDivElement>('#hud-perks-strip')!;
 
     this.hullValEl = panel.querySelector<HTMLSpanElement>('#hud-hull-val')!;
     this.hullFillEl = panel.querySelector<HTMLDivElement>('#hud-hull-fill')!;
@@ -363,6 +390,7 @@ export class HudController {
     this.shipSpeedEl = panel.querySelector<HTMLSpanElement>('#hud-ship-speed')!;
     this.collisionAlertEl = panel.querySelector<HTMLDivElement>('#hud-collision-alert')!;
 
+    const homeBtn = panel.querySelector<HTMLButtonElement>('#btn-home')!;
     this.toggleBtn = panel.querySelector<HTMLButtonElement>('#btn-toggle')!;
     const shipBtn = panel.querySelector<HTMLButtonElement>('#btn-ship')!;
     const frameBtn = panel.querySelector<HTMLButtonElement>('#btn-frame')!;
@@ -436,6 +464,10 @@ export class HudController {
       this.muteBtn.blur();
     });
 
+    homeBtn.addEventListener('click', () => {
+      callbacks.onOpenHome();
+      homeBtn.blur();
+    });
     this.toggleBtn.addEventListener('click', () => {
       const paused = callbacks.onTogglePause();
       this.setPaused(paused);
@@ -534,6 +566,17 @@ export class HudController {
     } else {
       this.comboPillEl.classList.add('hidden');
     }
+
+    // Level, threat & XP bar
+    const xpReq = Math.max(1, player.xpToNextLevel);
+    const xpPct = Math.max(0, Math.min(100, (player.xp / xpReq) * 100));
+    this.levelEl.textContent = `Niv. ${player.level}`;
+    this.threatEl.textContent = `Menace ×${game.threatLevel.toFixed(1)}`;
+    this.xpValEl.textContent = `${Math.floor(player.xp)} / ${player.xpToNextLevel}`;
+    this.xpFillEl.style.width = `${xpPct.toFixed(1)}%`;
+
+    // Perks strip
+    this.updatePerksStrip(game);
 
     // Vital bars
     const maxHull = Math.max(1, player.maxHull);
@@ -640,6 +683,44 @@ export class HudController {
       } else {
         this.dockTipEl.textContent = 'Vitesse relative trop élevée — maintenez Shift';
       }
+    }
+  }
+
+  private updatePerksStrip(game: GameState): void {
+    const entries = Object.entries(game.player.perks) as Array<[PerkId, number | undefined]>;
+    const active: Array<[PerkId, number]> = [];
+    for (let i = 0; i < entries.length; i++) {
+      const [id, stacks] = entries[i];
+      if (stacks && stacks > 0) {
+        active.push([id, stacks]);
+      }
+    }
+
+    if (active.length === 0) {
+      if (this.lastPerksKey !== '') {
+        this.lastPerksKey = '';
+        this.perksStripEl.innerHTML = '';
+      }
+      this.perksStripEl.classList.add('hidden');
+      return;
+    }
+
+    const key = active.map(([id, stacks]) => `${id}:${stacks}`).join(',');
+    this.perksStripEl.classList.remove('hidden');
+    if (key === this.lastPerksKey) return;
+    this.lastPerksKey = key;
+
+    this.perksStripEl.innerHTML = '';
+    for (let i = 0; i < active.length; i++) {
+      const [id, stacks] = active[i];
+      const spec = PERKS[id];
+      if (!spec) continue;
+      const chip = document.createElement('span');
+      chip.className = 'perk-chip';
+      chip.style.borderColor = spec.color;
+      chip.title = `${spec.name} (Niv. ${stacks}) — ${spec.description}`;
+      chip.textContent = stacks > 1 ? `${spec.icon}×${stacks}` : spec.icon;
+      this.perksStripEl.appendChild(chip);
     }
   }
 

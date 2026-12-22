@@ -1,6 +1,6 @@
-# Vibeorbital — Spécification du projet (Édition Full Vibegalactic)
+# Vibeorbital — Spécification du projet (Édition Roguelite Galactique)
 
-> **État documenté** : jeu spatial d'exploration, de combat orbital, de commerce interstellaire et de survie bâti sur une simulation galactique N-corps temps réel.
+> **État documenté** : jeu spatial roguelite d'exploration, de combat orbital, de commerce interstellaire et de survie bâti sur une simulation galactique N-corps temps réel.
 
 ---
 
@@ -8,13 +8,18 @@
 
 **Vibeorbital** est une application web 2D écrite en **TypeScript**, propulsée par **PixiJS v8** (`^8.24.0`) et **Vite** (`^8.4.5`).
 
-Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante régie par la gravitation newtonienne N-corps (trou noir central, soleils, planètes, lunes). La trajectoire future du vaisseau et celle des projectiles sont soumises à cette gravité. L'édition **Full Vibegalactic** réunit :
-- **Deux modes de jeu** : mode **Survie** (coque, bouclier, énergie, Game Over et records persistants) et mode **Invincible** (navigation libre sans destruction), basculables depuis le HUD ;
+Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante régie par la gravitation newtonienne N-corps (trou noir central, soleils, planètes, lunes). La trajectoire future du vaisseau et celle des projectiles sont soumises à cette gravité. L'édition **Roguelite Galactique** enrichit l'expérience complète avec une boucle de méta-progression persistante et une montée en puissance en cours de partie :
+- **Écran d'accueil sur galaxie N-corps vivante** : sélection de vaisseau, choix du secteur de difficulté, Atelier méta permanent, Archives et Fiche de contrôles superposés en verre dépoli au-dessus de la simulation en direct ;
+- **4 classes de vaisseaux débloquables** (*Éclaireur Astral*, *Intercepteur Nova*, *Bastion Orbital*, *Archonte Gravitationnel*) ;
+- **3 secteurs de difficulté** (*Standard*, *Instable*, *Singularité Critique*) ;
+- **Progression méta en Éclats Quantiques (`✦`)** et **Atelier à 8 améliorations permanentes** (avec remboursement intégral à 100%) ;
+- **Système XP / Niveaux & 14 modules tactiques (perks)** proposés par tirage de 3 cartes lors des montées de niveau ;
+- **Ennemis Élites à affixes** (`berserk`, `shielded`, `splitter`), **niveau de menace croissant** (`threatLevel`) et **événements galactiques aléatoires** ;
+- **Extraction volontaire en station** octroyant un bonus de **`+25% ✦`** dès la **vague 5** ou **1 boss vaincu** ;
+- **Deux modes de jeu** : mode **Survie** (coque, bouclier, énergie, Game Over / Extraction et records persistants) et mode **Invincible** (navigation libre sans destruction), basculables depuis le HUD ;
 - **Moteur audio procédural Web Audio** : synthèse sonore en temps réel (tirs, impacts, explosions, Warp Dash, EMP Nova, achats, contrats, frondes gravitationnelles) avec bouton muet dédié ;
 - **Navigation orbitale avancée** : prédiction de trajectoire, collecteur d'énergie solaire à proximité des étoiles et **frondes gravitationnelles** ;
-- **7 armes** (dont *Essaim Traqueur* guidé et *Orbe de Singularité* à vortex) et **8 améliorations** (dont *Bouclier Déflecteur*, *Réacteur Solaire* et *Drones de Défense* orbitaux) ;
-- **Capacités actives** : *Warp Dash* et *EMP Nova* ;
-- **6 classes d'ennemis** incluant *Sniper* (laser de visée chargé) et *Boss* (bannière dédiée, apparition de sbires, cibles de primes) ;
+- **7 armes** (dont *Essaim Traqueur* guidé et *Orbe de Singularité* à vortex) et **8 améliorations de station** ;
 - **Économie & Exploration** : commerce galactique sur 4 marchandises, 5 spécialités de stations, contrats dynamiques, saut **Hyperdrive**, astéroïdes minables, trous de ver appariés, power-ups, secousses caméra, textes flottants en monde et minimap Radar/Galaxie avec points de navigation (waypoints).
 
 ---
@@ -32,37 +37,118 @@ Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante régie par la
 
 ---
 
-## 3. Modes de jeu, survie & records persistants
+## 3. Boucle Roguelite, Écran d'accueil & Méta-progression
 
-### 3.1 Mode Survie & Mode Invincible
-- **Badge de mode** (`.mode-badge.is-survival` / `.mode-badge.is-invincible`) dans l'en-tête du HUD permettant d'alterner entre :
-  - **Survie** : la coque (`hull`, base `100`), le bouclier (`shield`, base `80`, régénération après délai) et l'énergie (`energy`, base `100`) régissent la résistance et les capacités du vaisseau. La destruction de la coque déclenche l'écran **Game Over**.
-  - **Invincible** : le vaisseau rebondit sur les astres avec un flash de bouclier et ne peut pas être détruit.
-- **Énergie & Collecte solaire** (`solarScoopActive`) : s'approcher d'un soleil accélère la recharge énergétique (indicateur dédié dans les barres vitales).
+### 3.1 Écran d'accueil sur galaxie N-corps vivante
+- Au lancement (ou après un retour au hangar), le jeu applique la classe `body.in-home-screen` qui estompe le HUD de vol (`opacity: 0; pointer-events: none`) pour laisser la galaxie N-corps vivre en arrière-plan sous un voile radial semi-transparent (`.home-backdrop`, `.home-card`).
+- L'interface d'accueil présente l'en-tête de l'édition, le compteur persistant d'**Éclats Quantiques (`✦`)** (`.shards-pill`) et des onglets dédiés (`.home-tabs`) :
+  - **Déploiement** : grille 2×2 des 4 classes de vaisseaux (`.ship-grid`), sélection des 3 secteurs de difficulté (`.difficulty-grid`) et barre de lancement (`.home-launch-row`) ;
+  - **Atelier** : 8 améliorations méta permanentes (`.meta-grid`) avec barre de remboursement intégral (`.meta-refund-row`) ;
+  - **Archives** : records et statistiques cumulées de carrière (`.archives-grid`) ;
+  - **Contrôles** : fiche synthétique des commandes clavier/souris (`.controls-sheet`).
 
-### 3.2 Score, Combo & Records persistants
-- **Score & Multiplicateur de combo** (`score`, `comboCount`, `comboTimer`, `maxCombo`) affichés en bannière dans le HUD.
-- **Écran Game Over** (`.gameover-backdrop` / `.gameover-card`) : récapitule les statistiques de la partie, affiche un badge **Nouveau Record** (`.new-record-badge`) lorsque le meilleur score persistant est battu, et propose de relancer une partie.
+### 3.2 Les 4 classes de vaisseaux (`ShipClassId`)
+Chaque châssis modifie les statistiques de départ (`ShipRunBonuses` : coque, bouclier, énergie, poussée, cadence, dégâts, butin, aimant, temps de recharge Warp/EMP, fronde, débris initiaux, drones initiaux, arme de départ et livrée visuelle) :
+1. **Éclaireur Astral** (`vanguard`) — vaisseau polyvalent disponible dès le départ ;
+2. **Intercepteur Nova** (`phantom`) — châssis léger orienté vitesse, agilité et cadence ;
+3. **Bastion Orbital** (`bastion`) — plate-forme blindée privilégiant coque, bouclier et défense ;
+4. **Archonte Gravitationnel** (`archon`) — vaisseau avancé axé sur l'énergie, les capacités et la maîtrise gravitationnelle.
+
+### 3.3 Les 3 secteurs de difficulté (`DifficultyId`)
+1. **Standard** (`standard`) — équilibre nominal de la galaxie et des vagues ennemies ;
+2. **Instable** (`unstable`) — intensité accrue, ennemis plus fréquents/coriaces et multiplicateur de récompenses supérieur ;
+3. **Singularité Critique** (`singularity`) — secteur extrême à haute menace offrant le plus fort multiplicateur d'Éclats Quantiques.
+
+### 3.4 Monnaie méta : Éclats Quantiques (`✦`)
+Les **Éclats Quantiques (`✦`)** constituent la ressource persistante conservée entre les runs pour débloquer de nouvelles classes de vaisseaux et financer l'Atelier.
+- **Formule de gain en fin de run** (détaillée dans `.shards-breakdown`) :
+  `((temps de survie) + (ennemis / élites / boss vaincus) + (objectifs accomplis)) × multiplicateurs` (dont le multiplicateur de secteur de difficulté, le bonus méta de récolte d'éclats et le bonus d'extraction volontaire `+25% ✦`).
+
+### 3.5 Atelier méta permanent (`MetaUpgradeId`)
+8 améliorations permanentes achetables en `✦` et remboursables à **100%** à tout moment via `.meta-refund-row` :
+- `meta_hull` — renforcement structurel de la coque ;
+- `meta_energy` — capacité et régénération du cœur énergétique ;
+- `meta_thrust` — poussée des propulseurs ;
+- `meta_weapon` — puissance de feu initiale ;
+- `meta_starting_debris` — dotation de débris (`◆`) au décollage ;
+- `meta_loot` — rendement du butin et des débris ;
+- `meta_cooldowns` — réduction des temps de recharge des capacités ;
+- `meta_shards` — bonus de gains en Éclats Quantiques (`✦`).
 
 ---
 
-## 4. Vaisseau, capacités & frondes gravitationnelles
+## 4. Progression en run : XP, Niveaux & 14 Modules Tactiques
 
-### 4.1 Physique de vol & contrôles
+### 4.1 Barre d'XP & Montées de niveau
+- Éliminer des ennemis et accomplir des actions de combat confère de l'expérience (`xp`, `xpToNextLevel`, `level`), suivie dans le HUD via `.xp-banner`, `.xp-meta` et `.xp-fill`.
+- À chaque niveau gagné, la partie se met en pause tactique et ouvre la modale de sélection de module (`.perk-backdrop` / `.perk-modal-card`).
+
+### 4.2 Les 14 modules tactiques (`PerkId`)
+Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-card`, sélectionnable au clic ou via les touches `1`, `2`, `3`). Les modules acquis sont cumulables (`.perk-stack-badge`) et résumés dans la bande du HUD (`.perks-strip` / `.perk-chip`) :
+1. **Ricochet** (`ricochet`) — ajoute des rebonds aux projectiles (`bouncesLeft`) ;
+2. **Lentille Critique** (`crit_lens`) — augmente les chances et dégâts de coups critiques (`isCrit`) ;
+3. **Siphon de Bouclier** (`shield_leech`) — restaure du bouclier au combat ;
+4. **Récupérateur de Coque** (`hull_scavenger`) — répare la coque lors des éliminations ;
+5. **Propulsion de Fronde** (`slingshot_drive`) — amplifie les gains et l'effet des frondes gravitationnelles ;
+6. **Tir Multiple** (`multishot`) — ajoute des projectiles supplémentaires aux salves ;
+7. **Munitions Cryo** (`cryo_rounds`) — ralentit les ennemis touchés (`slowTimer`) ;
+8. **EMP Réactif** (`reactive_emp`) — déclenche automatiquement une onde EMP défensive à l'impact (`reactiveEmpCooldown`) ;
+9. **Onde de Distorsion** (`warp_shock`) — libère une onde de choc à l'issue d'un *Warp Dash* ;
+10. **Drone Autonome** (`free_drone`) — déploie un drone laser orbital supplémentaire ;
+11. **Aimant Hyper-Champ** (`hyper_magnet`) — augmente de `+80%` par cumul le rayon d'attraction du collecteur magnétique ;
+12. **Maîtrise Solaire** (`solar_mastery`) — optimise la collecte d'énergie près des étoiles ;
+13. **Explosion en Chaîne** (`chain_blast`) — provoque des détonations secondaires à l'élimination ;
+14. **Blindage Renforcé** (`armor_plating`) — octroie `+35` de coque maximale par cumul.
+
+---
+
+## 5. Menace, Élites, Événements & Extraction
+
+### 5.1 Modes Survie / Invincible & Records
+- **Badge de mode** (`.mode-badge.is-survival` / `.mode-badge.is-invincible`) dans l'en-tête du HUD permettant d'alterner entre :
+  - **Survie** : la coque (`hull`, base `100`), le bouclier (`shield`, base `80`, régénération après délai) et l'énergie (`energy`, base `100`) régissent la résistance et les capacités du vaisseau. La destruction de la coque (`runEndReason: 'destroyed'`) déclenche l'écran **Game Over**.
+  - **Invincible** : le vaisseau rebondit sur les astres avec un flash de bouclier et ne peut pas être détruit.
+- **Score, Combo & Records persistants** : suivis dans le HUD et récapitulés en fin de partie avec badge **Nouveau Record** (`.new-record-badge`).
+
+### 5.2 Ennemis, Élites & Niveau de menace
+- **6 classes d'ennemis** (`EnemyType`) :
+  1. **Essaimeur** (`swarmer`) — assaut rapide en nuée ;
+  2. **Intercepteur** (`interceptor`) — chasseur maniable ;
+  3. **Canonnière** (`gunship`) — plate-forme blindée à rafales ;
+  4. **Cuirassé** (`dreadnought`) — vaisseau lourd à salves multiples ;
+  5. **Sniper** (`sniper`) — tireur longue portée doté d'une phase de verrouillage (`sniperChargeTimer`, `sniperAimAngle`) matérialisée par un faisceau laser de visée ;
+  6. **Boss** (`boss`) — commandant lourd capable de déployer des sbires (`minionSpawnCooldown`) et affiché avec une **bannière de PV dédiée** (`.boss-banner`) en haut d'écran.
+- **Ennemis Élites (`EliteAffix`)** : variantes renforcées dotées d'affixes distinctifs :
+  - `berserk` — agressivité et cadence accrues ;
+  - `shielded` — résistance renforcée ;
+  - `splitter` — se fragmente en menaces secondaires à la destruction.
+- **Niveau de menace (`threatLevel`) & Événements galactiques (`nextEventTimer`, `solarStormTimer`)** : la pression ennemie escalade au fil des vagues et du temps, ponctuée d'événements galactiques aléatoires (tels que les tempêtes solaires).
+- **IA d'évitement d'astres à 3 couches** (ligne de visée tangentielle, évitement prédictif CPA, autopilote anti-puits gravitationnel) et séparation boid.
+
+### 5.3 Extraction volontaire en station
+- Depuis une station arrimée, le joueur dispose d'un bouton dédié **Extraction** (`.shop-extract-btn`) déverrouillé dès la **vague 5** ou après **1 boss vaincu** (`bossKills >= 1`).
+- Réussir une extraction volontaire (`runEndReason: 'extracted'`) met fin à la run victorieusement avec un bonus de **`+25% ✦`** sur les Éclats Quantiques gagnés et un écran de bilan spécifique aux accents émeraude (`.gameover-card.is-extracted`).
+
+---
+
+## 6. Vaisseau, capacités & frondes gravitationnelles
+
+### 6.1 Physique de vol & contrôles
 - **Propulsion dans le repère du vaisseau** (`localThrust`) orienté vers le curseur souris, avec boost et frein relatif automatique (station, planète, soleil ou trou noir).
 - **Prédiction de trajectoire** en temps réel (courbe Velocity-Verlet sans masse avec alerte de collision).
+- **Énergie & Collecte solaire** (`solarScoopActive`) : s'approcher d'un soleil accélère la recharge énergétique (indicateur dédié dans les barres vitales).
 - **Frondes gravitationnelles** (`slingshotCount`, suivi par astre via `slingshotCooldownByBody`) : passer à grande vitesse au périgée d'un astre massif octroie des points, des débris bonus, un texte flottant et un retour sonore.
 
-### 4.2 Capacités actives (`.ability-bar`)
+### 6.2 Capacités actives (`.ability-bar`)
 - **Warp Dash** : impulsion/téléportation tactique rapide avec flash visuel et temps de recharge (`warpCooldown` / `warpMaxCooldown`).
 - **EMP Nova** : décharge électromagnétique de zone qui étourdit les ennemis (`stunTimer`) et neutralise les menaces proches (`empCooldown` / `empMaxCooldown`).
 - Les deux boutons affichent dynamiquement les états `.ready`, `.cooldown` et `.low-energy`.
 
 ---
 
-## 5. Arsenal & améliorations ([catalog.ts](src/game/catalog.ts))
+## 7. Arsenal & améliorations en station ([catalog.ts](src/game/catalog.ts))
 
-### 5.1 Les 7 armes (`WEAPON_ORDER`)
+### 7.1 Les 7 armes (`WEAPON_ORDER`)
 
 | # | Arme | Prix | Dégâts | Cadence | Vél. | Gravité | Particularité |
 | - | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -74,7 +160,7 @@ Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante régie par la
 | 6 | **Essaim Traqueur** | `195 ◆` | `1.9` | `2.5 / s` | `390` | `0.70×` | `3` micro-missiles **Guidés** (`homingTurnRate: 4.6`) |
 | 7 | **Orbe de Singularité** | `340 ◆` | `8.5` | `1.15 / s` | `300` | `0.45×` | **Vortex** (`155 u`) attirant ennemis, débris et tirs avant implosion (`95 u`, perce `99`) |
 
-### 5.2 Les 8 améliorations (`UPGRADE_ORDER`)
+### 7.2 Les 8 améliorations de station (`UPGRADE_ORDER`)
 
 Formule de coût : `max(5, round((baseCost * 1.65^niveau * remise) / 5) * 5)`.
 
@@ -91,20 +177,7 @@ Formule de coût : `max(5, round((baseCost * 1.65^niveau * remise) / 5) * 5)`.
 
 ---
 
-## 6. Ennemis, Sniper & Boss
-
-- **6 classes d'ennemis** (`EnemyType`) :
-  1. **Essaimeur** (`swarmer`) — assaut rapide en nuée ;
-  2. **Intercepteur** (`interceptor`) — chasseur maniable ;
-  3. **Canonnière** (`gunship`) — plate-forme blindée à rafales ;
-  4. **Cuirassé** (`dreadnought`) — vaisseau lourd à salves multiples ;
-  5. **Sniper** (`sniper`) — tireur longue portée doté d'une phase de verrouillage (`sniperChargeTimer`, `sniperAimAngle`) matérialisée par un faisceau laser de visée ;
-  6. **Boss** (`boss`) — commandant lourd (notamment pour les contrats de prime) capable de déployer des sbires (`minionSpawnCooldown`) et affiché avec une **bannière de PV dédiée** (`.boss-banner`) en haut d'écran.
-- **IA d'évitement d'astres à 3 couches** (ligne de visée tangentielle, évitement prédictif CPA, autopilote anti-puits gravitationnel) et séparation boid.
-
----
-
-## 7. Environnement galactique : astéroïdes, trous de ver & power-ups
+## 8. Environnement galactique : astéroïdes, trous de ver & power-ups
 
 - **Astéroïdes minables** (`Asteroid`) : corps polygonaux rotatifs soumis à la gravité, existant en variantes standards et riches (`rich`), libérant des débris lors de leur destruction (par les armes du joueur ou les drones orbitaux).
 - **Trous de ver appariés** (`Wormhole`) : paires de portails spatiaux (`pairId`) téléportant instantanément le vaisseau d'un secteur à l'autre avec délai de re-traversée (`wormholeCooldown`).
@@ -116,9 +189,9 @@ Formule de coût : `max(5, round((baseCost * 1.65^niveau * remise) / 5) * 5)`.
 
 ---
 
-## 8. Économie, spécialités de stations, contrats & Hyperdrive ([economy.ts](src/game/economy.ts), [shopModal.ts](src/ui/shopModal.ts))
+## 9. Économie, spécialités de stations, contrats & Hyperdrive ([economy.ts](src/game/economy.ts))
 
-### 8.1 Spécialités des stations (`STATION_SPECIALTIES`)
+### 9.1 Spécialités des stations (`STATION_SPECIALTIES`)
 Chaque station orbitale possède une spécialité influençant son marché et ses tarifs :
 
 | Spécialité | Libellé | Avantage principal |
@@ -129,7 +202,7 @@ Chaque station orbitale possède une spécialité influençant son marché et se
 | `military` | **Bastion Militaire** | **`-15%` Armes** ; demande en Hélium-3 et Cœurs Quantiques |
 | `observatory` | **Observatoire Astral** | **Reliques très demandées** ; Cœurs Quantiques bon marché |
 
-### 8.2 Marché Galactique (`COMMODITY_ORDER`)
+### 9.2 Marché Galactique (`COMMODITY_ORDER`)
 4 marchandises négociables (soute de base `12`, extensible via *Stabilisateur d'Arrimage*) :
 - **Minerai d'Iridium** (`18 ◆` de base)
 - **Hélium-3 Raffiné** (`32 ◆` de base)
@@ -138,26 +211,27 @@ Chaque station orbitale possède une spécialité influençant son marché et se
 
 Chaque ligne du marché affiche stock, quantité en soute, prix d'achat/vente, étiquette de cours (`Bon marché` si ratio `<= 0.78`, `Forte demande` si `>= 1.25`, sinon `Standard`) et les actions `+1`, `Max`, `Vendre 1`, `Tout vendre`.
 
-### 8.3 Contrats dynamiques
+### 9.3 Contrats dynamiques
 Chaque station propose jusqu'à 3 contrats renouvelés (un seul contrat actif à la fois, suivi dans le HUD via `.contract-hud-card`) :
 - **Prime** (`bounty`) : détruire un dreadnought/boss nommé près d'une planète ou d'un soleil (`190`–`320 ◆`) ;
 - **Courrier** (`delivery`) : livrer des données en s'arrimant à une autre station (`105`–`265 ◆`) ;
 - **Analyse stellaire** (`stellar_scan`) : maintenir le vaisseau près d'un soleil (`3.5 s`) ou d'un trou noir (`4.5 s`) pour compléter le scan (`155` ou `240 ◆`).
-Compléter un contrat rapporte la prime en `◆` et `+450` points de score.
+Compléter un contrat rapporte la prime en `◆`, `+450` points de score et contribue aux objectifs de fin de run (`✦`).
 
-### 8.4 Saut Hyperdrive
+### 9.4 Saut Hyperdrive
 Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut instantané vers n'importe quelle station découverte ou vers le **Relais longue portée** (station inconnue la plus proche), pour un coût de `15 ◆` (ou **Gratuit** dès le niveau 3 du *Réacteur Solaire*).
 
 ---
 
-## 9. Interface, Minimap, Secousses & Textes flottants
+## 10. Interface, Minimap, Secousses & Textes flottants
 
 - **Minimap interactive** (`.minimap-card`, haut-droite) : bascule entre mode **Radar** local et vue **Galaxie** complète, avec possibilité de placer ou effacer un **Waypoint personnalisé** (`CustomWaypoint`) directement au clic sur le canvas de la minimap.
 - **Textes flottants en monde** (`.floating-text-layer` / `.floating-world-text`) : retours visuels immédiats pour les dégâts, collectes de débris, frondes gravitationnelles, contrats et bonus.
 - **Secousse caméra** (`pendingShake`) : déclenchée lors des explosions, tirs lourds, impacts, supernovas et sauts Hyperdrive.
-- **Agencement HUD sans chevauchement** ([style.css](src/style.css)) :
-  - Panneau principal haut-gauche (`292 px`, hauteur bornée à `calc(100vh - 150px)`) ;
+- **Agencement HUD & Modales** ([style.css](src/style.css)) :
+  - Transition propre de masquage du HUD lorsque `body.in-home-screen` est actif ;
+  - Panneau principal haut-gauche (`292 px`, hauteur bornée à `calc(100vh - 150px)`) incluant la barre d'XP (`.xp-banner`) et la bande des perks actifs (`.perks-strip`) ;
   - Barre de capacités bas-gauche (`bottom: 78px`) au-dessus de la barre des 7 armes (`bottom: 38px`) ;
   - Panneau d'arrimage centré (`bottom: 118px`) au-dessus de l'aide clavier ;
   - Minimap haut-droite, alertes tactiques haut-centre et bannière de Boss centrée sous les alertes ;
-  - Modale de station à 3 onglets (*Arsenal & Vaisseau*, *Marché Galactique*, *Contrats & Hyperdrive*) de largeur `min(1040px, 100%)`.
+  - Écran d'accueil (`.home-backdrop` / `.home-card`, `min(1040px, 100%)`, `max-height: 90vh`), modale de sélection de module (`.perk-backdrop` / `.perk-modal-card`, grille 3 colonnes), modale de station à 3 onglets (`.shop-card` avec bouton `.shop-extract-btn`) et écran de bilan Game Over / Extraction (`.gameover-card`, `.gameover-card.is-extracted`, `.shards-breakdown`).

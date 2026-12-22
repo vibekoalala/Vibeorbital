@@ -42,6 +42,59 @@ export type ContractType = 'bounty' | 'delivery' | 'stellar_scan';
 
 export type PowerUpKind = 'repair' | 'overdrive' | 'shield_boost' | 'relic';
 
+export type ShipClassId = 'vanguard' | 'phantom' | 'bastion' | 'archon';
+
+export type DifficultyId = 'standard' | 'unstable' | 'singularity';
+
+export type MetaUpgradeId =
+  | 'meta_hull'
+  | 'meta_energy'
+  | 'meta_thrust'
+  | 'meta_weapon'
+  | 'meta_starting_debris'
+  | 'meta_loot'
+  | 'meta_cooldowns'
+  | 'meta_shards';
+
+export type PerkId =
+  | 'ricochet'
+  | 'crit_lens'
+  | 'shield_leech'
+  | 'hull_scavenger'
+  | 'slingshot_drive'
+  | 'multishot'
+  | 'cryo_rounds'
+  | 'reactive_emp'
+  | 'warp_shock'
+  | 'free_drone'
+  | 'hyper_magnet'
+  | 'solar_mastery'
+  | 'chain_blast'
+  | 'armor_plating';
+
+export type EliteAffix = 'berserk' | 'shielded' | 'splitter';
+
+export type RunEndReason = 'none' | 'destroyed' | 'extracted';
+
+export interface ShipRunBonuses {
+  hullMul: number;
+  shieldMul: number;
+  energyMul: number;
+  thrustMul: number;
+  fireRateMul: number;
+  damageMul: number;
+  lootMul: number;
+  magnetMul: number;
+  warpCdMul: number;
+  empCdMul: number;
+  slingshotMul: number;
+  startingDebris: number;
+  startingDrones: number;
+  startingWeapon: WeaponId;
+  hullColor: number;
+  accentColor: number;
+}
+
 export interface WeaponSpec {
   id: WeaponId;
   name: string;
@@ -168,7 +221,20 @@ export interface PlayerShip {
   angle: number;
   radius: number;
   invincible: boolean;
+  usedInvincible: boolean;
+  runEndReason: RunEndReason;
+  shipClass: ShipClassId;
+  bonuses: ShipRunBonuses;
   gameOver: boolean;
+  survivalTimeSec: number;
+  eliteKills: number;
+  bossKills: number;
+  xp: number;
+  xpToNextLevel: number;
+  level: number;
+  pendingPerkChoices: PerkId[];
+  perks: Partial<Record<PerkId, number>>;
+  reactiveEmpCooldown: number;
   hull: number;
   maxHull: number;
   shield: number;
@@ -237,6 +303,8 @@ export interface Projectile {
   splashRadius: number;
   homingTurnRate: number;
   vortexPullRadius: number;
+  bouncesLeft: number;
+  isCrit?: boolean;
   hitEnemyIds: Set<string>;
   trail: TrailBuffer;
 }
@@ -269,6 +337,8 @@ export interface Enemy {
   sniperAimAngle: number;
   minionSpawnCooldown: number;
   isContractTarget?: boolean;
+  eliteAffix?: EliteAffix;
+  slowTimer: number;
   alerted: boolean;
   alertRadius: number;
   evadeBodyId: string | null;
@@ -340,6 +410,11 @@ export interface GameState {
   debris: DebrisPiece[];
   dockingStatus: DockingStatus | null;
   shopOpen: boolean;
+  difficulty: DifficultyId;
+  threatLevel: number;
+  perkModalOpen: boolean;
+  nextEventTimer: number;
+  solarStormTimer: number;
   activeContract: Contract | null;
   discoveredSystems: Set<string>;
   totalSystemsCount: number;

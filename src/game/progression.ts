@@ -3,6 +3,7 @@ import type { CelestialBody } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
 import type { PhysicsConfig } from '../simulation/physics';
 import { getMaxEnergy } from './catalog';
+import { getPerkStacks, grantPlayerXp } from './roguelite';
 import type { GameState } from './types';
 
 export interface PersistentRecords {
@@ -241,6 +242,7 @@ export function stepProgression(
         player.debris += 20;
         player.totalDebrisCollected += 20;
         player.score += 200;
+        grantPlayerXp(state, 45, sound);
         pushAlert(state, `Système découvert : ${b.systemName} (+20 ◆)`, 'success', 4.5);
         pushFloatingText(state, px, py - 22, `★ ${b.systemName} +20 ◆`, '#80ed99', 1.8);
         sound.playDiscovery();
@@ -259,11 +261,19 @@ export function stepProgression(
         const speedThreshold = b.type === 'sun' ? 310 : 500;
         if (relSpeed > speedThreshold) {
           state.slingshotCooldownByBody.set(b.id, 12.0);
+          const slStacks = getPerkStacks(player, 'slingshot_drive');
+          const slMul = player.bonuses.slingshotMul * (1 + slStacks * 0.5);
+          const debrisGain = Math.round(15 * slMul);
+          const scoreGain = Math.round(250 * slMul);
           player.energy = Math.min(maxEnergy, player.energy + 45);
-          player.debris += 15;
-          player.totalDebrisCollected += 15;
-          player.score += 250;
+          player.debris += debrisGain;
+          player.totalDebrisCollected += debrisGain;
+          player.score += scoreGain;
           player.slingshotCount++;
+          if (slStacks > 0) {
+            player.overdriveTimer = Math.max(player.overdriveTimer, 6.0 * slStacks);
+          }
+          grantPlayerXp(state, 35, sound);
           effects.push({
             kind: 'slingshot',
             x: px,
@@ -274,8 +284,8 @@ export function stepProgression(
             secondaryColor: 0x56cfe1,
             duration: 0.65,
           });
-          pushFloatingText(state, px, py - 18, '⚡ FRONDE +45 ÉN · +15 ◆', '#ffd166', 1.6);
-          pushAlert(state, `Fronde gravitationnelle sur ${b.name} ! (+45 Én, +15 ◆)`, 'info', 3.4);
+          pushFloatingText(state, px, py - 18, `⚡ FRONDE +45 ÉN · +${debrisGain} ◆`, '#ffd166', 1.6);
+          pushAlert(state, `Fronde gravitationnelle sur ${b.name} ! (+45 Én, +${debrisGain} ◆)`, 'info', 3.4);
           sound.playSlingshot();
         }
       }

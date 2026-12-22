@@ -248,11 +248,11 @@ export function getWeaponPrice(id: WeaponId, discountMul = 1.0): number {
 }
 
 export function getShipThrust(player: PlayerShip): number {
-  return 280 * (1 + player.upgrades.thrusters * 0.22);
+  return 280 * (1 + player.upgrades.thrusters * 0.22) * player.bonuses.thrustMul;
 }
 
 export function getShipBrakeAccel(player: PlayerShip): number {
-  return 360 * (1 + player.upgrades.stabilizer * 0.30);
+  return 360 * (1 + player.upgrades.stabilizer * 0.30) * player.bonuses.thrustMul;
 }
 
 export function getDockTolerances(player: PlayerShip): {
@@ -267,11 +267,11 @@ export function getDockTolerances(player: PlayerShip): {
 }
 
 export function getFireRateMultiplier(player: PlayerShip): number {
-  return 1 + player.upgrades.overclock * 0.18;
+  return (1 + player.upgrades.overclock * 0.18) * player.bonuses.fireRateMul;
 }
 
 export function getDamageMultiplier(player: PlayerShip): number {
-  return 1 + player.upgrades.caliber * 0.20;
+  return (1 + player.upgrades.caliber * 0.20) * player.bonuses.damageMul;
 }
 
 export function getMuzzleSpeedMultiplier(player: PlayerShip): number {
@@ -279,7 +279,8 @@ export function getMuzzleSpeedMultiplier(player: PlayerShip): number {
 }
 
 export function getMagnetRadius(player: PlayerShip): number {
-  return 95 * (1 + player.upgrades.magnet * 0.45);
+  const perkStacks = player.perks.hyper_magnet ?? 0;
+  return 95 * (1 + player.upgrades.magnet * 0.45) * player.bonuses.magnetMul * (1 + perkStacks * 0.8);
 }
 
 export function getMagnetPullSpeed(player: PlayerShip): number {
@@ -287,23 +288,24 @@ export function getMagnetPullSpeed(player: PlayerShip): number {
 }
 
 export function getMaxHull(player: PlayerShip): number {
-  return 100 + player.upgrades.shields * 25;
+  const armorStacks = player.perks.armor_plating ?? 0;
+  return Math.round((100 + player.upgrades.shields * 25) * player.bonuses.hullMul + armorStacks * 35);
 }
 
 export function getMaxShield(player: PlayerShip): number {
-  return 80 + player.upgrades.shields * 28;
+  return Math.round((80 + player.upgrades.shields * 28) * player.bonuses.shieldMul);
 }
 
 export function getShieldRegenRate(player: PlayerShip): number {
-  return 20 + player.upgrades.shields * 9;
+  return (20 + player.upgrades.shields * 9) * player.bonuses.shieldMul;
 }
 
 export function getMaxEnergy(player: PlayerShip): number {
-  return 100 + player.upgrades.reactor * 25;
+  return Math.round((100 + player.upgrades.reactor * 25) * player.bonuses.energyMul);
 }
 
 export function getEnergyRegenRate(player: PlayerShip): number {
-  return 24 * (1 + player.upgrades.reactor * 0.32);
+  return 24 * (1 + player.upgrades.reactor * 0.32) * player.bonuses.energyMul;
 }
 
 export function getCargoCapacity(player: PlayerShip): number {

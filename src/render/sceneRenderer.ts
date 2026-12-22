@@ -475,6 +475,7 @@ export class SceneRenderer {
     g.clear();
 
     const activeDockStation = game.dockingStatus?.station ?? null;
+    this.drawSolarStormCoronas(g, game, bodies, bounds, zoom);
     this.drawStellarScanZone(g, game, bodies, zoom);
     this.drawWormholes(g, game, bounds, zoom);
     this.drawStations(g, game, activeDockStation, bounds, zoom);
@@ -484,6 +485,38 @@ export class SceneRenderer {
     this.drawProjectiles(g, game, zoom);
     this.drawEnemies(g, game, bounds, zoom);
     this.drawPlayer(g, game, zoom);
+  }
+
+  private drawSolarStormCoronas(
+    g: Graphics,
+    game: GameState,
+    bodies: CelestialBody[],
+    bounds: { minX: number; maxX: number; minY: number; maxY: number },
+    zoom: number,
+  ): void {
+    if (game.solarStormTimer <= 0) return;
+
+    const pulse = 3.2 + 0.3 * Math.sin(this.animTime * 4);
+    const width = Math.max(1.6 / zoom, 1.5);
+
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (b.type !== 'sun') continue;
+      const coronaR = b.radius * pulse;
+      if (
+        b.position.x < bounds.minX - coronaR ||
+        b.position.x > bounds.maxX + coronaR ||
+        b.position.y < bounds.minY - coronaR ||
+        b.position.y > bounds.maxY + coronaR
+      ) {
+        continue;
+      }
+      g.circle(b.position.x, b.position.y, coronaR).stroke({
+        width,
+        color: 0xffbe55,
+        alpha: 0.25,
+      });
+    }
   }
 
   private drawStellarScanZone(
@@ -1060,6 +1093,51 @@ export class SceneRenderer {
         g.circle(bridge[0], bridge[1], r * 0.32).fill({ color: 0x240014, alpha: 0.9 });
       }
 
+      if (e.eliteAffix === 'berserk') {
+        const pulse = 1.48 + Math.sin(this.animTime * 10 + i) * 0.12;
+        const ringR = r * pulse;
+        g.circle(x, y, ringR).stroke({
+          width: strokeW * 1.35,
+          color: 0xff2a54,
+          alpha: 0.85,
+        });
+        const rot = this.animTime * 2.2 + i;
+        for (let k = 0; k < 4; k++) {
+          const a = rot + (k * Math.PI * 2) / 4;
+          g.moveTo(x + Math.cos(a) * ringR * 0.95, y + Math.sin(a) * ringR * 0.95)
+            .lineTo(x + Math.cos(a) * ringR * 1.28, y + Math.sin(a) * ringR * 1.28);
+        }
+        g.stroke({ width: strokeW * 1.2, color: 0xff2a54, alpha: 0.9 });
+      } else if (e.eliteAffix === 'shielded') {
+        const pulse = 1.42 + Math.sin(this.animTime * 5 + i) * 0.05;
+        g.circle(x, y, r * pulse).stroke({
+          width: strokeW * 1.25,
+          color: 0xffd166,
+          alpha: 0.85,
+        });
+        g.circle(x, y, r * (pulse + 0.18)).stroke({
+          width: strokeW * 0.95,
+          color: 0x56cfe1,
+          alpha: 0.72,
+        });
+      } else if (e.eliteAffix === 'splitter') {
+        const pulse = 1.44 + Math.sin(this.animTime * 7 + i) * 0.07;
+        g.circle(x, y, r * pulse).stroke({
+          width: strokeW * 1.25,
+          color: 0x80ff72,
+          alpha: 0.85,
+        });
+      }
+
+      if (e.slowTimer > 0) {
+        const frostPulse = 1.24 + Math.sin(this.animTime * 6 + i) * 0.04;
+        g.circle(x, y, r * frostPulse).stroke({
+          width: strokeW * 1.15,
+          color: 0x90e0ef,
+          alpha: 0.82,
+        });
+      }
+
       if (e.stunTimer > 0) {
         const stunPulse = 1.32 + Math.sin(this.animTime * 22 + i) * 0.08;
         g.circle(x, y, r * stunPulse).stroke({
@@ -1211,6 +1289,9 @@ export class SceneRenderer {
     const lInner = toWorld(-0.45, -0.32);
     const lWing = toWorld(-1.0, -1.05);
 
+    const hullColor = p.bonuses.hullColor;
+    const accentColor = p.bonuses.accentColor;
+
     g.moveTo(nose[0], nose[1])
       .lineTo(rWing[0], rWing[1])
       .lineTo(rInner[0], rInner[1])
@@ -1218,11 +1299,11 @@ export class SceneRenderer {
       .lineTo(lInner[0], lInner[1])
       .lineTo(lWing[0], lWing[1])
       .closePath()
-      .fill({ color: 0xe6f7ff })
-      .stroke({ width: strokeW, color: 0x56cfe1, alpha: 0.95 });
+      .fill({ color: hullColor })
+      .stroke({ width: strokeW, color: accentColor, alpha: 0.95 });
 
     const cockpit = toWorld(0.35, 0);
-    g.circle(cockpit[0], cockpit[1], r * 0.32).fill({ color: 0x56cfe1, alpha: 0.95 });
+    g.circle(cockpit[0], cockpit[1], r * 0.32).fill({ color: accentColor, alpha: 0.95 });
 
     // Orbiting defense drones + laser beams.
     const droneOrbitR = 24;

@@ -4,8 +4,17 @@ import type { VisualEffectEvent } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
 import { spawnDebrisFromEnemy } from './debris';
 import { pushAlert } from './progression';
+import { DIFFICULTIES } from './roguelite';
 import { applyDamageToPlayer } from './ship';
-import type { Enemy, EnemyRole, EnemyType, GameState, Station } from './types';
+import type {
+  DifficultyId,
+  EliteAffix,
+  Enemy,
+  EnemyRole,
+  EnemyType,
+  GameState,
+  Station,
+} from './types';
 
 export { pushAlert };
 
@@ -128,6 +137,7 @@ export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
 const MAX_ACTIVE_PURSUERS = 24;
 const MAX_TOTAL_ENEMIES = 95;
 const PURSUER_DESPAWN_DIST = 4_500;
+const ELITE_AFFIXES: EliteAffix[] = ['berserk', 'shielded', 'splitter'];
 
 const gravityScratch: Vec2 = { x: 0, y: 0 };
 
@@ -178,12 +188,43 @@ function createEnemy(
     sniperChargeTimer: 0,
     sniperAimAngle: 0,
     minionSpawnCooldown: type === 'boss' ? 7.5 : 999,
+    slowTimer: 0,
     alerted: role === 'pursuer',
     alertRadius,
     evadeBodyId: null,
     evadeSide: 1,
     isEvading: false,
   };
+}
+
+function configureSpawnedEnemy(
+  enemy: Enemy,
+  difficulty: DifficultyId,
+  threatLevel: number,
+  forceElite?: boolean,
+): Enemy {
+  const diff = DIFFICULTIES[difficulty];
+  const shouldRollElite =
+    enemy.type !== 'boss' &&
+    (forceElite === true ||
+      (forceElite !== false && enemy.role === 'pursuer' && Math.random() < diff.eliteChance));
+
+  if (shouldRollElite) {
+    enemy.eliteAffix = ELITE_AFFIXES[Math.floor(Math.random() * ELITE_AFFIXES.length)];
+    enemy.hp *= 1.75;
+    enemy.maxHp *= 1.75;
+    enemy.radius *= 1.15;
+  }
+
+  const hpMul =
+    enemy.role === 'guardian'
+      ? diff.enemyHpMul * (1 + (threatLevel - 1) * 0.5)
+      : diff.enemyHpMul * threatLevel;
+  enemy.hp = Math.max(1, Math.round(enemy.hp * hpMul * 10) / 10);
+  enemy.maxHp = enemy.hp;
+  enemy.thrust *= diff.enemySpeedMul;
+  enemy.maxRelSpeed *= diff.enemySpeedMul;
+  return enemy;
 }
 
 function spawnOrbitingGuardian(
@@ -196,6 +237,8 @@ function spawnOrbitingGuardian(
   alertRadius: number,
   physics: PhysicsConfig,
   nextId: () => string,
+  difficulty: DifficultyId = 'standard',
+  threatLevel = 1,
 ): void {
   const speed = circularSpeed(orbitRadius, body.mass, physics);
   const x = body.position.x + Math.cos(angle) * orbitRadius;
@@ -203,19 +246,24 @@ function spawnOrbitingGuardian(
   const vx = body.velocity.x - Math.sin(angle) * speed * spin;
   const vy = body.velocity.y + Math.cos(angle) * speed * spin;
   enemies.push(
-    createEnemy(
-      nextId(),
-      type,
-      'guardian',
-      x,
-      y,
-      vx,
-      vy,
-      body.id,
-      orbitRadius,
-      angle,
-      spin,
-      alertRadius,
+    configureSpawnedEnemy(
+      createEnemy(
+        nextId(),
+        type,
+        'guardian',
+        x,
+        y,
+        vx,
+        vy,
+        body.id,
+        orbitRadius,
+        angle,
+        spin,
+        alertRadius,
+      ),
+      difficulty,
+      threatLevel,
+      false,
     ),
   );
 }
@@ -227,6 +275,8 @@ export function spawnGuardiansForSystemBodies(
   physics: PhysicsConfig,
   nextId: () => string,
   targetEnemies: Enemy[],
+  difficulty: DifficultyId = 'standard',
+  threatLevel = 1,
 ): void {
   const stationPlanets = new Set<string>();
   for (let i = 0; i < stations.length; i++) {
@@ -253,6 +303,8 @@ export function spawnGuardiansForSystemBodies(
           720,
           physics,
           nextId,
+          difficulty,
+          threatLevel,
         );
         if (isDread) {
           for (let e = 0; e < 2 && targetEnemies.length < MAX_TOTAL_ENEMIES; e++) {
@@ -266,6 +318,8 @@ export function spawnGuardiansForSystemBodies(
               720,
               physics,
               nextId,
+              difficulty,
+              threatLevel,
             );
           }
         }
@@ -294,6 +348,8 @@ export function spawnGuardiansForSystemBodies(
               500,
               physics,
               nextId,
+              difficulty,
+              threatLevel,
             );
           }
         } else if (roll < 0.78) {
@@ -309,6 +365,8 @@ export function spawnGuardiansForSystemBodies(
               500,
               physics,
               nextId,
+              difficulty,
+              threatLevel,
             );
           }
         } else {
@@ -322,6 +380,8 @@ export function spawnGuardiansForSystemBodies(
             520,
             physics,
             nextId,
+            difficulty,
+            threatLevel,
           );
         }
       }
@@ -335,9 +395,20 @@ export function spawnGuardiansForGalaxy(
   starterPlanetId: string | null,
   physics: PhysicsConfig,
   nextId: () => string,
+  difficulty: DifficultyId = 'standard',
+  threatLevel = 1,
 ): Enemy[] {
   const enemies: Enemy[] = [];
-  spawnGuardiansForSystemBodies(bodies, stations, starterPlanetId, physics, nextId, enemies);
+  spawnGuardiansForSystemBodies(
+    bodies,
+    stations,
+    starterPlanetId,
+    physics,
+    nextId,
+    enemies,
+    difficulty,
+    threatLevel,
+  );
   return enemies;
 }
 
@@ -431,6 +502,43 @@ function pickClearSpawnPointNearPlayer(
   return { x: px + Math.cos(fallbackA) * 760, y: py + Math.sin(fallbackA) * 760 };
 }
 
+export function spawnElitePursuerSquad(
+  state: GameState,
+  bodies: CelestialBody[],
+  count: number,
+): void {
+  const player = state.player;
+  const basePt = pickClearSpawnPointNearPlayer(player.position.x, player.position.y, bodies);
+  const toPx = player.position.x - basePt.x;
+  const toPy = player.position.y - basePt.y;
+  const toPLen = Math.hypot(toPx, toPy) || 1;
+  const closingVx = (toPx / toPLen) * 45;
+  const closingVy = (toPy / toPLen) * 45;
+  const elitePool: EnemyType[] = ['interceptor', 'gunship', 'sniper'];
+
+  for (let i = 0; i < count; i++) {
+    if (state.enemies.length >= MAX_TOTAL_ENEMIES) break;
+    const type = elitePool[Math.floor(Math.random() * elitePool.length)];
+    const ox = (Math.random() - 0.5) * 80;
+    const oy = (Math.random() - 0.5) * 80;
+    const enemy = configureSpawnedEnemy(
+      createEnemy(
+        `en-${state.nextEntityId++}`,
+        type,
+        'pursuer',
+        basePt.x + ox,
+        basePt.y + oy,
+        player.velocity.x + closingVx,
+        player.velocity.y + closingVy,
+      ),
+      state.difficulty,
+      state.threatLevel,
+      true,
+    );
+    state.enemies.push(enemy);
+  }
+}
+
 export function stepEnemySpawner(
   state: GameState,
   bodies: CelestialBody[],
@@ -441,7 +549,8 @@ export function stepEnemySpawner(
   state.nextWaveTimer -= dt;
   if (state.nextWaveTimer > 0) return;
 
-  state.nextWaveTimer = 10 + Math.random() * 5;
+  const diff = DIFFICULTIES[state.difficulty];
+  state.nextWaveTimer = (10 + Math.random() * 5) * diff.waveIntervalMul;
 
   let activePursuers = 0;
   for (let i = 0; i < state.enemies.length; i++) {
@@ -463,14 +572,19 @@ export function stepEnemySpawner(
 
   // Boss wave every 5 waves!
   if (state.waveCount % 5 === 0) {
-    const boss = createEnemy(
-      `en-${state.nextEntityId++}`,
-      'boss',
-      'pursuer',
-      basePt.x,
-      basePt.y,
-      player.velocity.x + closingVx,
-      player.velocity.y + closingVy,
+    const boss = configureSpawnedEnemy(
+      createEnemy(
+        `en-${state.nextEntityId++}`,
+        'boss',
+        'pursuer',
+        basePt.x,
+        basePt.y,
+        player.velocity.x + closingVx,
+        player.velocity.y + closingVy,
+      ),
+      state.difficulty,
+      state.threatLevel,
+      false,
     );
     boss.name = `Léviathan · Vague ${state.waveCount}`;
     state.enemies.push(boss);
@@ -487,14 +601,18 @@ export function stepEnemySpawner(
       const ox = (Math.random() - 0.5) * 90;
       const oy = (Math.random() - 0.5) * 90;
       state.enemies.push(
-        createEnemy(
-          `en-${state.nextEntityId++}`,
-          'swarmer',
-          'pursuer',
-          basePt.x + ox,
-          basePt.y + oy,
-          player.velocity.x + closingVx,
-          player.velocity.y + closingVy,
+        configureSpawnedEnemy(
+          createEnemy(
+            `en-${state.nextEntityId++}`,
+            'swarmer',
+            'pursuer',
+            basePt.x + ox,
+            basePt.y + oy,
+            player.velocity.x + closingVx,
+            player.velocity.y + closingVy,
+          ),
+          state.difficulty,
+          state.threatLevel,
         ),
       );
       activePursuers++;
@@ -513,14 +631,18 @@ export function stepEnemySpawner(
             ? 'sniper'
             : 'interceptor';
       state.enemies.push(
-        createEnemy(
-          `en-${state.nextEntityId++}`,
-          leaderType,
-          'pursuer',
-          basePt.x,
-          basePt.y,
-          player.velocity.x + closingVx,
-          player.velocity.y + closingVy,
+        configureSpawnedEnemy(
+          createEnemy(
+            `en-${state.nextEntityId++}`,
+            leaderType,
+            'pursuer',
+            basePt.x,
+            basePt.y,
+            player.velocity.x + closingVx,
+            player.velocity.y + closingVy,
+          ),
+          state.difficulty,
+          state.threatLevel,
         ),
       );
     }
@@ -537,14 +659,18 @@ export function stepEnemySpawner(
       type = 'gunship';
     }
     state.enemies.push(
-      createEnemy(
-        `en-${state.nextEntityId++}`,
-        type,
-        'pursuer',
-        basePt.x,
-        basePt.y,
-        player.velocity.x + closingVx,
-        player.velocity.y + closingVy,
+      configureSpawnedEnemy(
+        createEnemy(
+          `en-${state.nextEntityId++}`,
+          type,
+          'pursuer',
+          basePt.x,
+          basePt.y,
+          player.velocity.x + closingVx,
+          player.velocity.y + closingVy,
+        ),
+        state.difficulty,
+        state.threatLevel,
       ),
     );
     const label = ENEMY_SPECS[type].label;
@@ -646,7 +772,17 @@ export function stepEnemies(
     if (e.hp <= 0) continue;
 
     if (e.hitFlashTimer > 0) e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
-    if (e.fireCooldown > 0) e.fireCooldown = Math.max(0, e.fireCooldown - dt);
+    if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+    const cdStep = e.eliteAffix === 'berserk' ? dt * 1.33 : dt;
+    if (e.fireCooldown > 0) e.fireCooldown = Math.max(0, e.fireCooldown - cdStep);
+    if (e.eliteAffix === 'shielded' && e.hp < e.maxHp) {
+      e.hp = Math.min(e.maxHp, e.hp + 2.0 * dt);
+    }
+
+    const speedMul =
+      (e.slowTimer > 0 ? 0.68 : 1.0) * (e.eliteAffix === 'berserk' ? 1.3 : 1.0);
+    const effThrust = e.thrust * speedMul;
+    const effMaxRelSpeed = e.maxRelSpeed * speedMul;
 
     const toPx = player.position.x - e.position.x;
     const toPy = player.position.y - e.position.y;
@@ -850,19 +986,19 @@ export function stepEnemies(
     if (distT > 1e-3) {
       if (detourActive && blockingBody) {
         // Keep brisk maneuvering speed when swinging around a planet or star.
-        const detourSpeed = Math.max(e.maxRelSpeed * 0.92, 120);
+        const detourSpeed = Math.max(effMaxRelSpeed * 0.92, 120);
         desiredVx = blockingBody.velocity.x * 0.55 + targetVx * 0.45 + detourDirX * detourSpeed;
         desiredVy = blockingBody.velocity.y * 0.55 + targetVy * 0.45 + detourDirY * detourSpeed;
       } else if (desiredStandOff > 0 && distT < desiredStandOff * 1.15) {
         const tangSign = (i & 1) === 0 ? 1 : -1;
         const radialErr = clamp((distT - desiredStandOff) / 80, -1, 1);
-        const speed = e.maxRelSpeed * 0.7;
+        const speed = effMaxRelSpeed * 0.7;
         desiredVx = targetVx + (-desiredDirY * tangSign * 0.8 + desiredDirX * radialErr * 0.5) * speed;
         desiredVy = targetVy + (desiredDirX * tangSign * 0.8 + desiredDirY * radialErr * 0.5) * speed;
       } else {
         const approachFactor = Math.min(1, distT / 140);
-        desiredVx = targetVx + desiredDirX * e.maxRelSpeed * approachFactor;
-        desiredVy = targetVy + desiredDirY * e.maxRelSpeed * approachFactor;
+        desiredVx = targetVx + desiredDirX * effMaxRelSpeed * approachFactor;
+        desiredVy = targetVy + desiredDirY * effMaxRelSpeed * approachFactor;
       }
     }
 
@@ -870,8 +1006,8 @@ export function stepEnemies(
     let steerX = (desiredVx - e.velocity.x) * (isIdleGuardian ? 5.2 : 3.4);
     let steerY = (desiredVy - e.velocity.y) * (isIdleGuardian ? 5.2 : 3.4);
     const steerMag = Math.hypot(steerX, steerY);
-    if (steerMag > e.thrust) {
-      const s = e.thrust / steerMag;
+    if (steerMag > effThrust) {
+      const s = effThrust / steerMag;
       steerX *= s;
       steerY *= s;
     }
@@ -938,7 +1074,7 @@ export function stepEnemies(
           // Outward tangent + radial avoidance push.
           const tangX = -ny * side;
           const tangY = nx * side;
-          const evadeStrength = e.thrust * (1.2 + 2.1 * cpaThreat);
+          const evadeStrength = effThrust * (1.2 + 2.1 * cpaThreat);
           evadeAccX += (tangX * 0.72 + nx * 0.69) * evadeStrength;
           evadeAccY += (tangY * 0.72 + ny * 0.69) * evadeStrength;
 
@@ -967,7 +1103,7 @@ export function stepEnemies(
         if (dist <= safeR) {
           // Inside safety margin: cancel 100%+ inward gravity + climb out strongly.
           const pen = clamp((safeR - dist) / Math.max(safeR - b.radius, 1), 0, 1);
-          const escapeClimb = e.thrust * (1.6 + 2.4 * pen) + bodyGravMag * 1.08;
+          const escapeClimb = effThrust * (1.6 + 2.4 * pen) + bodyGravMag * 1.08;
           evadeAccX += nx * escapeClimb;
           evadeAccY += ny * escapeClimb;
 
@@ -1067,14 +1203,19 @@ export function stepEnemies(
         for (let m = 0; m < 2 && state.enemies.length < MAX_TOTAL_ENEMIES; m++) {
           const a = Math.random() * Math.PI * 2;
           state.enemies.push(
-            createEnemy(
-              `en-${state.nextEntityId++}`,
-              'swarmer',
-              'pursuer',
-              e.position.x + Math.cos(a) * (e.radius + 14),
-              e.position.y + Math.sin(a) * (e.radius + 14),
-              e.velocity.x + Math.cos(a) * 65,
-              e.velocity.y + Math.sin(a) * 65,
+            configureSpawnedEnemy(
+              createEnemy(
+                `en-${state.nextEntityId++}`,
+                'swarmer',
+                'pursuer',
+                e.position.x + Math.cos(a) * (e.radius + 14),
+                e.position.y + Math.sin(a) * (e.radius + 14),
+                e.velocity.x + Math.cos(a) * 65,
+                e.velocity.y + Math.sin(a) * 65,
+              ),
+              state.difficulty,
+              state.threatLevel,
+              false,
             ),
           );
         }
@@ -1122,6 +1263,7 @@ export function stepEnemies(
               splashRadius: 0,
               homingTurnRate: 0,
               vortexPullRadius: 0,
+              bouncesLeft: 0,
               hitEnemyIds: new Set(),
               trail: createTrailBuffer(26),
             });
@@ -1172,6 +1314,7 @@ export function stepEnemies(
             splashRadius: 0,
             homingTurnRate: 0,
             vortexPullRadius: 0,
+            bouncesLeft: 0,
             hitEnemyIds: new Set(),
             trail: createTrailBuffer(20),
           });
