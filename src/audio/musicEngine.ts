@@ -25,21 +25,21 @@ export const MUSIC_MODE_META: Record<MusicMode, MusicModeMeta> = {
     badge: '🎵A',
     label: 'A — Ambient cosmique',
     shortName: 'Ambient',
-    description: 'Nappes lentes, éclats cristallins et écho spatial.',
+    description: 'Notes cristallines éparses, basses rondes ponctuelles et écho spatial.',
   },
   synth: {
     id: 'synth',
     badge: '🎵B',
     label: 'B — Synth-space adaptatif',
     shortName: 'Synth-space',
-    description: 'Base atmosphérique + arpèges et pulsation douce en combat.',
+    description: 'Arpèges légers en phrases et pulsation douce en combat.',
   },
   cinematic: {
     id: 'cinematic',
     badge: '🎵C',
     label: 'C — Cinématique minimaliste',
     shortName: 'Cinématique',
-    description: 'Accords organiques profonds, fort contraste soleil / trou noir.',
+    description: 'Accords égrenés façon piano feutré, fort contraste soleil / trou noir.',
   },
   off: {
     id: 'off',
@@ -86,15 +86,14 @@ export interface MusicContextSnapshot {
 
 export interface MusicTargets {
   masterGain: number;
-  padGain: number;
-  padCutoffHz: number;
-  subBassGain: number;
-  subBassFreqHz: number;
-  atmosphereGain: number;
-  atmosphereFreqHz: number;
-  detuneCents: number;
+  echoCutoffHz: number;
+  echoFeedback: number;
+  noteFilterHz: number;
   noteIntervalSec: number;
   noteGain: number;
+  bassIntervalSec: number;
+  bassGain: number;
+  detuneCents: number;
   pulseGain: number;
   pulseIntervalSec: number;
   scaleKind: MusicScaleKind;
@@ -108,46 +107,47 @@ export interface AudioContextProvider {
 interface ChordDef {
   /** MIDI root note (around C2..A2). */
   rootMidi: number;
-  /** Semitone intervals for pad voices [v1, v2, v3]. */
+  /** Consonant semitone intervals for arpeggiated / rolled notes. */
   voicing: readonly [number, number, number];
 }
 
-// Harmonic palettes per scale (4 chords each, non-repeating via Markov jumps)
+// Consonant harmonic palettes per scale (4 chords each, non-repeating via Markov jumps)
 const SCALE_CHORDS: Record<MusicScaleKind, readonly ChordDef[]> = {
-  // Luminous cosmic Lydian (D Lydian: D, E, F#, G#, A, B, C#)
+  // Luminous cosmic Lydian / major pentatonic feel (D)
   lydian: [
-    { rootMidi: 38, voicing: [0, 7, 14] }, // Dsus2
-    { rootMidi: 45, voicing: [0, 7, 16] }, // A
-    { rootMidi: 47, voicing: [0, 7, 15] }, // Bm
-    { rootMidi: 42, voicing: [0, 7, 15] }, // F#m
+    { rootMidi: 50, voicing: [0, 7, 14] }, // Dsus2
+    { rootMidi: 45, voicing: [0, 7, 16] }, // A major
+    { rootMidi: 47, voicing: [0, 7, 15] }, // Bm7 feel
+    { rootMidi: 43, voicing: [0, 7, 14] }, // Gsus2
   ],
-  // Balanced Dorian (D Dorian: D, E, F, G, A, B, C)
+  // Balanced Dorian (Dm)
   dorian: [
-    { rootMidi: 38, voicing: [0, 7, 15] }, // Dm
+    { rootMidi: 50, voicing: [0, 7, 15] }, // Dm
     { rootMidi: 43, voicing: [0, 7, 16] }, // G
     { rootMidi: 45, voicing: [0, 7, 15] }, // Am
-    { rootMidi: 41, voicing: [0, 7, 14] }, // Fsus2
+    { rootMidi: 48, voicing: [0, 7, 14] }, // Csus2
   ],
-  // Dark Gravitational Phrygian (C Phrygian)
+  // Deep Gravitational Dark Minor (C)
   phrygian: [
-    { rootMidi: 36, voicing: [0, 7, 13] }, // C2 + G2 + Db3
-    { rootMidi: 37, voicing: [0, 7, 14] }, // Db2 + Ab2 + Eb3
-    { rootMidi: 34, voicing: [0, 7, 15] }, // Bb1 + F2 + Db3
-    { rootMidi: 36, voicing: [0, 6, 12] }, // C2 + Gb2 + C3 (deep tension)
+    { rootMidi: 36, voicing: [0, 7, 15] }, // Cm deep
+    { rootMidi: 41, voicing: [0, 7, 15] }, // Fm
+    { rootMidi: 34, voicing: [0, 7, 14] }, // Bbsus2
+    { rootMidi: 39, voicing: [0, 7, 14] }, // Ebsus2
   ],
-  // Critical hull / danger minor (C minor)
+  // Critical hull / danger minor (Cm)
   minor_tense: [
-    { rootMidi: 36, voicing: [0, 7, 15] }, // Cm
-    { rootMidi: 32, voicing: [0, 7, 14] }, // Ab
-    { rootMidi: 34, voicing: [0, 7, 15] }, // Bb
-    { rootMidi: 31, voicing: [0, 7, 15] }, // Gm
+    { rootMidi: 48, voicing: [0, 7, 15] }, // Cm
+    { rootMidi: 44, voicing: [0, 7, 14] }, // Absus2
+    { rootMidi: 46, voicing: [0, 7, 15] }, // Bbm
+    { rootMidi: 43, voicing: [0, 7, 15] }, // Gm
   ],
 };
 
+// Consonant melodic intervals above chord root
 const SCALE_INTERVALS: Record<MusicScaleKind, readonly number[]> = {
-  lydian: [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 19],
+  lydian: [0, 2, 4, 7, 9, 11, 12, 14, 16, 19],
   dorian: [0, 2, 3, 5, 7, 9, 10, 12, 14, 15, 19],
-  phrygian: [0, 1, 3, 5, 7, 8, 10, 12, 13, 15],
+  phrygian: [0, 3, 5, 7, 8, 10, 12, 15, 17],
   minor_tense: [0, 2, 3, 5, 7, 8, 10, 12, 15],
 };
 
@@ -164,7 +164,9 @@ export function midiToHz(midi: number): number {
 }
 
 export function pickNextChordIndex(currentIndex: number, rng: () => number = Math.random): number {
-  const safeIdx = ((currentIndex % CHORD_TRANSITIONS.length) + CHORD_TRANSITIONS.length) % CHORD_TRANSITIONS.length;
+  const safeIdx =
+    ((currentIndex % CHORD_TRANSITIONS.length) + CHORD_TRANSITIONS.length) %
+    CHORD_TRANSITIONS.length;
   const candidates = CHORD_TRANSITIONS[safeIdx];
   const pick = Math.floor(clamp(rng(), 0, 0.999999) * candidates.length);
   return candidates[pick];
@@ -185,11 +187,15 @@ export function pickMelodicNoteHz(
 ): number {
   const chord = getChordForScale(scaleKind, chordIndex);
   const scale = SCALE_INTERVALS[scaleKind];
-  // Bias register upward near suns (+12..+24), lower near black hole (+12)
+  // Shift register upward near suns, downward near black hole
   const octaveOffset =
-    blackHoleProximity > 0.55 ? 12 : sunProximity > 0.45 && rng() > 0.35 ? 24 : 12 + (rng() > 0.5 ? 12 : 0);
+    blackHoleProximity > 0.55
+      ? 12
+      : sunProximity > 0.45 && rng() > 0.35
+        ? 24
+        : 12 + (rng() > 0.55 ? 12 : 0);
   const idx = Math.floor(clamp(rng(), 0, 0.999999) * scale.length);
-  const midi = chord.rootMidi + octaveOffset + scale[idx];
+  const midi = clamp(chord.rootMidi + octaveOffset + scale[idx], 45, 92);
   return midiToHz(midi);
 }
 
@@ -275,15 +281,14 @@ export function computeMusicTargets(
   if (mode === 'off') {
     return {
       masterGain: 0,
-      padGain: 0,
-      padCutoffHz: 400,
-      subBassGain: 0,
-      subBassFreqHz: 48,
-      atmosphereGain: 0,
-      atmosphereFreqHz: 600,
-      detuneCents: 0,
-      noteIntervalSec: 4,
+      echoCutoffHz: 1400,
+      echoFeedback: 0.28,
+      noteFilterHz: 1600,
+      noteIntervalSec: 3.0,
       noteGain: 0,
+      bassIntervalSec: 8.0,
+      bassGain: 0,
+      detuneCents: 0,
       pulseGain: 0,
       pulseIntervalSec: 1.2,
       scaleKind: 'lydian',
@@ -299,7 +304,7 @@ export function computeMusicTargets(
   const lowHullDanger = hull < 0.38 ? clamp((0.38 - hull) / 0.38, 0, 1) : 0;
   const shieldDown = shield < 0.05 ? 1 : 0;
 
-  // Determine harmonic scale based on situation priority
+  // Harmonic scale chosen by situational priority
   let scaleKind: MusicScaleKind = 'lydian';
   if (lowHullDanger > 0.15) {
     scaleKind = 'minor_tense';
@@ -309,88 +314,87 @@ export function computeMusicTargets(
     scaleKind = 'dorian';
   }
 
-  // Base master gain (kept light so SFX always stay clear)
-  let masterGain = mode === 'cinematic' ? 0.145 : mode === 'synth' ? 0.13 : 0.125;
+  // Gentle master level (leaves SFX crisp and clear)
+  let masterGain = mode === 'cinematic' ? 0.21 : mode === 'synth' ? 0.19 : 0.2;
   if (snapshot.inHomeScreen) {
-    masterGain *= 0.78;
+    masterGain *= 0.82;
   } else if (snapshot.docked) {
-    masterGain *= 0.65;
+    masterGain *= 0.7;
   }
   if (snapshot.paused) {
-    masterGain *= 0.4;
-  }
-  if (snapshot.gameOver) {
     masterGain *= 0.35;
   }
-
-  // Filter cutoff: warm & open near suns, darker near black hole / docked / low shield
-  const baseCutoff = mode === 'cinematic' ? 540 : mode === 'synth' ? 620 : 460;
-  let padCutoffHz =
-    baseCutoff +
-    sun * (mode === 'cinematic' ? 780 : 620) -
-    bh * 240 -
-    shieldDown * 90 -
-    (snapshot.docked ? 160 : 0);
-  padCutoffHz = clamp(padCutoffHz, 160, 1800);
-
-  // Pad gain
-  const padGain = mode === 'cinematic' ? 0.42 : mode === 'synth' ? 0.28 : 0.34;
-
-  // Sub-bass: deep rumble rising near the central black hole
-  const subBase = mode === 'cinematic' ? 0.11 : 0.03;
-  const subBassGain = clamp(
-    subBase + bh * (mode === 'cinematic' ? 0.34 : 0.26) + lowHullDanger * 0.08,
-    0,
-    0.45,
-  );
-  const subBassFreqHz = clamp(54 - bh * 16 - lowHullDanger * 4, 34, 60);
-
-  // Atmosphere (filtered cosmic wind / solar shimmer)
-  const atmosphereGain = clamp(0.02 + sun * 0.055 + bh * 0.025, 0.01, 0.095);
-  const atmosphereFreqHz = clamp(520 + sun * 1550 - bh * 260, 220, 2400);
-
-  // Subtle gravitational detune near black hole
-  const detuneCents = bh * (mode === 'cinematic' ? 18 : 13) + lowHullDanger * 6;
-
-  // Melodic note interval & level
-  let noteIntervalSec: number;
-  let noteGain: number;
-  if (mode === 'ambient') {
-    // Slow & sparse; stretches further near black hole (time dilation)
-    noteIntervalSec = clamp(3.0 + bh * 1.8 - sun * 0.55 - combat * 0.35, 1.8, 5.2);
-    noteGain = 0.22 + sun * 0.06;
-  } else if (mode === 'synth') {
-    // Responsive arpeggio that accelerates during combat
-    noteIntervalSec = clamp(1.85 - combat * 1.15 + bh * 0.7 - lowHullDanger * 0.25, 0.48, 2.8);
-    noteGain = 0.21 + combat * 0.09;
-  } else {
-    // Cinematic: deliberate, expressive swells
-    noteIntervalSec = clamp(3.8 + bh * 1.6 - sun * 0.5, 2.4, 5.8);
-    noteGain = 0.24 + sun * 0.05;
+  if (snapshot.gameOver) {
+    masterGain *= 0.3;
   }
 
-  // Low pulse: heartbeat when hull is critical, or soft synth bass pulse in Mode B during combat
+  // Tone brightness & echo color: brighter near suns, darker/deeper near black hole or docked
+  const noteFilterHz = clamp(
+    1450 + sun * 1400 - bh * 620 - shieldDown * 220 - (snapshot.docked ? 350 : 0),
+    550,
+    3200,
+  );
+  const echoCutoffHz = clamp(
+    1500 + sun * 1000 - bh * 550 - (snapshot.docked ? 300 : 0),
+    700,
+    2800,
+  );
+  const echoFeedback = clamp(
+    (mode === 'synth' ? 0.28 : 0.36) + bh * 0.1 - combat * 0.06,
+    0.2,
+    0.48,
+  );
+
+  // Very subtle gravitational pitch drift near black hole (kept musical)
+  const detuneCents = bh * 9 + lowHullDanger * 4;
+
+  // Melodic note cadence & level
+  let noteIntervalSec: number;
+  let noteGain: number;
+  let bassIntervalSec: number;
+  let bassGain: number;
+
+  if (mode === 'ambient') {
+    // Sparse crystalline notes + occasional soft round bass note
+    noteIntervalSec = clamp(2.1 + bh * 1.4 - sun * 0.55 - combat * 0.25, 1.2, 3.9);
+    noteGain = 0.34 + sun * 0.08;
+    bassIntervalSec = clamp(6.8 + bh * 1.6 - sun * 0.8, 4.8, 9.2);
+    bassGain = 0.2 + bh * 0.14;
+  } else if (mode === 'synth') {
+    // Light arpeggio phrases accelerating gently in combat
+    noteIntervalSec = clamp(1.35 - combat * 0.78 + bh * 0.55 - sun * 0.18, 0.38, 2.1);
+    noteGain = 0.3 + combat * 0.09;
+    bassIntervalSec = clamp(4.8 - combat * 1.6 + bh * 1.0, 2.8, 6.4);
+    bassGain = 0.18 + bh * 0.12 + combat * 0.06;
+  } else {
+    // Cinematic: rolled felt-piano chords + expressive isolated notes
+    noteIntervalSec = clamp(2.7 + bh * 1.4 - sun * 0.5, 1.8, 4.5);
+    noteGain = 0.32 + sun * 0.07;
+    bassIntervalSec = clamp(5.2 + bh * 1.8 - sun * 0.7, 3.8, 7.6);
+    bassGain = 0.28 + bh * 0.14;
+  }
+
+  // Soft detached low pulse: heartbeat on critical hull or subtle bass pulse in Mode B combat
   let pulseGain = 0;
   let pulseIntervalSec = 1.2;
   if (lowHullDanger > 0.1 && !snapshot.docked && !snapshot.inHomeScreen && !snapshot.gameOver) {
     pulseGain = 0.14 + lowHullDanger * 0.16;
     pulseIntervalSec = clamp(1.05 - lowHullDanger * 0.35, 0.62, 1.1);
   } else if (mode === 'synth' && combat > 0.22 && !snapshot.docked && !snapshot.inHomeScreen) {
-    pulseGain = clamp((combat - 0.15) * 0.22, 0, 0.2);
-    pulseIntervalSec = clamp(0.75 - combat * 0.25, 0.42, 0.8);
+    pulseGain = clamp((combat - 0.15) * 0.2, 0, 0.18);
+    pulseIntervalSec = clamp(0.76 - combat * 0.26, 0.42, 0.8);
   }
 
   return {
     masterGain,
-    padGain,
-    padCutoffHz,
-    subBassGain,
-    subBassFreqHz,
-    atmosphereGain,
-    atmosphereFreqHz,
-    detuneCents,
+    echoCutoffHz,
+    echoFeedback,
+    noteFilterHz,
     noteIntervalSec,
     noteGain,
+    bassIntervalSec,
+    bassGain,
+    detuneCents,
     pulseGain,
     pulseIntervalSec,
     scaleKind,
@@ -400,16 +404,6 @@ export function computeMusicTargets(
 interface MusicGraph {
   ctx: AudioContext;
   musicGain: GainNode;
-  padOscs: [OscillatorNode, OscillatorNode, OscillatorNode];
-  padFilter: BiquadFilterNode;
-  padGain: GainNode;
-  padLfo: OscillatorNode;
-  padLfoGain: GainNode;
-  subOsc: OscillatorNode;
-  subGain: GainNode;
-  atmoSource: AudioBufferSourceNode | null;
-  atmoFilter: BiquadFilterNode;
-  atmoGain: GainNode;
   echoInput: GainNode;
   delayL: DelayNode;
   delayR: DelayNode;
@@ -430,8 +424,10 @@ export class MusicEngine {
   private currentScale: MusicScaleKind = 'lydian';
   private chordTimer = 0;
   private nextChordDuration = 12;
-  private noteTimer = 1.2;
+  private noteTimer = 0.4;
+  private bassTimer = 1.6;
   private pulseTimer = 0.6;
+  private synthPhraseLeft = 0;
   private paramUpdateElapsed = 0;
   private lastTargets: MusicTargets;
 
@@ -478,11 +474,23 @@ export class MusicEngine {
     }
 
     this.ensureStarted();
-    if (changed && this.graph) {
-      this.applyModeWaveforms();
-      // Gently refresh chord on mode switch for immediate audible feedback
-      this.applyChordFrequencies(this.currentScale, this.chordIndex, 0.45);
-      this.noteTimer = Math.min(this.noteTimer, 0.5);
+    if (changed) {
+      this.synthPhraseLeft = 0;
+      // Trigger a fresh note soon so switching modes gives immediate feedback
+      this.noteTimer = Math.min(this.noteTimer, 0.25);
+      this.bassTimer = Math.min(this.bassTimer, 0.7);
+      if (this.graph) {
+        const now = this.graph.ctx.currentTime;
+        try {
+          this.graph.musicGain.gain.setTargetAtTime(
+            this.suspended ? 0 : this.lastTargets.masterGain,
+            now,
+            0.25,
+          );
+        } catch {
+          // Ignore Web Audio errors.
+        }
+      }
     }
   }
 
@@ -515,25 +523,25 @@ export class MusicEngine {
     try {
       const now = ctx.currentTime;
       const musicGain = ctx.createGain();
-      musicGain.gain.setValueAtTime(0.0001, now);
+      musicGain.gain.setValueAtTime(this.lastTargets.masterGain, now);
       musicGain.connect(ctx.destination);
 
-      // Stereo-ish ping-pong echo bus (lightweight alternative to ConvolverNode)
+      // Lightweight ping-pong cosmic echo bus (zero continuous oscillators or drone)
       const echoInput = ctx.createGain();
-      echoInput.gain.value = 0.55;
+      echoInput.gain.value = 0.6;
       const delayL = ctx.createDelay(1.5);
-      delayL.delayTime.value = 0.37;
+      delayL.delayTime.value = 0.38;
       const delayR = ctx.createDelay(1.5);
-      delayR.delayTime.value = 0.53;
+      delayR.delayTime.value = 0.57;
       const feedbackL = ctx.createGain();
-      feedbackL.gain.value = 0.32;
+      feedbackL.gain.value = 0.34;
       const feedbackR = ctx.createGain();
-      feedbackR.gain.value = 0.28;
+      feedbackR.gain.value = 0.3;
       const echoFilter = ctx.createBiquadFilter();
       echoFilter.type = 'lowpass';
-      echoFilter.frequency.value = 2100;
+      echoFilter.frequency.setValueAtTime(1600, now);
       const echoOutput = ctx.createGain();
-      echoOutput.gain.value = 0.42;
+      echoOutput.gain.value = 0.48;
 
       echoInput.connect(delayL);
       echoInput.connect(delayR);
@@ -547,82 +555,9 @@ export class MusicEngine {
       delayR.connect(feedbackR);
       feedbackR.connect(delayL);
 
-      // Harmonic Pad Bus (3 persistent voices)
-      const padFilter = ctx.createBiquadFilter();
-      padFilter.type = 'lowpass';
-      padFilter.frequency.setValueAtTime(480, now);
-      padFilter.Q.value = 0.7;
-
-      const padGain = ctx.createGain();
-      padGain.gain.setValueAtTime(0.3, now);
-      padFilter.connect(padGain);
-      padGain.connect(musicGain);
-      padGain.connect(echoInput);
-
-      // Subtle slow LFO breathing on pad filter
-      const padLfo = ctx.createOscillator();
-      padLfo.type = 'sine';
-      padLfo.frequency.value = 0.09;
-      const padLfoGain = ctx.createGain();
-      padLfoGain.gain.value = 70;
-      padLfo.connect(padLfoGain);
-      padLfoGain.connect(padFilter.frequency);
-
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const osc3 = ctx.createOscillator();
-      osc1.connect(padFilter);
-      osc2.connect(padFilter);
-      osc3.connect(padFilter);
-
-      // Sub-bass drone (black hole proximity)
-      const subOsc = ctx.createOscillator();
-      subOsc.type = 'sine';
-      subOsc.frequency.setValueAtTime(48, now);
-      const subGain = ctx.createGain();
-      subGain.gain.setValueAtTime(0.02, now);
-      subOsc.connect(subGain);
-      subGain.connect(musicGain);
-
-      // Filtered atmospheric noise (solar wind / void texture)
-      const atmoFilter = ctx.createBiquadFilter();
-      atmoFilter.type = 'bandpass';
-      atmoFilter.frequency.setValueAtTime(600, now);
-      atmoFilter.Q.value = 1.4;
-      const atmoGain = ctx.createGain();
-      atmoGain.gain.setValueAtTime(0.02, now);
-      atmoFilter.connect(atmoGain);
-      atmoGain.connect(musicGain);
-
-      let atmoSource: AudioBufferSourceNode | null = null;
-      const noiseBuf = this.audioProvider.getNoiseBuffer();
-      if (noiseBuf) {
-        atmoSource = ctx.createBufferSource();
-        atmoSource.buffer = noiseBuf;
-        atmoSource.loop = true;
-        atmoSource.connect(atmoFilter);
-        atmoSource.start(now);
-      }
-
-      osc1.start(now);
-      osc2.start(now);
-      osc3.start(now);
-      padLfo.start(now);
-      subOsc.start(now);
-
       this.graph = {
         ctx,
         musicGain,
-        padOscs: [osc1, osc2, osc3],
-        padFilter,
-        padGain,
-        padLfo,
-        padLfoGain,
-        subOsc,
-        subGain,
-        atmoSource,
-        atmoFilter,
-        atmoGain,
         echoInput,
         delayL,
         delayR,
@@ -631,9 +566,6 @@ export class MusicEngine {
         echoFilter,
         echoOutput,
       };
-
-      this.applyModeWaveforms();
-      this.applyChordFrequencies(this.currentScale, this.chordIndex, 0.05);
     } catch {
       this.graph = null;
     }
@@ -652,44 +584,49 @@ export class MusicEngine {
       return;
     }
 
-    // Throttle smooth parameter updates (~5 Hz)
+    // Throttle smooth bus parameter updates (~5 Hz)
     this.paramUpdateElapsed += safeDt;
     if (this.paramUpdateElapsed >= 0.2) {
       this.paramUpdateElapsed = 0;
       const targets = computeMusicTargets(this.mode, snapshot);
-      const scaleChanged = targets.scaleKind !== this.currentScale;
       this.currentScale = targets.scaleKind;
       this.lastTargets = targets;
       this.applyTargets(targets);
-      if (scaleChanged) {
-        this.applyChordFrequencies(this.currentScale, this.chordIndex, 1.8);
-      }
     }
 
-    // Don't spawn new melodic/pulse events while paused
+    // Do not spawn new notes while paused
     if (snapshot.paused) {
       return;
     }
 
-    // Chord progression (Markov, never repeats identically)
+    // Harmonic root evolution (Markov, never repeats identically)
     this.chordTimer += safeDt;
     if (this.chordTimer >= this.nextChordDuration) {
       this.chordTimer = 0;
-      this.nextChordDuration = 10 + this.rng() * 8;
+      this.nextChordDuration = 9 + this.rng() * 8;
       this.chordIndex = pickNextChordIndex(this.chordIndex, this.rng);
-      this.applyChordFrequencies(this.currentScale, this.chordIndex, 2.0);
     }
 
-    // Generative melodic voice
+    // Primary melodic note voice
     this.noteTimer -= safeDt;
     if (this.noteTimer <= 0) {
-      const baseInterval = this.lastTargets.noteIntervalSec;
-      const jitter = this.mode === 'synth' ? 0.75 + this.rng() * 0.5 : 0.65 + this.rng() * 0.75;
-      this.noteTimer = Math.max(0.35, baseInterval * jitter);
       this.triggerMelodicNote(snapshot);
+      this.noteTimer = this.computeNextNoteDelay();
     }
 
-    // Optional low pulse (critical hull heartbeat or synth combat pulse)
+    // Soft grounded bass note (Mode A/B) or rolled felt-piano chord (Mode C)
+    this.bassTimer -= safeDt;
+    if (this.bassTimer <= 0) {
+      const baseBass = this.lastTargets.bassIntervalSec;
+      this.bassTimer = Math.max(2.4, baseBass * (0.8 + this.rng() * 0.45));
+      if (this.mode === 'cinematic') {
+        this.triggerRolledChord(snapshot);
+      } else {
+        this.triggerSoftBassNote(snapshot);
+      }
+    }
+
+    // Optional soft pulse (critical hull heartbeat or synth combat pulse)
     if (this.lastTargets.pulseGain > 0.005) {
       this.pulseTimer -= safeDt;
       if (this.pulseTimer <= 0) {
@@ -704,103 +641,111 @@ export class MusicEngine {
     const g = this.graph;
     this.graph = null;
     try {
-      for (const osc of g.padOscs) {
-        osc.stop();
-        osc.disconnect();
-      }
-      g.padLfo.stop();
-      g.padLfo.disconnect();
-      g.subOsc.stop();
-      g.subOsc.disconnect();
-      if (g.atmoSource) {
-        g.atmoSource.stop();
-        g.atmoSource.disconnect();
-      }
       g.musicGain.disconnect();
+      g.echoInput.disconnect();
+      g.echoOutput.disconnect();
     } catch {
       // Ignore Web Audio cleanup errors.
     }
   }
 
-  private applyModeWaveforms(): void {
-    if (!this.graph) return;
-    const [osc1, osc2, osc3] = this.graph.padOscs;
-    if (this.mode === 'ambient') {
-      osc1.type = 'sine';
-      osc2.type = 'triangle';
-      osc3.type = 'sine';
-      this.graph.padLfo.frequency.value = 0.07;
-      this.graph.padLfoGain.gain.value = 60;
-      this.graph.echoOutput.gain.value = 0.48;
-    } else if (this.mode === 'synth') {
-      osc1.type = 'triangle';
-      osc2.type = 'sawtooth';
-      osc3.type = 'sine';
-      this.graph.padLfo.frequency.value = 0.14;
-      this.graph.padLfoGain.gain.value = 95;
-      this.graph.echoOutput.gain.value = 0.36;
-    } else if (this.mode === 'cinematic') {
-      osc1.type = 'triangle';
-      osc2.type = 'triangle';
-      osc3.type = 'sine';
-      this.graph.padLfo.frequency.value = 0.05;
-      this.graph.padLfoGain.gain.value = 110;
-      this.graph.echoOutput.gain.value = 0.52;
+  private computeNextNoteDelay(): number {
+    const base = this.lastTargets.noteIntervalSec;
+    if (this.mode === 'synth') {
+      // Short 2-4 note arpeggio phrases separated by calm breathing pauses
+      if (this.synthPhraseLeft <= 0) {
+        this.synthPhraseLeft = 1 + Math.floor(this.rng() * 3);
+        return Math.max(0.7, base * (1.25 + this.rng() * 0.9));
+      }
+      this.synthPhraseLeft -= 1;
+      return Math.max(0.24, base * (0.45 + this.rng() * 0.35));
     }
-  }
-
-  private applyChordFrequencies(
-    scaleKind: MusicScaleKind,
-    chordIndex: number,
-    glideSec: number,
-  ): void {
-    if (!this.graph) return;
-    const chord = getChordForScale(scaleKind, chordIndex);
-    const now = this.graph.ctx.currentTime;
-    const [osc1, osc2, osc3] = this.graph.padOscs;
-    const f1 = midiToHz(chord.rootMidi + chord.voicing[0]);
-    const f2 = midiToHz(chord.rootMidi + chord.voicing[1]);
-    const f3 = midiToHz(chord.rootMidi + chord.voicing[2]);
-    try {
-      osc1.frequency.setTargetAtTime(f1, now, glideSec);
-      osc2.frequency.setTargetAtTime(f2, now, glideSec);
-      osc3.frequency.setTargetAtTime(f3, now, glideSec);
-    } catch {
-      // Ignore Web Audio errors.
-    }
+    return Math.max(0.65, base * (0.65 + this.rng() * 0.75));
   }
 
   private applyTargets(targets: MusicTargets): void {
     if (!this.graph) return;
     const now = this.graph.ctx.currentTime;
-    const tc = 0.9;
     try {
       this.graph.musicGain.gain.setTargetAtTime(
         this.suspended ? 0 : targets.masterGain,
         now,
-        0.5,
+        0.4,
       );
-      this.graph.padGain.gain.setTargetAtTime(targets.padGain, now, tc);
-      this.graph.padFilter.frequency.setTargetAtTime(targets.padCutoffHz, now, tc);
-      this.graph.subGain.gain.setTargetAtTime(targets.subBassGain, now, tc);
-      this.graph.subOsc.frequency.setTargetAtTime(targets.subBassFreqHz, now, 1.2);
-      this.graph.atmoGain.gain.setTargetAtTime(targets.atmosphereGain, now, tc);
-      this.graph.atmoFilter.frequency.setTargetAtTime(targets.atmosphereFreqHz, now, tc);
+      this.graph.echoFilter.frequency.setTargetAtTime(targets.echoCutoffHz, now, 0.9);
+      this.graph.feedbackL.gain.setTargetAtTime(targets.echoFeedback, now, 0.9);
+      this.graph.feedbackR.gain.setTargetAtTime(targets.echoFeedback * 0.88, now, 0.9);
+    } catch {
+      // Ignore Web Audio errors.
+    }
+  }
 
-      // Gentle spread + gravitational detune
-      const detune = targets.detuneCents;
-      this.graph.padOscs[0].detune.setTargetAtTime(-4 - detune * 0.5, now, tc);
-      this.graph.padOscs[1].detune.setTargetAtTime(5 + detune, now, tc);
-      this.graph.padOscs[2].detune.setTargetAtTime(-3 - detune * 0.7, now, tc);
+  private playEnvelopedNote(opts: {
+    freqHz: number;
+    type: OscillatorType;
+    peakGain: number;
+    attackSec: number;
+    durationSec: number;
+    filterHz: number;
+    delaySec?: number;
+    echoSend?: number;
+    shimmerRatio?: number;
+  }): void {
+    if (!this.graph) return;
+    const ctx = this.graph.ctx;
+    const start = ctx.currentTime + (opts.delaySec ?? 0);
+
+    try {
+      const osc = ctx.createOscillator();
+      osc.type = opts.type;
+      osc.frequency.setValueAtTime(Math.max(28, opts.freqHz), start);
+      if (this.lastTargets.detuneCents > 0.5) {
+        osc.detune.setValueAtTime((this.rng() * 2 - 1) * this.lastTargets.detuneCents, start);
+      }
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.max(120, opts.filterHz), start);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, start);
+      env.gain.linearRampToValueAtTime(opts.peakGain, start + opts.attackSec);
+      env.gain.exponentialRampToValueAtTime(0.0001, start + opts.durationSec);
+
+      osc.connect(filter);
+      filter.connect(env);
+      env.connect(this.graph.musicGain);
+
+      if ((opts.echoSend ?? 1) > 0) {
+        env.connect(this.graph.echoInput);
+      }
+
+      osc.start(start);
+      osc.stop(start + opts.durationSec + 0.06);
+
+      // Optional gentle bell overtone (pure sine at octave or fifth, very quiet)
+      if (opts.shimmerRatio && opts.shimmerRatio > 0) {
+        const over = ctx.createOscillator();
+        const overGain = ctx.createGain();
+        over.type = 'sine';
+        over.frequency.setValueAtTime(opts.freqHz * 2, start);
+        const overPeak = opts.peakGain * opts.shimmerRatio;
+        const overDur = opts.durationSec * 0.65;
+        overGain.gain.setValueAtTime(0.0001, start);
+        overGain.gain.linearRampToValueAtTime(overPeak, start + opts.attackSec * 0.8);
+        overGain.gain.exponentialRampToValueAtTime(0.0001, start + overDur);
+        over.connect(overGain);
+        overGain.connect(this.graph.musicGain);
+        overGain.connect(this.graph.echoInput);
+        over.start(start);
+        over.stop(start + overDur + 0.05);
+      }
     } catch {
       // Ignore Web Audio errors.
     }
   }
 
   private triggerMelodicNote(snapshot: MusicContextSnapshot): void {
-    if (!this.graph) return;
-    const ctx = this.graph.ctx;
-    const now = ctx.currentTime;
     const freq = pickMelodicNoteHz(
       this.currentScale,
       this.chordIndex,
@@ -808,52 +753,83 @@ export class MusicEngine {
       snapshot.blackHoleProximity,
       this.rng,
     );
+    const vel = 0.75 + this.rng() * 0.35;
+    const peak = this.lastTargets.noteGain * vel;
 
-    try {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
+    if (this.mode === 'ambient') {
+      // Crystalline space bell: pure sine + gentle sun-reactive octave shimmer
+      this.playEnvelopedNote({
+        freqHz: freq,
+        type: 'sine',
+        peakGain: peak,
+        attackSec: 0.07,
+        durationSec: 2.8 + this.rng() * 1.5,
+        filterHz: this.lastTargets.noteFilterHz,
+        shimmerRatio: 0.14 + snapshot.sunProximity * 0.14,
+      });
+    } else if (this.mode === 'synth') {
+      // Soft plucked kalimba / electric harp tone
+      this.playEnvelopedNote({
+        freqHz: freq,
+        type: 'triangle',
+        peakGain: peak,
+        attackSec: 0.015,
+        durationSec: 0.95 + this.rng() * 0.65,
+        filterHz: this.lastTargets.noteFilterHz * 0.95,
+        shimmerRatio: 0.08 + snapshot.sunProximity * 0.1,
+      });
+    } else {
+      // Cinematic: soft expressive high/mid note
+      this.playEnvelopedNote({
+        freqHz: freq,
+        type: 'sine',
+        peakGain: peak * 0.9,
+        attackSec: 0.1,
+        durationSec: 3.4 + this.rng() * 1.5,
+        filterHz: this.lastTargets.noteFilterHz * 0.85,
+        shimmerRatio: 0.1 + snapshot.sunProximity * 0.12,
+      });
+    }
+  }
 
-      let attack = 0.08;
-      let duration = 2.6;
-      if (this.mode === 'ambient') {
-        osc.type = 'sine';
-        filter.frequency.value = 1800 + snapshot.sunProximity * 1400;
-        attack = 0.12;
-        duration = 2.8 + this.rng() * 1.4;
-      } else if (this.mode === 'synth') {
-        osc.type = 'triangle';
-        filter.frequency.value = 1200 + snapshot.combatIntensity * 1200 + snapshot.sunProximity * 800;
-        attack = 0.018;
-        duration = 0.85 + this.rng() * 0.65;
-      } else {
-        // cinematic warm swell
-        osc.type = 'triangle';
-        filter.frequency.value = 1000 + snapshot.sunProximity * 1100;
-        attack = 0.45;
-        duration = 3.2 + this.rng() * 1.5;
-      }
+  private triggerSoftBassNote(snapshot: MusicContextSnapshot): void {
+    const chord = getChordForScale(this.currentScale, this.chordIndex);
+    // Drop an octave deeper when approaching the central black hole
+    const bassMidi = clamp(
+      chord.rootMidi - (snapshot.blackHoleProximity > 0.45 ? 12 : 0),
+      28,
+      52,
+    );
+    this.playEnvelopedNote({
+      freqHz: midiToHz(bassMidi),
+      type: 'sine',
+      peakGain: this.lastTargets.bassGain * (0.85 + this.rng() * 0.25),
+      attackSec: 0.65,
+      durationSec: 3.8 + snapshot.blackHoleProximity * 1.8,
+      filterHz: 420 + snapshot.sunProximity * 260,
+      echoSend: 0,
+    });
+  }
 
-      osc.frequency.setValueAtTime(freq, now);
-      if (this.lastTargets.detuneCents > 1) {
-        osc.detune.setValueAtTime((this.rng() * 2 - 1) * this.lastTargets.detuneCents, now);
-      }
+  private triggerRolledChord(snapshot: MusicContextSnapshot): void {
+    const chord = getChordForScale(this.currentScale, this.chordIndex);
+    const octaveShift = snapshot.blackHoleProximity > 0.5 ? -12 : snapshot.sunProximity > 0.5 ? 12 : 0;
+    const baseMidi = clamp(chord.rootMidi + octaveShift, 31, 64);
+    const strumStep = 0.22 + snapshot.blackHoleProximity * 0.12;
 
-      const peak = this.lastTargets.noteGain * (0.75 + this.rng() * 0.35);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(peak, now + attack);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.graph.musicGain);
-      gain.connect(this.graph.echoInput);
-
-      osc.start(now);
-      osc.stop(now + duration + 0.05);
-    } catch {
-      // Ignore Web Audio errors.
+    for (let i = 0; i < chord.voicing.length; i++) {
+      const midi = clamp(baseMidi + chord.voicing[i], 31, 84);
+      const isRoot = i === 0;
+      this.playEnvelopedNote({
+        freqHz: midiToHz(midi),
+        type: isRoot ? 'sine' : 'triangle',
+        peakGain: this.lastTargets.bassGain * (isRoot ? 0.85 : 0.55),
+        attackSec: isRoot ? 0.14 : 0.08,
+        durationSec: 3.6 + this.rng() * 1.4,
+        filterHz: isRoot ? 550 : this.lastTargets.noteFilterHz * 0.72,
+        delaySec: i * strumStep,
+        echoSend: isRoot ? 0 : 1,
+      });
     }
   }
 
@@ -868,7 +844,7 @@ export class MusicEngine {
       osc.type = isSynthCombat ? 'triangle' : 'sine';
       const startHz = isSynthCombat ? 110 : 72;
       const endHz = isSynthCombat ? 55 : 40;
-      const dur = isSynthCombat ? 0.24 : 0.36;
+      const dur = isSynthCombat ? 0.22 : 0.34;
 
       osc.frequency.setValueAtTime(startHz, now);
       osc.frequency.exponentialRampToValueAtTime(endHz, now + dur);

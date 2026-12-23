@@ -267,17 +267,17 @@ test('extractMusicSnapshot and computeMusicTargets adapt to void, sun, black hol
   assert.equal(voidTargets.scaleKind, 'lydian');
   assert.equal(voidTargets.pulseGain, 0);
 
-  // 2. Near a sun -> brighter cutoff & higher atmosphere frequency
+  // 2. Near a sun -> brighter note filter & echo cutoff
   const sunState = createTestState({
     player: { position: { x: 6250, y: 0 }, solarScoopActive: true },
   });
   const sunSnap = extractMusicSnapshot(sunState, [bh, sun], { inHomeScreen: false, paused: false });
   assert.ok(sunSnap.sunProximity >= 0.85);
   const sunTargets = computeMusicTargets('ambient', sunSnap);
-  assert.ok(sunTargets.padCutoffHz > voidTargets.padCutoffHz);
-  assert.ok(sunTargets.atmosphereFreqHz > voidTargets.atmosphereFreqHz);
+  assert.ok(sunTargets.noteFilterHz > voidTargets.noteFilterHz);
+  assert.ok(sunTargets.echoCutoffHz > voidTargets.echoCutoffHz);
 
-  // 3. Near central black hole -> phrygian scale, stronger sub-bass, detune, slower notes
+  // 3. Near central black hole -> phrygian scale, stronger bass, subtle detune, slower notes
   const bhState = createTestState({
     player: { position: { x: 450, y: 0 } },
   });
@@ -285,8 +285,8 @@ test('extractMusicSnapshot and computeMusicTargets adapt to void, sun, black hol
   assert.ok(bhSnap.blackHoleProximity > 0.8);
   const bhTargets = computeMusicTargets('cinematic', bhSnap);
   assert.equal(bhTargets.scaleKind, 'phrygian');
-  assert.ok(bhTargets.subBassGain > voidTargets.subBassGain);
-  assert.ok(bhTargets.detuneCents > 10);
+  assert.ok(bhTargets.bassGain > voidTargets.bassGain);
+  assert.ok(bhTargets.detuneCents > 5);
   assert.ok(bhTargets.noteIntervalSec > voidTargets.noteIntervalSec);
 
   // 4. Low hull -> minor_tense scale & heartbeat pulse
@@ -308,7 +308,8 @@ test('extractMusicSnapshot and computeMusicTargets adapt to void, sun, black hol
   // 6. Off mode -> completely silent
   const offTargets = computeMusicTargets('off', combatSnap);
   assert.equal(offTargets.masterGain, 0);
-  assert.equal(offTargets.padGain, 0);
+  assert.equal(offTargets.noteGain, 0);
+  assert.equal(offTargets.bassGain, 0);
 
   // 7. MusicEngine works safely headless in Node without Web Audio
   const sound = new SoundEngine(false);
