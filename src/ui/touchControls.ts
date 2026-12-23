@@ -17,9 +17,7 @@ export interface TouchControlsCallbacks {
   onWarpDash: () => void;
   onEmpNova: () => void;
   onDockClick: () => void;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
-  onToggleGalaxyView: () => void;
+  onRecenterShip: () => void;
 }
 
 export interface TouchHudUpdate {
@@ -34,7 +32,6 @@ export interface TouchHudUpdate {
   empLowEnergy: boolean;
   canDock: boolean;
   docked: boolean;
-  isGalaxyView: boolean;
 }
 
 const MOVE_DEADZONE = 0.12;
@@ -139,9 +136,7 @@ export class TouchControlsController {
   private readonly empSubEl: HTMLElement;
   private readonly dockBtn: HTMLButtonElement;
 
-  private readonly zoomInBtn: HTMLButtonElement;
-  private readonly zoomOutBtn: HTMLButtonElement;
-  private readonly galaxyBtn: HTMLButtonElement;
+  private readonly recenterBtn: HTMLButtonElement;
 
   private mode: TouchMode;
   private hudVisible = false;
@@ -163,10 +158,8 @@ export class TouchControlsController {
     root.className = 'touch-controls-layer is-hidden';
     root.setAttribute('aria-hidden', 'true');
     root.innerHTML = `
-      <div class="touch-zoom-cluster" role="group" aria-label="Zoom">
-        <button type="button" class="touch-zoom-btn touch-zoom-in" aria-label="Zoom avant">+</button>
-        <button type="button" class="touch-zoom-btn touch-zoom-out" aria-label="Zoom arrière">−</button>
-        <button type="button" class="touch-zoom-btn touch-zoom-galaxy" aria-label="Vue galaxie">GAL</button>
+      <div class="touch-zoom-cluster" role="group" aria-label="Caméra">
+        <button type="button" class="touch-zoom-btn touch-recenter-btn" aria-label="Recentrer sur le vaisseau">⌖</button>
       </div>
 
       <button type="button" class="touch-btn touch-btn-dock is-hidden" aria-label="Arrimer ou décoller">ARRIMER</button>
@@ -216,9 +209,7 @@ export class TouchControlsController {
     this.empSubEl = queryRequired<HTMLElement>(this.empBtn, '.touch-btn-sub');
     this.dockBtn = queryRequired<HTMLButtonElement>(root, '.touch-btn-dock');
 
-    this.zoomInBtn = queryRequired<HTMLButtonElement>(root, '.touch-zoom-in');
-    this.zoomOutBtn = queryRequired<HTMLButtonElement>(root, '.touch-zoom-out');
-    this.galaxyBtn = queryRequired<HTMLButtonElement>(root, '.touch-zoom-galaxy');
+    this.recenterBtn = queryRequired<HTMLButtonElement>(root, '.touch-recenter-btn');
 
     this.bindJoystick(this.leftBase, this.leftThumb, this.leftJoy, MOVE_DEADZONE);
     this.bindJoystick(this.rightBase, this.rightThumb, this.rightJoy, AIM_DEADZONE);
@@ -227,9 +218,7 @@ export class TouchControlsController {
     this.bindTapButton(this.warpBtn, () => this.callbacks.onWarpDash());
     this.bindTapButton(this.empBtn, () => this.callbacks.onEmpNova());
     this.bindTapButton(this.dockBtn, () => this.callbacks.onDockClick());
-    this.bindTapButton(this.zoomInBtn, () => this.callbacks.onZoomIn());
-    this.bindTapButton(this.zoomOutBtn, () => this.callbacks.onZoomOut());
-    this.bindTapButton(this.galaxyBtn, () => this.callbacks.onToggleGalaxyView());
+    this.bindTapButton(this.recenterBtn, () => this.callbacks.onRecenterShip());
 
     this.bindGlobalSafetyListeners();
     this.syncVisibility();
@@ -284,9 +273,6 @@ export class TouchControlsController {
     this.dockBtn.classList.toggle('is-hidden', !showDock);
     this.dockBtn.classList.toggle('is-docked', state.docked);
     setTextIfChanged(this.dockBtn, state.docked ? 'DÉCOLLER' : 'ARRIMER');
-
-    this.galaxyBtn.classList.toggle('is-active', state.isGalaxyView);
-    setTextIfChanged(this.galaxyBtn, state.isGalaxyView ? '⌖' : 'GAL');
   }
 
   public clear(): void {

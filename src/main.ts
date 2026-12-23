@@ -502,10 +502,7 @@ async function main(): Promise<void> {
     onWarpDash: handleWarpDash,
     onEmpNova: handleEmpNova,
     onDockClick: tryDockOrUndock,
-    onZoomIn: () => camera.zoomByFactor(1.25),
-    onZoomOut: () => camera.zoomByFactor(0.8),
-    onToggleGalaxyView: () =>
-      camera.toggleGalaxyView(app.screen.width, app.screen.height, gameState.player.position),
+    onRecenterShip: () => camera.recenterOnShip(gameState.player.position),
   });
   const syncTouchMode = (): void => {
     const active = touchControls.isActive();
@@ -530,7 +527,6 @@ async function main(): Promise<void> {
     onAnyKey: () => sound.unlock(),
     onTogglePerf: handleTogglePerf,
     onToggleMute: handleToggleMute,
-    onToggleMinimap: () => minimap.toggleMode(),
     onToggleInvincible: handleToggleInvincible,
     onWarpDash: handleWarpDash,
     onEmpNova: handleEmpNova,
@@ -820,7 +816,6 @@ async function main(): Promise<void> {
         empLowEnergy: empStats.unlocked && player.empCooldown <= 0 && !abilitiesFree && player.energy < empStats.energyCost,
         canDock: Boolean(dockStatus?.canDock),
         docked: Boolean(player.dockedStationId),
-        isGalaxyView: camera.isInGalaxyView(),
       });
 
       hudStatsElapsed += realDt;

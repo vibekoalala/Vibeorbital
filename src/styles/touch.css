@@ -253,13 +253,13 @@ body.in-home-screen .touch-controls-layer {
   display: none;
 }
 
-/* Compact Zoom Cluster (top-right) */
+/* Compact Recenter button (left of the radar card) */
 .touch-zoom-cluster {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
-  right: max(12px, env(safe-area-inset-right));
+  right: calc(min(148px, 32vw) + max(8px, env(safe-area-inset-right)) + 8px);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 8px;
   pointer-events: none;
 }
@@ -368,7 +368,7 @@ body.in-home-screen .touch-controls-layer {
   .touch-zoom-cluster {
     flex-direction: row;
     top: max(8px, env(safe-area-inset-top));
-    right: max(10px, env(safe-area-inset-right));
+    right: calc(min(148px, 32vw) + max(8px, env(safe-area-inset-right)) + 8px);
     gap: 6px;
   }
 }

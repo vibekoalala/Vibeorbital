@@ -4,7 +4,6 @@ export interface InputControllerCallbacks {
   onAnyKey?: () => void;
   onTogglePerf: () => void;
   onToggleMute: () => void;
-  onToggleMinimap: () => void;
   onToggleInvincible: () => void;
   onWarpDash: () => void;
   onEmpNova: () => void;
@@ -45,7 +44,6 @@ const PREVENT_DEFAULT_CODES = new Set([
   'ArrowDown',
   'ArrowLeft',
   'ArrowRight',
-  'Tab',
 ]);
 
 /**
@@ -219,9 +217,6 @@ export class InputController {
     }
 
     switch (e.code) {
-      case 'Tab':
-        this.callbacks.onToggleMinimap();
-        return;
       case 'KeyI':
         this.callbacks.onToggleInvincible();
         return;

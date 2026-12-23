@@ -52,8 +52,9 @@
 
 .minimap-canvas {
   display: block;
-  width: 100%;
-  height: auto;
+  width: 196px;
+  height: 196px;
+  margin: 0 auto;
   border-radius: 8px;
   background: rgba(4, 7, 16, 0.88);
   border: 1px solid rgba(160, 195, 255, 0.14);
@@ -90,8 +91,10 @@
   }
 
   .minimap-canvas {
-    max-height: 96px;
-    object-fit: contain;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    max-height: none;
   }
 
   .minimap-footer {

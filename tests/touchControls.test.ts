@@ -29,7 +29,6 @@ function createNoopInputCallbacks() {
   return {
     onTogglePerf() {},
     onToggleMute() {},
-    onToggleMinimap() {},
     onToggleInvincible() {},
     onWarpDash() {},
     onEmpNova() {},

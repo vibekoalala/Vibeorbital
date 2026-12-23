@@ -14,19 +14,14 @@ export interface MinimapCallbacks {
   onSetWaypoint: (wp: CustomWaypoint | null) => void;
 }
 
-type MinimapMode = 'local' | 'galaxy';
-
 const MINIMAP_SIZE = 196;
 /** Portée du radar local (u) : strictement inférieure à la distance de netteté capteur (`sharpDistance`). */
 export const MINIMAP_LOCAL_RANGE = 1100;
 const LOCAL_RANGE = MINIMAP_LOCAL_RANGE;
-const GALAXY_RANGE = 30000;
 const WAYPOINT_CLEAR_RADIUS_PX = 12;
 
 export class MinimapController {
   private readonly cardEl: HTMLElement;
-  private readonly titleEl: HTMLSpanElement;
-  private readonly toggleBtn: HTMLButtonElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly footerTextEl: HTMLSpanElement;
@@ -34,7 +29,6 @@ export class MinimapController {
   private readonly callbacks: MinimapCallbacks;
   private readonly dpr: number;
 
-  private mode: MinimapMode = 'local';
   private lastCenterX = 0;
   private lastCenterY = 0;
   private lastScale = (MINIMAP_SIZE * 0.5) / LOCAL_RANGE;
@@ -50,7 +44,6 @@ export class MinimapController {
     card.innerHTML = `
       <div class="minimap-header">
         <span class="minimap-title" id="minimap-title">Radar Local</span>
-        <button class="minimap-toggle-btn" id="minimap-toggle" type="button">[Tab]</button>
       </div>
       <canvas class="minimap-canvas" id="minimap-canvas"></canvas>
       <div class="minimap-footer">
@@ -60,27 +53,18 @@ export class MinimapController {
     `;
     document.body.appendChild(card);
 
-    this.titleEl = queryRequired<HTMLSpanElement>(card, '#minimap-title');
-    this.toggleBtn = queryRequired<HTMLButtonElement>(card, '#minimap-toggle');
     this.canvas = queryRequired<HTMLCanvasElement>(card, '#minimap-canvas');
     this.footerTextEl = queryRequired<HTMLSpanElement>(card, '#minimap-footer-text');
     this.clearBtn = queryRequired<HTMLButtonElement>(card, '#minimap-clear');
 
     this.canvas.width = MINIMAP_SIZE * this.dpr;
     this.canvas.height = MINIMAP_SIZE * this.dpr;
-    this.canvas.style.width = `${MINIMAP_SIZE}px`;
-    this.canvas.style.height = `${MINIMAP_SIZE}px`;
 
     const context = this.canvas.getContext('2d');
     if (!context) {
       throw new Error('Impossible d’initialiser le contexte 2D de la minicarte');
     }
     this.ctx = context;
-
-    this.toggleBtn.addEventListener('click', () => {
-      this.toggleMode();
-      this.toggleBtn.blur();
-    });
 
     this.clearBtn.addEventListener('click', () => {
       this.callbacks.onSetWaypoint(null);
@@ -112,17 +96,6 @@ export class MinimapController {
     });
   }
 
-  public toggleMode(): 'local' | 'galaxy' {
-    const next: MinimapMode = this.mode === 'local' ? 'galaxy' : 'local';
-    this.setMode(next);
-    return next;
-  }
-
-  public setMode(mode: 'local' | 'galaxy'): void {
-    this.mode = mode;
-    setTextIfChanged(this.titleEl, mode === 'local' ? 'Radar Local' : 'Carte Galaxie');
-  }
-
   public dispose(): void {
     this.cardEl.remove();
   }
@@ -130,10 +103,9 @@ export class MinimapController {
   public render(bodies: CelestialBody[], game: GameState): void {
     const ctx = this.ctx;
     const half = MINIMAP_SIZE * 0.5;
-    const range = this.mode === 'local' ? LOCAL_RANGE : GALAXY_RANGE;
-    const centerX = this.mode === 'local' ? game.player.position.x : 0;
-    const centerY = this.mode === 'local' ? game.player.position.y : 0;
-    const scale = (half - 5) / range;
+    const centerX = game.player.position.x;
+    const centerY = game.player.position.y;
+    const scale = (half - 5) / LOCAL_RANGE;
 
     this.lastCenterX = centerX;
     this.lastCenterY = centerY;
@@ -149,55 +121,29 @@ export class MinimapController {
     const now = performance.now();
     const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
 
-    // Paired wormhole dashed links in galaxy mode
-    if (this.mode === 'galaxy' && game.wormholes.length > 1) {
-      const seenPairs = new Map<string, { x: number; y: number }>();
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 1;
-      for (let i = 0; i < game.wormholes.length; i++) {
-        const wh = game.wormholes[i];
-        const first = seenPairs.get(wh.pairId);
-        if (!first) {
-          seenPairs.set(wh.pairId, { x: wh.position.x, y: wh.position.y });
-        } else {
-          ctx.strokeStyle = 'rgba(190, 150, 255, 0.28)';
-          ctx.beginPath();
-          ctx.moveTo(toMinimapX(first.x), toMinimapY(first.y));
-          ctx.lineTo(toMinimapX(wh.position.x), toMinimapY(wh.position.y));
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
+    // Asteroids
+    for (let i = 0; i < game.asteroids.length; i++) {
+      const ast = game.asteroids[i];
+      const mx = toMinimapX(ast.position.x);
+      const my = toMinimapY(ast.position.y);
+      if (mx < -4 || mx > MINIMAP_SIZE + 4 || my < -4 || my > MINIMAP_SIZE + 4) continue;
+      ctx.fillStyle = ast.rich ? '#56cfe1' : 'rgba(150, 165, 190, 0.45)';
+      ctx.beginPath();
+      ctx.arc(mx, my, ast.rich ? 2.0 : 1.3, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Asteroids (local mode only)
-    if (this.mode === 'local') {
-      for (let i = 0; i < game.asteroids.length; i++) {
-        const ast = game.asteroids[i];
-        const mx = toMinimapX(ast.position.x);
-        const my = toMinimapY(ast.position.y);
-        if (mx < -4 || mx > MINIMAP_SIZE + 4 || my < -4 || my > MINIMAP_SIZE + 4) continue;
-        ctx.fillStyle = ast.rich ? '#56cfe1' : 'rgba(150, 165, 190, 0.45)';
-        ctx.beginPath();
-        ctx.arc(mx, my, ast.rich ? 2.0 : 1.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Planets (local mode only)
-    if (this.mode === 'local') {
-      for (let i = 0; i < bodies.length; i++) {
-        const b = bodies[i];
-        if (b.type !== 'planet') continue;
-        const mx = toMinimapX(b.position.x);
-        const my = toMinimapY(b.position.y);
-        if (mx < -8 || mx > MINIMAP_SIZE + 8 || my < -8 || my > MINIMAP_SIZE + 8) continue;
-        ctx.fillStyle = toHexColor(b.color);
-        ctx.beginPath();
-        ctx.arc(mx, my, Math.max(2.2, Math.min(5.5, b.radius * scale)), 0, Math.PI * 2);
-        ctx.fill();
-      }
+    // Planets
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (b.type !== 'planet') continue;
+      const mx = toMinimapX(b.position.x);
+      const my = toMinimapY(b.position.y);
+      if (mx < -8 || mx > MINIMAP_SIZE + 8 || my < -8 || my > MINIMAP_SIZE + 8) continue;
+      ctx.fillStyle = toHexColor(b.color);
+      ctx.beginPath();
+      ctx.arc(mx, my, Math.max(2.2, Math.min(5.5, b.radius * scale)), 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Wormholes (hollow colored rings)
@@ -209,7 +155,7 @@ export class MinimapController {
       ctx.strokeStyle = toHexColor(wh.color);
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(mx, my, this.mode === 'local' ? 4.4 : 3.4, 0, Math.PI * 2);
+      ctx.arc(mx, my, 4.4, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -219,7 +165,7 @@ export class MinimapController {
       const mx = toMinimapX(st.position.x);
       const my = toMinimapY(st.position.y);
       if (mx < -6 || mx > MINIMAP_SIZE + 6 || my < -6 || my > MINIMAP_SIZE + 6) continue;
-      const size = this.mode === 'local' ? 3.2 : 2.6;
+      const size = 3.2;
       ctx.fillStyle = st.discovered ? '#80ed99' : '#4ea8de';
       ctx.fillRect(mx - size * 0.5, my - size * 0.5, size, size);
     }
@@ -234,7 +180,7 @@ export class MinimapController {
 
       if (b.type === 'sun') {
         const coreColor = toHexColor(b.color);
-        const r = this.mode === 'local' ? Math.max(4, Math.min(8.5, b.radius * scale)) : 3.6;
+        const r = Math.max(4, Math.min(8.5, b.radius * scale));
         ctx.fillStyle = 'rgba(255, 224, 115, 0.25)';
         ctx.beginPath();
         ctx.arc(mx, my, r * 1.9, 0, Math.PI * 2);
@@ -245,7 +191,7 @@ export class MinimapController {
         ctx.arc(mx, my, r, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        const r = this.mode === 'local' ? Math.max(5, Math.min(10, b.radius * scale)) : 4.8;
+        const r = Math.max(5, Math.min(10, b.radius * scale));
         ctx.fillStyle = '#04050a';
         ctx.strokeStyle = '#ff8c42';
         ctx.lineWidth = 1.8;
@@ -276,7 +222,7 @@ export class MinimapController {
         ctx.arc(mx, my, echoR * 0.85, 0, Math.PI * 2);
         ctx.fill();
       } else if (enemy.type === 'boss') {
-        const r = (this.mode === 'local' ? 4.0 : 3.4) + pulse * 1.3;
+        const r = 4.0 + pulse * 1.3;
         ctx.fillStyle = 'rgba(199, 125, 255, 0.28)';
         ctx.beginPath();
         ctx.arc(mx, my, r + 2.5, 0, Math.PI * 2);
@@ -289,7 +235,7 @@ export class MinimapController {
       } else {
         ctx.fillStyle = '#ff595e';
         ctx.beginPath();
-        ctx.arc(mx, my, this.mode === 'local' ? 2.1 : 1.6, 0, Math.PI * 2);
+        ctx.arc(mx, my, 2.1, 0, Math.PI * 2);
         ctx.fill();
       }
     }
