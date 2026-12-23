@@ -161,18 +161,26 @@ function createFrontierStarterStation(
 
   let vx: number;
   let vy: number;
+  let orbitRadius = bestR;
+  let orbitAngle = Math.atan2(bestY - bhY, bestX - bhX);
+  let orbitSpin: 1 | -1 = 1;
+
   if (anchorSun) {
-    // Orbit the anchor outer sun directly: using the total live gravitational field at bestX/bestY
-    // in sqrt(bestR * inwardAcc) conflates the local sun's strong pull with the galactic center,
-    // which would exceed galactic escape velocity and eject the station from the galaxy.
+    // Orbit the anchor outer sun in a retrograde orbit with station-keeping:
+    // 1. Retrograde orbits are Hill-stable much farther out (~0.70 R_Hill vs ~0.48 R_Hill prograde).
+    // 2. On the outer rim side of the sun, retrograde subtracts from galactic speed instead of
+    //    adding to it, keeping total speed well below galactic escape velocity.
     const dx = bestX - anchorSun.position.x;
     const dy = bestY - anchorSun.position.y;
     const sunDist = Math.hypot(dx, dy) || 1;
     const sunCircV = circularSpeed(sunDist, anchorSun.mass, physics);
     const ux = dx / sunDist;
     const uy = dy / sunDist;
-    vx = anchorSun.velocity.x - uy * sunCircV;
-    vy = anchorSun.velocity.y + ux * sunCircV;
+    orbitRadius = sunDist;
+    orbitAngle = Math.atan2(dy, dx);
+    orbitSpin = -1;
+    vx = anchorSun.velocity.x + uy * sunCircV;
+    vy = anchorSun.velocity.y - ux * sunCircV;
   } else {
     const radX = (bestX - bhX) / bestR;
     const radY = (bestY - bhY) / bestR;
@@ -186,15 +194,15 @@ function createFrontierStarterStation(
   return {
     id: `st-${idIndex}`,
     name: 'Avant-poste Bordure',
-    hostPlanetId: '',
+    hostPlanetId: anchorSun ? anchorSun.id : '',
     systemName: '',
     specialty,
     discovered: true,
     market: createStationMarket(specialty),
     contracts: [],
-    orbitRadius: bestR,
-    orbitAngle: Math.atan2(bestY - bhY, bestX - bhX),
-    orbitSpin: 1,
+    orbitRadius,
+    orbitAngle,
+    orbitSpin,
     position: { x: bestX, y: bestY },
     prevPosition: { x: bestX, y: bestY },
     velocity: { x: vx, y: vy },

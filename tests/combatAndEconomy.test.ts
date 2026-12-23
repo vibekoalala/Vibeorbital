@@ -581,6 +581,16 @@ test('frontier starter station and player ship spawn at the galaxy rim near an o
     nearestBodyDist >= 250,
     `Expected safe clearance from celestial bodies (nearestBodyDist=${nearestBodyDist.toFixed(0)})`,
   );
+
+  // Player spawns at rest relative to the frontier starter station
+  const relSpeed = Math.hypot(
+    player.velocity.x - starterStation.velocity.x,
+    player.velocity.y - starterStation.velocity.y,
+  );
+  assert.ok(
+    relSpeed < 1e-6,
+    `Expected player to match starterStation velocity (relSpeed=${relSpeed.toFixed(3)})`,
+  );
 });
 
 test('frontier starter station stays bound to the galaxy over several minutes of simulation', () => {
@@ -613,9 +623,14 @@ test('frontier starter station stays bound to the galaxy over several minutes of
     starterStation.position.x - bh.position.x,
     starterStation.position.y - bh.position.y,
   );
+  const maxSunR = Math.max(
+    ...bodies
+      .filter((b) => b.type === 'sun')
+      .map((s) => Math.hypot(s.position.x - bh.position.x, s.position.y - bh.position.y)),
+  );
   assert.ok(
-    finalR <= initialR + 8_000,
-    `Starter station escaped the galaxy (initialR=${initialR.toFixed(0)}, finalR=${finalR.toFixed(0)})`,
+    finalR <= maxSunR + 3_000,
+    `Starter station escaped the galaxy (initialR=${initialR.toFixed(0)}, finalR=${finalR.toFixed(0)}, maxSunR=${maxSunR.toFixed(0)})`,
   );
 });
 
