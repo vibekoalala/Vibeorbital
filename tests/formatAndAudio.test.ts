@@ -230,8 +230,11 @@ test('music mode cycling, validation, Markov chords, and persistence work cleanl
     idx = next;
   }
 
-  const freq = pickMelodicNoteHz('lydian', 0, 0.8, 0, rng);
-  assert.ok(freq > 100 && freq < 4000);
+  // All generated melodic notes stay within the warm mid register (~130-660 Hz)
+  for (let i = 0; i < 40; i++) {
+    const freq = pickMelodicNoteHz('lydian', i % 4, 0.9, 0, rng);
+    assert.ok(freq >= 130 && freq <= 660, `Expected warm note freq, got ${freq}`);
+  }
 
   // MetaProfile persists musicMode independently from SFX mute
   const storage = createMemoryStorage();
@@ -267,7 +270,7 @@ test('extractMusicSnapshot and computeMusicTargets adapt to void, sun, black hol
   assert.equal(voidTargets.scaleKind, 'lydian');
   assert.equal(voidTargets.pulseGain, 0);
 
-  // 2. Near a sun -> brighter note filter & echo cutoff
+  // 2. Near a sun -> brighter note filter & master cutoff (still capped warm <= 1400 Hz)
   const sunState = createTestState({
     player: { position: { x: 6250, y: 0 }, solarScoopActive: true },
   });
@@ -275,7 +278,8 @@ test('extractMusicSnapshot and computeMusicTargets adapt to void, sun, black hol
   assert.ok(sunSnap.sunProximity >= 0.85);
   const sunTargets = computeMusicTargets('ambient', sunSnap);
   assert.ok(sunTargets.noteFilterHz > voidTargets.noteFilterHz);
-  assert.ok(sunTargets.echoCutoffHz > voidTargets.echoCutoffHz);
+  assert.ok(sunTargets.masterCutoffHz > voidTargets.masterCutoffHz);
+  assert.ok(sunTargets.masterCutoffHz <= 1400);
 
   // 3. Near central black hole -> phrygian scale, stronger bass, subtle detune, slower notes
   const bhState = createTestState({

@@ -339,10 +339,10 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut dÃ©clencher un saut 
 
 ## Musique générative adaptative
 
-- **Synthèse 100% Web Audio basée sur des notes enveloppées** ([`src/audio/musicEngine.ts`](src/audio/musicEngine.ts)) sans nappe/bourdonnement continu : partage l’`AudioContext` de [`SoundEngine`](src/audio/soundEngine.ts) (`getAudioContext`) sur un bus `musicGain` + écho stéréo léger (`DelayNode`) indépendant du muet des effets sonores (`[M]`).
+- **Synthèse 100% Web Audio chaleureuse basée sur des notes enveloppées** ([`src/audio/musicEngine.ts`](src/audio/musicEngine.ts)) sans nappe/bourdonnement continu : partage l’`AudioContext` de [`SoundEngine`](src/audio/soundEngine.ts) (`getAudioContext`) sur un bus `musicGain` doté d’un **filtre passe-bas global chaleureux** (`650–1 380 Hz`), d’une **réverbération procédurale douce** (`ConvolverNode` à impulsion filtrée `2,8 s`), d’un **chorus micro-désaccordé** et d’une **spatialisation stéréo** (`StereoPannerNode`), le tout indépendant du muet des effets sonores (`[M]`). Les notes mélodiques restent volontairement dans le registre médium-grave chaleureux (`130–622 Hz`, MIDI `48–75`).
 - **4 positions sélectionnables** via le bouton dédié Musique présent dans le HUD et sur l’écran d’accueil (raccourci clavier **`[N]`**), persistées dans `MetaProfile.musicMode` (`ambient` par défaut) :
-  1. **A — Ambient cosmique** (`ambient`, `🎵A`) : notes cristallines éparses (`sine` + harmonique douce à l’octave), basses rondes ponctuelles à fondu doux et écho spatial ;
-  2. **B — Synth-space adaptatif** (`synth`, `🎵B`) : courtes phrases d’arpèges légers (timbre harpe/kalimba doux) et pulsation grave détachée qui s’éveillent en combat, face à un boss ou durant une tempête solaire ;
+  1. **A — Ambient cosmique** (`ambient`, `🎵A`) : notes rondes éparses (`sine` doublé en chorus doux), basses ponctuelles à fondu lent et réverbération spatiale ;
+  2. **B — Synth-space adaptatif** (`synth`, `🎵B`) : courtes phrases d’arpèges feutrés (timbre harpe/kalimba doux) et pulsation grave détachée qui s’éveillent en combat, face à un boss ou durant une tempête solaire ;
   3. **C — Cinématique minimaliste** (`cinematic`, `🎵C`) : accords égrenés façon piano feutré et notes isolées expressives, avec fort contraste de registre entre soleils et trou noir ;
   4. **Muet** (`off`, `🎵✕`) : musique coupée (indépendamment des effets sonores).
 - **Modulation continue selon la situation** (progression d’accords Markov non répétitive, mise à jour à `~5 Hz` via les helpers purs `extractMusicSnapshot` et `computeMusicTargets`, testés dans [`tests/formatAndAudio.test.ts`](tests/formatAndAudio.test.ts)) :
