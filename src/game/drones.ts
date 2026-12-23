@@ -2,7 +2,7 @@ import type { StepContext } from '../core/context';
 import { damageAsteroid } from './asteroids';
 import { getDamageMultiplier } from './catalog';
 import { awardEnemyKillRewards } from './enemyRewards';
-import { getPerkStacks } from './roguelite';
+import { getPerkStacks } from './perks';
 import type { Asteroid, Enemy, GameState } from './types';
 
 export function stepPlayerDrones(

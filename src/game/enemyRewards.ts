@@ -6,7 +6,8 @@ import { ENEMY_BALANCE, ENEMY_SPECS } from './enemyConfig';
 import { configureSpawnedEnemy, createEnemy } from './enemyFactory';
 import { maybeSpawnEnemyPowerup } from './powerups';
 import { registerEnemyKillScore } from './progression';
-import { getPerkStacks, grantPlayerXp } from './roguelite';
+import { getPerkStacks, grantPlayerXp } from './perks';
+import { PERK_BALANCE } from './rogueliteConfig';
 import type { Enemy, EnemyType, GameState } from './types';
 
 function getEnemyXpValue(type: EnemyType): number {
@@ -48,7 +49,10 @@ export function awardEnemyKillRewards(
 
   const leechStacks = getPerkStacks(player, 'shield_leech');
   if (leechStacks > 0) {
-    player.shield = Math.min(player.maxShield * 1.5, player.shield + 8 * leechStacks);
+    player.shield = Math.min(
+      player.maxShield * 1.5,
+      player.shield + PERK_BALANCE.shieldLeechPerStack * leechStacks,
+    );
   }
 
   const basePts = getEnemyScoreValue(enemy.type);
@@ -59,7 +63,7 @@ export function awardEnemyKillRewards(
   const debrisMul =
     (enemy.eliteAffix ? eliteCfg.debrisMul : 1.0) *
     player.bonuses.lootMul *
-    (1 + hyperMagnetStacks * 0.25);
+    (1 + hyperMagnetStacks * PERK_BALANCE.hyperMagnetDebrisBonusPerStack);
   spawnDebrisFromEnemy(enemy, state.debris, () => `db-${state.nextEntityId++}`, debrisMul);
   maybeSpawnEnemyPowerup(state, enemy);
 
@@ -91,9 +95,9 @@ export function awardEnemyKillRewards(
   // Chain Blast perk: secondary AoE explosion around defeated enemy
   const chainStacks = allowChainBlast ? getPerkStacks(player, 'chain_blast') : 0;
   if (chainStacks > 0) {
-    const chainRadius = 55;
+    const chainRadius = PERK_BALANCE.chainBlastRadius;
     const chainRSq = chainRadius * chainRadius;
-    const chainDmg = 3.5 * chainStacks * getDamageMultiplier(player);
+    const chainDmg = PERK_BALANCE.chainBlastBaseDamage * chainStacks * getDamageMultiplier(player);
     effects.push({
       kind: 'enemy_explode',
       x: enemy.position.x,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createStepContext } from '../src/core/context';
 import type { VisualEffectEvent } from '../src/core/effects';
+import { tryTriggerEmpNova, tryTriggerWarpDash } from '../src/game/abilities';
 import { damageAsteroid } from '../src/game/asteroids';
 import { awardEnemyKillRewards } from '../src/game/enemyRewards';
 import {
@@ -31,8 +32,6 @@ import { getComboMultiplier } from '../src/game/progression';
 import {
   createPlayerShip,
   stepPlayerShip,
-  tryTriggerEmpNova,
-  tryTriggerWarpDash,
 } from '../src/game/ship';
 import { spawnStationsForGalaxy, stepStations } from '../src/game/stations';
 import { SPECIALTY_ORDER, STATION_SPECIALTIES } from '../src/game/trade';
@@ -364,9 +363,7 @@ test('stepPlayerShip while docked keeps exact relative offset if station moves',
     state.stations,
     DT,
     DT,
-    PHYSICS,
-    [],
-    noopSound,
+    createStepContext(PHYSICS, noopSound),
   );
 
   assert.equal(state.player.position.x, 130);
@@ -505,16 +502,16 @@ test('warp and emp abilities require unlocking and scale with station upgrades',
   const state = makeState();
   state.player.energy = 100;
 
-  assert.equal(tryTriggerWarpDash(state, 200, 0, [], [], noopSound), false);
-  assert.equal(tryTriggerEmpNova(state, [], noopSound), false);
+  assert.equal(tryTriggerWarpDash(state, 200, 0, [], createStepContext(PHYSICS, noopSound)), false);
+  assert.equal(tryTriggerEmpNova(state, createStepContext(PHYSICS, noopSound)), false);
 
   state.player.upgrades.warp_drive = 1;
   state.player.upgrades.emp_nova = 1;
   const w1 = getWarpStats(state.player);
   const e1 = getEmpStats(state.player);
 
-  assert.equal(tryTriggerWarpDash(state, 200, 0, [], [], noopSound), true);
-  assert.equal(tryTriggerEmpNova(state, [], noopSound), true);
+  assert.equal(tryTriggerWarpDash(state, 200, 0, [], createStepContext(PHYSICS, noopSound)), true);
+  assert.equal(tryTriggerEmpNova(state, createStepContext(PHYSICS, noopSound)), true);
 
   state.player.upgrades.warp_drive = 5;
   state.player.upgrades.emp_nova = 5;

@@ -1,5 +1,5 @@
 import { getComboMultiplier } from '../game/progression';
-import type { MetaProfile, ShardRewardBreakdown } from '../game/roguelite';
+import type { MetaProfile, ShardRewardBreakdown } from '../game/metaProfile';
 import type { GameState } from '../game/types';
 import { formatDuration, formatInt, formatMultiplier } from './format';
 

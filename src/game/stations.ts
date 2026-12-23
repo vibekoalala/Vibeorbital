@@ -232,7 +232,6 @@ export function spawnStationsForGalaxy(
   for (const entry of bySystem.values()) {
     if (entry.planets.length === 0) continue;
 
-    let addedInSystem = 0;
     const pickedIndices: number[] = [];
 
     for (let i = 0; i < entry.planets.length; i++) {
@@ -247,13 +246,6 @@ export function spawnStationsForGalaxy(
 
     for (let k = 0; k < pickedIndices.length; k++) {
       const planet = entry.planets[pickedIndices[k]];
-      const st = createStationAroundPlanet(planet, entry.sun, physics, stationIdx++);
-      stations.push(st);
-      addedInSystem++;
-    }
-
-    if (addedInSystem === 0 && entry.planets.length > 0) {
-      const planet = entry.planets[0];
       const st = createStationAroundPlanet(planet, entry.sun, physics, stationIdx++);
       stations.push(st);
     }

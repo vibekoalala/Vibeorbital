@@ -4,7 +4,7 @@ import type { CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
 import { spawnBountyBoss } from './enemySpawning';
 import { pushAlert, pushFloatingText } from './feedback';
-import { grantPlayerXp } from './roguelite';
+import { grantPlayerXp } from './perks';
 import type {
   Contract,
   ContractDistanceTier,

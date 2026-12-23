@@ -12,7 +12,7 @@ import { getCargoCapacity, getCargoUsed } from './catalog';
 import { spawnDebrisBurst } from './debris';
 import { pushFloatingText } from './feedback';
 import { spawnPowerup } from './powerups';
-import { grantPlayerXp } from './roguelite';
+import { grantPlayerXp } from './perks';
 import type { Asteroid, GameState } from './types';
 
 const MAX_ASTEROIDS = 60;

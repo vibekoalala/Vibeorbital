@@ -4,7 +4,8 @@ import type { CelestialBody, Vec2 } from '../simulation/body';
 import { computeGravitationalAccelerationInto } from '../simulation/physics';
 import { getMagnetPullSpeed, getMagnetRadius } from './catalog';
 import { pushFloatingText } from './feedback';
-import { getPerkStacks } from './roguelite';
+import { getPerkStacks } from './perks';
+import { PERK_BALANCE } from './rogueliteConfig';
 import type { DebrisPiece, Enemy, GameState } from './types';
 
 export const MAX_ACTIVE_DEBRIS = 180;
@@ -151,12 +152,22 @@ export function stepDebris(
       collectedTotal += d.value;
 
       let repaired = false;
-      if (hullScavengerStacks > 0 && ctx.rng() < 0.18 * hullScavengerStacks) {
+      if (
+        hullScavengerStacks > 0 &&
+        ctx.rng() < PERK_BALANCE.hullScavengerChancePerStack * hullScavengerStacks
+      ) {
         const prevHull = player.hull;
-        player.hull = Math.min(player.maxHull, player.hull + 4);
+        player.hull = Math.min(player.maxHull, player.hull + PERK_BALANCE.hullScavengerHeal);
         if (player.hull > prevHull) {
           repaired = true;
-          pushFloatingText(state, d.position.x, d.position.y - 10, '+4 Coque', '#80ed99', 1.1);
+          pushFloatingText(
+            state,
+            d.position.x,
+            d.position.y - 10,
+            `+${PERK_BALANCE.hullScavengerHeal} Coque`,
+            '#80ed99',
+            1.1,
+          );
         }
       }
 

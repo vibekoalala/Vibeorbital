@@ -1,4 +1,5 @@
 import { WEAPONS } from '../game/catalog';
+import { getMetaUpgradeCost, type MetaProfile } from '../game/metaProfile';
 import {
   DIFFICULTIES,
   DIFFICULTY_ORDER,
@@ -6,9 +7,7 @@ import {
   META_UPGRADE_ORDER,
   SHIP_CLASSES,
   SHIP_CLASS_ORDER,
-  getMetaUpgradeCost,
-  type MetaProfile,
-} from '../game/roguelite';
+} from '../game/rogueliteConfig';
 import type {
   DifficultyId,
   MetaUpgradeId,

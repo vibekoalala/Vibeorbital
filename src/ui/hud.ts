@@ -5,7 +5,7 @@ import {
   WEAPONS,
 } from '../game/catalog';
 import { getComboMultiplier } from '../game/progression';
-import { PERKS } from '../game/roguelite';
+import { PERKS } from '../game/rogueliteConfig';
 import type { GameState, PerkId, WeaponId } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
 import type { PredictedCollision } from '../simulation/prediction';

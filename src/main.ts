@@ -1,6 +1,8 @@
 import './style.css';
 import { Application } from 'pixi.js';
 import { SoundEngine } from './audio/soundEngine';
+import type { VisualEffectEvent } from './core/effects';
+import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/abilities';
 import {
   getTrajectoryPredictionDuration,
   hasSolarTrajectoryPrediction,
@@ -27,12 +29,11 @@ import {
   loadMetaProfile,
   refundMetaUpgrades,
   saveMetaProfile,
-  selectPerkChoice,
   unlockOrSelectShip,
   type MetaProfile,
   type ShardRewardBreakdown,
-} from './game/roguelite';
-import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/ship';
+} from './game/metaProfile';
+import { selectPerkChoice } from './game/perks';
 import { buyCommodity, sellCommodity } from './game/trade';
 import type {
   CommodityId,
@@ -407,8 +408,8 @@ async function main(): Promise<void> {
       return;
     }
     const aim = camera.getAimWorldPos(app.screen.width, app.screen.height);
-    const fx: ReturnType<typeof stepGameWorld> = [];
-    if (tryTriggerWarpDash(gameState, aim.x, aim.y, bodies, fx, sound)) {
+    const fx: VisualEffectEvent[] = [];
+    if (tryTriggerWarpDash(gameState, aim.x, aim.y, bodies, { effects: fx, audio: sound })) {
       renderer.addEffects(fx);
     }
   }
@@ -417,8 +418,8 @@ async function main(): Promise<void> {
     if (inHomeScreen || gameState.shopOpen || gameState.perkModalOpen || paused || gameState.player.gameOver) {
       return;
     }
-    const fx: ReturnType<typeof stepGameWorld> = [];
-    if (tryTriggerEmpNova(gameState, fx, sound)) {
+    const fx: VisualEffectEvent[] = [];
+    if (tryTriggerEmpNova(gameState, { effects: fx, audio: sound })) {
       renderer.addEffects(fx);
     }
   }

@@ -1,4 +1,5 @@
-import { PERKS, getPerkStacks } from '../game/roguelite';
+import { getPerkStacks } from '../game/perks';
+import { PERKS } from '../game/rogueliteConfig';
 import type { GameState, PerkId } from '../game/types';
 
 export interface PerkModalCallbacks {

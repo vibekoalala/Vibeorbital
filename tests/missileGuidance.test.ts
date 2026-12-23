@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createStepContext } from '../src/core/context';
 import { createTrailBuffer, type CelestialBody } from '../src/simulation/body';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../src/simulation/physics';
 import { WEAPONS } from '../src/game/catalog';
@@ -131,7 +132,7 @@ function simulateUntilHit(
     enemy.position.x += enemy.velocity.x * DT;
     enemy.position.y += enemy.velocity.y * DT;
 
-    stepProjectiles(state, bodies, DT, PHYSICS, effects, noopSound);
+    stepProjectiles(state, bodies, DT, createStepContext(PHYSICS, noopSound, effects));
 
     const dist = Math.hypot(
       enemy.position.x - missile.position.x,
@@ -339,7 +340,7 @@ test('piercing missile ignores already-hit enemy and retargets next enemy', () =
   const state = makeMinimalState([missile], [enemyA, enemyB]);
   const effects: never[] = [];
   for (let s = 0; s < 180; s++) {
-    stepProjectiles(state, [], DT, PHYSICS, effects, noopSound);
+    stepProjectiles(state, [], DT, createStepContext(PHYSICS, noopSound, effects));
     if (enemyB.hp < 20) break;
   }
 

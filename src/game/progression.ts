@@ -1,10 +1,11 @@
 import type { AudioSink } from '../core/audio';
-import type { VisualEffectEvent } from '../core/effects';
+import type { StepContext } from '../core/context';
 import type { CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
 import { getMaxEnergy } from './catalog';
 import { pushAlert, pushFloatingText } from './feedback';
-import { getPerkStacks, grantPlayerXp } from './roguelite';
+import { getPerkStacks, grantPlayerXp } from './perks';
+import { PERK_BALANCE } from './rogueliteConfig';
 import type { GameState } from './types';
 
 export function getComboMultiplier(comboCount: number): number {
@@ -124,9 +125,7 @@ export function stepProgression(
   state: GameState,
   bodies: CelestialBody[],
   dt: number,
-  physics: PhysicsConfig,
-  effects: VisualEffectEvent[],
-  sound: AudioSink,
+  ctx: StepContext,
 ): void {
   const player = state.player;
 
@@ -177,7 +176,7 @@ export function stepProgression(
     if (b.type === 'sun' && b.systemName && !state.discoveredSystems.has(b.systemName)) {
       const dist = Math.hypot(px - b.position.x, py - b.position.y);
       if (dist < 560) {
-        discoverSystem(state, b.systemName, px, py, sound);
+        discoverSystem(state, b.systemName, px, py, ctx.audio);
       }
     }
 
@@ -194,7 +193,9 @@ export function stepProgression(
         if (relSpeed > speedThreshold) {
           state.slingshotCooldownByBody.set(b.id, 12.0);
           const slStacks = getPerkStacks(player, 'slingshot_drive');
-          const slMul = player.bonuses.slingshotMul * (1 + slStacks * 0.5);
+          const slMul =
+            player.bonuses.slingshotMul *
+            (1 + slStacks * PERK_BALANCE.slingshotDriveRewardBonusPerStack);
           const debrisGain = Math.round(15 * slMul);
           const scoreGain = Math.round(250 * slMul);
           player.energy = Math.min(maxEnergy, player.energy + 45);
@@ -203,10 +204,13 @@ export function stepProgression(
           player.score += scoreGain;
           player.slingshotCount++;
           if (slStacks > 0) {
-            player.overdriveTimer = Math.max(player.overdriveTimer, 6.0 * slStacks);
+            player.overdriveTimer = Math.max(
+              player.overdriveTimer,
+              PERK_BALANCE.slingshotDriveOverdriveDurationPerStack * slStacks,
+            );
           }
-          grantPlayerXp(state, 35, sound);
-          effects.push({
+          grantPlayerXp(state, 35, ctx.audio);
+          ctx.effects.push({
             kind: 'slingshot',
             x: px,
             y: py,
@@ -218,7 +222,7 @@ export function stepProgression(
           });
           pushFloatingText(state, px, py - 18, `⚡ FRONDE +45 ÉN · +${debrisGain} ◆`, '#ffd166', 1.6);
           pushAlert(state, `Fronde gravitationnelle sur ${b.name} ! (+45 Én, +${debrisGain} ◆)`, 'info', 3.4);
-          sound.playSlingshot();
+          ctx.audio.playSlingshot();
         }
       }
     }
@@ -229,6 +233,6 @@ export function stepProgression(
   state.orbitalLabelElapsed += dt;
   if (state.orbitalLabelElapsed >= 0.25) {
     state.orbitalLabelElapsed = 0;
-    updateOrbitalStatusLabel(state, bodies, physics);
+    updateOrbitalStatusLabel(state, bodies, ctx.physics);
   }
 }

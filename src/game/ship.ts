@@ -1,8 +1,7 @@
-import type { AudioSink } from '../core/audio';
-import type { VisualEffectEvent } from '../core/effects';
+import type { StepContext } from '../core/context';
 import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
-import { awardEnemyKillRewards } from './enemyRewards';
+import { triggerEmpPulse } from './abilities';
 import {
   getDamageMultiplier,
   getEmpStats,
@@ -14,11 +13,11 @@ import {
   getShipBrakeAccel,
   getShipThrust,
   getWarpStats,
-  hasEmpNova,
-  hasWarpDrive,
 } from './catalog';
 import { pushFloatingText } from './feedback';
-import { createDefaultShipRunBonuses, getPerkStacks } from './roguelite';
+import { createDefaultShipRunBonuses } from './metaProfile';
+import { getPerkStacks } from './perks';
+import { PERK_BALANCE } from './rogueliteConfig';
 import type {
   GameState,
   PlayerControlsState,
@@ -96,6 +95,27 @@ export function createPlayerShip(
     }
   }
 
+  const perks: PlayerShip['perks'] = {};
+  const upgrades: PlayerShip['upgrades'] = {
+    thrusters: 0,
+    stabilizer: 0,
+    overclock: 0,
+    caliber: 0,
+    magnet: 0,
+    shields: 0,
+    reactor: 0,
+    drones: 0,
+    warp_drive: runBonuses.startingWarpLevel,
+    emp_nova: runBonuses.startingEmpLevel,
+    trajectory_computer: 0,
+  };
+  const statBasis = { bonuses: runBonuses, upgrades, perks };
+  const maxHull = getMaxHull(statBasis);
+  const maxShield = getMaxShield(statBasis);
+  const maxEnergy = getMaxEnergy(statBasis);
+  const warpMaxCooldown = getWarpStats(statBasis).cooldown;
+  const empMaxCooldown = getEmpStats(statBasis).cooldown;
+
   const ship: PlayerShip = {
     position: { x, y },
     prevPosition: { x, y },
@@ -118,20 +138,20 @@ export function createPlayerShip(
     level: 1,
     pendingPerkChoices: [],
     pendingPerkDrafts: 0,
-    perks: {},
+    perks,
     reactiveEmpCooldown: 0,
-    hull: 100,
-    maxHull: 100,
-    shield: 80,
-    maxShield: 80,
+    hull: maxHull,
+    maxHull,
+    shield: maxShield,
+    maxShield,
     shieldRegenDelayTimer: 0,
-    energy: 100,
-    maxEnergy: 100,
+    energy: maxEnergy,
+    maxEnergy,
     damageCooldown: 0,
     warpCooldown: 0,
-    warpMaxCooldown: 2.2 * runBonuses.warpCdMul,
+    warpMaxCooldown,
     empCooldown: 0,
-    empMaxCooldown: 5.5 * runBonuses.empCdMul,
+    empMaxCooldown,
     overdriveTimer: 0,
     wormholeCooldown: 0,
     solarScoopActive: false,
@@ -153,19 +173,7 @@ export function createPlayerShip(
     totalKills: 0,
     ownedWeapons: [runBonuses.startingWeapon],
     equippedWeapon: runBonuses.startingWeapon,
-    upgrades: {
-      thrusters: 0,
-      stabilizer: 0,
-      overclock: 0,
-      caliber: 0,
-      magnet: 0,
-      shields: 0,
-      reactor: 0,
-      drones: 0,
-      warp_drive: runBonuses.startingWarpLevel,
-      emp_nova: runBonuses.startingEmpLevel,
-      trajectory_computer: 0,
-    },
+    upgrades,
     fireCooldown: 0,
     shieldFlashTimer: 0,
     thrustDir: { x: 0, y: 0 },
@@ -177,104 +185,31 @@ export function createPlayerShip(
     trail: createTrailBuffer(110),
   };
 
-  ship.maxHull = getMaxHull(ship);
-  ship.maxShield = getMaxShield(ship);
-  ship.maxEnergy = getMaxEnergy(ship);
-  ship.hull = ship.maxHull;
-  ship.shield = ship.maxShield;
-  ship.energy = ship.maxEnergy;
-  ship.warpMaxCooldown = getWarpStats(ship).cooldown;
-  ship.empMaxCooldown = getEmpStats(ship).cooldown;
-
   return ship;
 }
 
-function triggerEmpPulse(
-  state: GameState,
-  px: number,
-  py: number,
-  radius: number,
-  damage: number,
-  stunDuration: number,
-  pushSpeed: number,
-  destroyProjectiles: boolean,
-  effects: VisualEffectEvent[],
-  sound: AudioSink,
-  compact = true,
-): void {
-  const rSq = radius * radius;
+export interface PlayerDamageSplit {
+  effectiveDamage: number;
+  shieldLoss: number;
+  hullLoss: number;
+  shieldBroke: boolean;
+}
 
-  if (destroyProjectiles) {
-    if (compact) {
-      let pWrite = 0;
-      for (let i = 0; i < state.projectiles.length; i++) {
-        const p = state.projectiles[i];
-        if (p.owner === 'enemy') {
-          const dx = p.position.x - px;
-          const dy = p.position.y - py;
-          if (dx * dx + dy * dy <= rSq) {
-            continue;
-          }
-        }
-        state.projectiles[pWrite++] = p;
-      }
-      state.projectiles.length = pWrite;
-    } else {
-      for (let i = 0; i < state.projectiles.length; i++) {
-        const p = state.projectiles[i];
-        if (p.owner === 'enemy') {
-          const dx = p.position.x - px;
-          const dy = p.position.y - py;
-          if (dx * dx + dy * dy <= rSq) {
-            p.age = p.maxAge;
-          }
-        }
-      }
-    }
-  }
-
-  const scanLen = state.enemies.length;
-  for (let i = 0; i < scanLen; i++) {
-    const e = state.enemies[i];
-    if (e.hp <= 0) continue;
-    const dx = e.position.x - px;
-    const dy = e.position.y - py;
-    const distSq = dx * dx + dy * dy;
-    if (distSq <= rSq) {
-      const d = Math.sqrt(distSq) || 1;
-      e.velocity.x += (dx / d) * pushSpeed;
-      e.velocity.y += (dy / d) * pushSpeed;
-      e.stunTimer = Math.max(e.stunTimer, stunDuration);
-      e.sniperChargeTimer = 0;
-      e.hitFlashTimer = 0.25;
-      e.hp -= damage;
-      if (e.hp <= 0) {
-        e.hp = 0;
-        awardEnemyKillRewards(state, e, effects, sound);
-      }
-    }
-  }
-
-  if (compact) {
-    let eWrite = 0;
-    for (let i = 0; i < state.enemies.length; i++) {
-      if (state.enemies[i].hp > 0) {
-        state.enemies[eWrite++] = state.enemies[i];
-      }
-    }
-    state.enemies.length = eWrite;
-  }
-
-  effects.push({
-    kind: 'emp_nova',
-    x: px,
-    y: py,
-    radius: Math.min(12, radius * 0.15),
-    maxRadius: radius,
-    color: 0x00f5d4,
-    secondaryColor: 0x56cfe1,
-    duration: radius >= 200 ? 0.62 : 0.36,
-  });
+export function computePlayerDamageSplit(
+  amount: number,
+  currentShield: number,
+  armorStacks: number,
+): PlayerDamageSplit {
+  const safeAmount = Math.max(0, amount);
+  const safeShield = Math.max(0, currentShield);
+  const effectiveDamage =
+    armorStacks > 0
+      ? safeAmount * Math.pow(1 - PERK_BALANCE.armorPlatingDamageReductionPerStack, armorStacks)
+      : safeAmount;
+  const shieldLoss = Math.min(safeShield, effectiveDamage);
+  const hullLoss = Math.max(0, effectiveDamage - shieldLoss);
+  const shieldBroke = safeShield > 0 && safeShield - shieldLoss <= 0;
+  return { effectiveDamage, shieldLoss, hullLoss, shieldBroke };
 }
 
 export function applyDamageToPlayer(
@@ -282,15 +217,14 @@ export function applyDamageToPlayer(
   rawDamage: number,
   hitX: number,
   hitY: number,
-  effects: VisualEffectEvent[],
-  sound: AudioSink,
+  ctx: Pick<StepContext, 'effects' | 'audio'>,
 ): void {
   const player = state.player;
   if (player.gameOver || player.dockedStationId) return;
 
   if (player.invincible) {
     if (player.shieldFlashTimer <= 0.05) {
-      effects.push({
+      ctx.effects.push({
         kind: 'shield_hit',
         x: hitX,
         y: hitY,
@@ -300,7 +234,7 @@ export function applyDamageToPlayer(
         secondaryColor: 0xffffff,
         duration: 0.28,
       });
-      sound.playShieldHit();
+      ctx.audio.playShieldHit();
     }
     player.shieldFlashTimer = 0.22;
     return;
@@ -313,46 +247,41 @@ export function applyDamageToPlayer(
   player.shieldFlashTimer = 0.25;
 
   const armorStacks = getPerkStacks(player, 'armor_plating');
-  const effectiveDmg = armorStacks > 0 ? rawDamage * Math.pow(0.8, armorStacks) : rawDamage;
-  const hadShield = player.shield > 0;
-  let remaining = effectiveDmg;
-  let hitHull = false;
-
-  if (player.shield > 0) {
-    const absorbed = Math.min(player.shield, remaining);
-    player.shield -= absorbed;
-    remaining -= absorbed;
-  }
+  const { shieldLoss, hullLoss, shieldBroke } = computePlayerDamageSplit(
+    rawDamage,
+    player.shield,
+    armorStacks,
+  );
+  player.shield -= shieldLoss;
 
   if (
-    hadShield &&
-    player.shield <= 0 &&
+    shieldBroke &&
     getPerkStacks(player, 'reactive_emp') > 0 &&
     player.reactiveEmpCooldown <= 0
   ) {
-    player.reactiveEmpCooldown = 12;
+    player.reactiveEmpCooldown = PERK_BALANCE.reactiveEmpCooldown;
     triggerEmpPulse(
       state,
-      player.position.x,
-      player.position.y,
-      220,
-      3.5 * getDamageMultiplier(player),
-      2.8,
-      220,
-      true,
-      effects,
-      sound,
-      false,
+      {
+        originX: player.position.x,
+        originY: player.position.y,
+        radius: PERK_BALANCE.reactiveEmpRadius,
+        damage: PERK_BALANCE.reactiveEmpBaseDamage * getDamageMultiplier(player),
+        stunDuration: PERK_BALANCE.reactiveEmpStunDuration,
+        pushSpeed: 220,
+        destroyProjectiles: true,
+        compact: false,
+      },
+      ctx,
     );
-    sound.playEmp();
+    ctx.audio.playEmp();
     pushFloatingText(state, player.position.x, player.position.y - 18, '◉ IEM RÉACTIF !', '#00f5d4', 1.3);
   }
 
-  if (remaining > 0) {
-    player.hull = Math.max(0, player.hull - remaining);
-    hitHull = true;
+  if (hullLoss > 0) {
+    player.hull = Math.max(0, player.hull - hullLoss);
     state.pendingShake = Math.max(state.pendingShake, 7);
-    effects.push({
+    ctx.effects.push({
       kind: 'hit',
       x: hitX,
       y: hitY,
@@ -362,9 +291,9 @@ export function applyDamageToPlayer(
       secondaryColor: 0xffd166,
       duration: 0.3,
     });
-    sound.playHullHit();
+    ctx.audio.playHullHit();
   } else {
-    effects.push({
+    ctx.effects.push({
       kind: 'shield_hit',
       x: hitX,
       y: hitY,
@@ -374,15 +303,15 @@ export function applyDamageToPlayer(
       secondaryColor: 0xffffff,
       duration: 0.28,
     });
-    sound.playShieldHit();
+    ctx.audio.playShieldHit();
   }
 
-  if (player.hull <= 0 && hitHull) {
+  if (player.hull <= 0 && hullLoss > 0) {
     player.hull = 0;
     player.runEndReason = 'destroyed';
     player.gameOver = true;
     state.pendingShake = Math.max(state.pendingShake, 18);
-    effects.push({
+    ctx.effects.push({
       kind: 'enemy_explode',
       x: player.position.x,
       y: player.position.y,
@@ -392,153 +321,8 @@ export function applyDamageToPlayer(
       secondaryColor: 0xffd166,
       duration: 1.2,
     });
-    sound.playGameOver();
+    ctx.audio.playGameOver();
   }
-}
-
-export function tryTriggerWarpDash(
-  state: GameState,
-  aimWorldX: number,
-  aimWorldY: number,
-  bodies: CelestialBody[],
-  effects: VisualEffectEvent[],
-  sound: AudioSink,
-): boolean {
-  const player = state.player;
-  if (player.gameOver || player.dockedStationId || player.warpCooldown > 0) return false;
-  if (!hasWarpDrive(player)) {
-    pushFloatingText(state, player.position.x, player.position.y - 16, 'Module Warp requis (Station)', '#ffbe55', 0.9);
-    return false;
-  }
-  const warpStats = getWarpStats(player);
-  const free = player.invincible || player.overdriveTimer > 0;
-  if (!free && player.energy < warpStats.energyCost) {
-    pushFloatingText(state, player.position.x, player.position.y - 16, 'Énergie insuffisante', '#ffbe55', 0.9);
-    return false;
-  }
-
-  if (!free) {
-    player.energy = Math.max(0, player.energy - warpStats.energyCost);
-  }
-  player.warpCooldown = warpStats.cooldown;
-  player.warpMaxCooldown = warpStats.cooldown;
-  player.damageCooldown = Math.max(player.damageCooldown, 0.45);
-
-  const dx = aimWorldX - player.position.x;
-  const dy = aimWorldY - player.position.y;
-  const rawDist = Math.hypot(dx, dy);
-  const dirX = rawDist > 1e-3 ? dx / rawDist : Math.cos(player.angle);
-  const dirY = rawDist > 1e-3 ? dy / rawDist : Math.sin(player.angle);
-  const jumpDist = rawDist > 40 ? Math.min(rawDist, warpStats.maxDist) : warpStats.maxDist;
-
-  const startX = player.position.x;
-  const startY = player.position.y;
-  let destX = startX + dirX * jumpDist;
-  let destY = startY + dirY * jumpDist;
-
-  // Push outside any celestial body if landing inside one
-  for (let i = 0; i < bodies.length; i++) {
-    const b = bodies[i];
-    const bx = destX - b.position.x;
-    const by = destY - b.position.y;
-    const minD = b.radius + player.radius + 16;
-    const dSq = bx * bx + by * by;
-    if (dSq < minD * minD) {
-      const d = Math.sqrt(dSq) || 1;
-      destX = b.position.x + (bx / d) * minD;
-      destY = b.position.y + (by / d) * minD;
-    }
-  }
-
-  player.prevPosition.x = destX;
-  player.prevPosition.y = destY;
-  player.position.x = destX;
-  player.position.y = destY;
-  player.velocity.x += dirX * warpStats.impulse;
-  player.velocity.y += dirY * warpStats.impulse;
-
-  effects.push(
-    {
-      kind: 'warp_flash',
-      x: startX,
-      y: startY,
-      radius: 6,
-      maxRadius: 56,
-      color: 0x56cfe1,
-      secondaryColor: 0xffffff,
-      duration: 0.38,
-    },
-    {
-      kind: 'warp_flash',
-      x: destX,
-      y: destY,
-      radius: 8,
-      maxRadius: 68,
-      color: 0x72efdd,
-      secondaryColor: 0xffffff,
-      duration: 0.45,
-    },
-  );
-  const warpShockStacks = getPerkStacks(player, 'warp_shock');
-  if (warpShockStacks > 0) {
-    triggerEmpPulse(
-      state,
-      destX,
-      destY,
-      95,
-      6 * warpShockStacks * getDamageMultiplier(player),
-      1.2,
-      180,
-      false,
-      effects,
-      sound,
-    );
-  }
-
-  state.pendingShake = Math.max(state.pendingShake, 6);
-  sound.playWarp();
-  return true;
-}
-
-export function tryTriggerEmpNova(
-  state: GameState,
-  effects: VisualEffectEvent[],
-  sound: AudioSink,
-): boolean {
-  const player = state.player;
-  if (player.gameOver || player.dockedStationId || player.empCooldown > 0) return false;
-  if (!hasEmpNova(player)) {
-    pushFloatingText(state, player.position.x, player.position.y - 16, 'Nova IEM requise (Station)', '#ffbe55', 0.9);
-    return false;
-  }
-  const empStats = getEmpStats(player);
-  const free = player.invincible || player.overdriveTimer > 0;
-  if (!free && player.energy < empStats.energyCost) {
-    pushFloatingText(state, player.position.x, player.position.y - 16, 'Énergie insuffisante', '#ffbe55', 0.9);
-    return false;
-  }
-
-  if (!free) {
-    player.energy = Math.max(0, player.energy - empStats.energyCost);
-  }
-  player.empCooldown = empStats.cooldown;
-  player.empMaxCooldown = empStats.cooldown;
-
-  triggerEmpPulse(
-    state,
-    player.position.x,
-    player.position.y,
-    empStats.radius,
-    empStats.damage,
-    empStats.stunDuration,
-    220,
-    true,
-    effects,
-    sound,
-  );
-  state.pendingShake = Math.max(state.pendingShake, 9);
-  sound.playEmp();
-  return true;
 }
 
 function findReferenceVelocity(
@@ -602,10 +386,9 @@ export function stepPlayerShip(
   stations: Station[],
   dt: number,
   physDt: number,
-  physics: PhysicsConfig,
-  effects: VisualEffectEvent[],
-  sound: AudioSink,
+  ctx: StepContext,
 ): void {
+  const physics = ctx.physics;
   const player = state.player;
   player.maxHull = getMaxHull(player);
   player.maxShield = getMaxShield(player);
@@ -713,7 +496,10 @@ export function stepPlayerShip(
 
   const solarMasteryStacks = getPerkStacks(player, 'solar_mastery');
   if (player.solarScoopActive && solarMasteryStacks > 0) {
-    player.shield = Math.min(player.maxShield, player.shield + 18 * solarMasteryStacks * dt);
+    player.shield = Math.min(
+      player.maxShield,
+      player.shield + PERK_BALANCE.solarMasteryShieldRegenPerStack * solarMasteryStacks * dt,
+    );
   }
 
   player.prevPosition.x = player.position.x;
@@ -868,8 +654,7 @@ export function stepPlayerShip(
         impactDmg,
         player.position.x - nx * player.radius,
         player.position.y - ny * player.radius,
-        effects,
-        sound,
+        ctx,
       );
     }
   }

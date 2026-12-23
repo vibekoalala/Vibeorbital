@@ -4,6 +4,7 @@ import type {
   UpgradeSpec,
   WeaponId,
 } from './types';
+import { PERK_BALANCE } from './rogueliteConfig';
 import { COMMODITY_ORDER, getCargoCapacity, getCargoUsed } from './trade';
 import { WEAPON_BALANCE, WEAPON_ORDER, WEAPONS } from './weaponConfig';
 
@@ -155,7 +156,9 @@ export function getFireRateMultiplier(player: PlayerShip): number {
   );
 }
 
-export function getDamageMultiplier(player: PlayerShip): number {
+export function getDamageMultiplier(
+  player: Pick<PlayerShip, 'upgrades' | 'bonuses'>,
+): number {
   return (
     (1 + player.upgrades.caliber * WEAPON_BALANCE.upgrades.caliberDamagePerLevel) *
     player.bonuses.damageMul
@@ -168,19 +171,31 @@ export function getMuzzleSpeedMultiplier(player: PlayerShip): number {
 
 export function getMagnetRadius(player: PlayerShip): number {
   const perkStacks = player.perks.hyper_magnet ?? 0;
-  return 95 * (1 + player.upgrades.magnet * 0.45) * player.bonuses.magnetMul * (1 + perkStacks * 0.8);
+  return (
+    95 *
+    (1 + player.upgrades.magnet * 0.45) *
+    player.bonuses.magnetMul *
+    (1 + perkStacks * PERK_BALANCE.hyperMagnetRadiusPerStack)
+  );
 }
 
 export function getMagnetPullSpeed(player: PlayerShip): number {
   return 240 * (1 + player.upgrades.magnet * 0.28);
 }
 
-export function getMaxHull(player: PlayerShip): number {
+export function getMaxHull(
+  player: Pick<PlayerShip, 'upgrades' | 'bonuses' | 'perks'>,
+): number {
   const armorStacks = player.perks.armor_plating ?? 0;
-  return Math.round((100 + player.upgrades.shields * 25) * player.bonuses.hullMul + armorStacks * 35);
+  return Math.round(
+    (100 + player.upgrades.shields * 25) * player.bonuses.hullMul +
+      armorStacks * PERK_BALANCE.armorPlatingHullBonus,
+  );
 }
 
-export function getMaxShield(player: PlayerShip): number {
+export function getMaxShield(
+  player: Pick<PlayerShip, 'upgrades' | 'bonuses'>,
+): number {
   return Math.round((80 + player.upgrades.shields * 28) * player.bonuses.shieldMul);
 }
 
@@ -188,7 +203,9 @@ export function getShieldRegenRate(player: PlayerShip): number {
   return (20 + player.upgrades.shields * 9) * player.bonuses.shieldMul;
 }
 
-export function getMaxEnergy(player: PlayerShip): number {
+export function getMaxEnergy(
+  player: Pick<PlayerShip, 'upgrades' | 'bonuses'>,
+): number {
   return Math.round((100 + player.upgrades.reactor * 25) * player.bonuses.energyMul);
 }
 
@@ -204,7 +221,9 @@ export function hasEmpNova(player: PlayerShip): boolean {
   return player.upgrades.emp_nova > 0;
 }
 
-export function getWarpStats(player: PlayerShip): {
+export function getWarpStats(
+  player: Pick<PlayerShip, 'upgrades' | 'bonuses'>,
+): {
   unlocked: boolean;
   cooldown: number;
   energyCost: number;
@@ -222,7 +241,9 @@ export function getWarpStats(player: PlayerShip): {
   };
 }
 
-export function getEmpStats(player: PlayerShip): {
+export function getEmpStats(
+  player: Pick<PlayerShip, 'upgrades' | 'bonuses'>,
+): {
   unlocked: boolean;
   cooldown: number;
   energyCost: number;

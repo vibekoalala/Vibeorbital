@@ -1,0 +1,392 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { NOOP_AUDIO } from '../src/core/audio';
+import { createStepContext } from '../src/core/context';
+import { tryTriggerWarpDash } from '../src/game/abilities';
+import { getDamageMultiplier, getFireRateMultiplier, WEAPONS } from '../src/game/catalog';
+import { createEnemy } from '../src/game/enemyFactory';
+import { PERK_BALANCE } from '../src/game/rogueliteConfig';
+import { applyDamageToPlayer, computePlayerDamageSplit } from '../src/game/ship';
+import type { Projectile } from '../src/game/types';
+import { WEAPON_BALANCE } from '../src/game/weaponConfig';
+import { stepProjectiles, tryFirePlayerWeapon } from '../src/game/weapons';
+import { createTrailBuffer } from '../src/simulation/body';
+import type { PhysicsConfig } from '../src/simulation/physics';
+import { createTestBody, createTestState } from './helpers/fixtures';
+
+const PHYSICS: PhysicsConfig = { G: 1000, softening: 1.2 };
+const DT = 1 / 60;
+
+function makeProjectile(overrides: Partial<Projectile> = {}): Projectile {
+  const pos = overrides.position ? { ...overrides.position } : { x: 0, y: 0 };
+  const prevPos = overrides.prevPosition ? { ...overrides.prevPosition } : { ...pos };
+  const vel = overrides.velocity ? { ...overrides.velocity } : { x: 0, y: 0 };
+  return {
+    id: overrides.id ?? 'p-1',
+    owner: overrides.owner ?? 'player',
+    weaponId: overrides.weaponId ?? 'pulse_cannon',
+    radius: overrides.radius ?? 3,
+    damage: overrides.damage ?? 10,
+    gravityScale: overrides.gravityScale ?? 0,
+    age: overrides.age ?? 0,
+    maxAge: overrides.maxAge ?? 2,
+    color: overrides.color ?? 0x56cfe1,
+    pierceLeft: overrides.pierceLeft ?? 1,
+    splashRadius: overrides.splashRadius ?? 0,
+    homingTurnRate: overrides.homingTurnRate ?? 0,
+    vortexPullRadius: overrides.vortexPullRadius ?? 0,
+    bouncesLeft: overrides.bouncesLeft ?? 0,
+    hitEnemyIds: overrides.hitEnemyIds ?? new Set<string>(),
+    trail: overrides.trail ?? createTrailBuffer(8),
+    ...overrides,
+    position: pos,
+    prevPosition: prevPos,
+    velocity: vel,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// computePlayerDamageSplit & applyDamageToPlayer
+// ---------------------------------------------------------------------------
+
+test('computePlayerDamageSplit splits shield and hull damage and applies armor_plating reduction', () => {
+  const unarmored = computePlayerDamageSplit(50, 30, 0);
+  assert.equal(unarmored.effectiveDamage, 50);
+  assert.equal(unarmored.shieldLoss, 30);
+  assert.equal(unarmored.hullLoss, 20);
+  assert.equal(unarmored.shieldBroke, true);
+
+  const absorbedOnly = computePlayerDamageSplit(20, 30, 0);
+  assert.equal(absorbedOnly.shieldLoss, 20);
+  assert.equal(absorbedOnly.hullLoss, 0);
+  assert.equal(absorbedOnly.shieldBroke, false);
+
+  const armored = computePlayerDamageSplit(100, 50, 2);
+  const expectedEff = 100 * Math.pow(1 - PERK_BALANCE.armorPlatingDamageReductionPerStack, 2);
+  assert.ok(Math.abs(armored.effectiveDamage - expectedEff) < 1e-9);
+  assert.equal(armored.shieldLoss, 50);
+  assert.ok(Math.abs(armored.hullLoss - (expectedEff - 50)) < 1e-9);
+  assert.equal(armored.shieldBroke, true);
+});
+
+test('applyDamageToPlayer respects invincibility and damageCooldown', () => {
+  const invState = createTestState({
+    player: { invincible: true, shield: 80, hull: 100 },
+  });
+  const ctxInv = createStepContext(PHYSICS, NOOP_AUDIO, []);
+
+  applyDamageToPlayer(invState, 60, 0, 0, ctxInv);
+  assert.equal(invState.player.shield, 80);
+  assert.equal(invState.player.hull, 100);
+  assert.equal(ctxInv.effects[0].kind, 'shield_hit');
+
+  const cdState = createTestState({
+    player: { damageCooldown: 0.15, shield: 80, hull: 100 },
+  });
+  const ctxCd = createStepContext(PHYSICS, NOOP_AUDIO, []);
+  applyDamageToPlayer(cdState, 60, 0, 0, ctxCd);
+  assert.equal(cdState.player.shield, 80);
+  assert.equal(cdState.player.hull, 100);
+  assert.equal(ctxCd.effects.length, 0);
+});
+
+test('applyDamageToPlayer handles armor_plating, shield-to-hull overflow, and triggers Game Over at 0 hull', () => {
+  const state = createTestState({
+    player: {
+      shield: 20,
+      hull: 50,
+      perks: { armor_plating: 1 },
+    },
+  });
+  const ctx = createStepContext(PHYSICS, NOOP_AUDIO, []);
+
+  // Raw 100 with 1 armor_plating stack -> 80 effective -> 20 shield + 60 hull -> hull hits 0
+  applyDamageToPlayer(state, 100, 5, 5, ctx);
+
+  assert.equal(state.player.shield, 0);
+  assert.equal(state.player.hull, 0);
+  assert.equal(state.player.gameOver, true);
+  assert.equal(state.player.runEndReason, 'destroyed');
+  assert.ok(ctx.effects.some((e) => e.kind === 'hit'));
+  assert.ok(ctx.effects.some((e) => e.kind === 'enemy_explode'));
+});
+
+// ---------------------------------------------------------------------------
+// tryTriggerWarpDash + warp_shock
+// ---------------------------------------------------------------------------
+
+test('tryTriggerWarpDash with warp_shock damages and stuns nearby enemies at destination', () => {
+  const state = createTestState({
+    player: {
+      position: { x: 0, y: 0 },
+      energy: 100,
+      upgrades: {
+        thrusters: 0,
+        stabilizer: 0,
+        overclock: 0,
+        caliber: 0,
+        magnet: 0,
+        shields: 0,
+        reactor: 0,
+        drones: 0,
+        warp_drive: 1,
+        emp_nova: 0,
+        trajectory_computer: 0,
+      },
+      perks: { warp_shock: 2 },
+    },
+  });
+  const nearTarget = createEnemy('near-1', 'gunship', 'pursuer', 220, 0, 0, 0);
+  nearTarget.hp = 50;
+  nearTarget.maxHp = 50;
+  const farTarget = createEnemy('far-1', 'gunship', 'pursuer', 600, 0, 0, 0);
+  farTarget.hp = 50;
+  farTarget.maxHp = 50;
+  state.enemies = [nearTarget, farTarget];
+
+  const ctx = createStepContext(PHYSICS, NOOP_AUDIO, []);
+  const triggered = tryTriggerWarpDash(state, 200, 0, [], ctx);
+
+  assert.equal(triggered, true);
+  assert.equal(state.player.position.x, 200);
+  const expectedDamage =
+    PERK_BALANCE.warpShockBaseDamage * 2 * getDamageMultiplier(state.player);
+  assert.equal(nearTarget.hp, 50 - expectedDamage);
+  assert.equal(nearTarget.stunTimer, PERK_BALANCE.warpShockStunDuration);
+  assert.equal(farTarget.hp, 50);
+  assert.equal(farTarget.stunTimer, 0);
+  assert.ok(ctx.effects.some((e) => e.kind === 'emp_nova'));
+});
+
+// ---------------------------------------------------------------------------
+// tryFirePlayerWeapon
+// ---------------------------------------------------------------------------
+
+test('tryFirePlayerWeapon respects cooldown and multishot projectile count and damage scaling', () => {
+  const state = createTestState({
+    player: {
+      equippedWeapon: 'pulse_cannon',
+      perks: { multishot: 2 },
+    },
+  });
+  const ctx = createStepContext(PHYSICS, NOOP_AUDIO, [], () => 0.5);
+
+  tryFirePlayerWeapon(state, true, ctx);
+  assert.equal(state.projectiles.length, 3);
+  assert.ok(state.player.fireCooldown > 0);
+
+  const expectedDmg =
+    WEAPONS.pulse_cannon.damage *
+    getDamageMultiplier(state.player) *
+    Math.pow(WEAPON_BALANCE.modifiers.multishotDamagePerStack, 2);
+  for (const p of state.projectiles) {
+    assert.ok(Math.abs(p.damage - expectedDmg) < 1e-9);
+  }
+
+  // Firing while on cooldown produces no additional projectiles
+  tryFirePlayerWeapon(state, true, ctx);
+  assert.equal(state.projectiles.length, 3);
+});
+
+test('tryFirePlayerWeapon applies deterministic crit_lens when rng returns 0', () => {
+  const state = createTestState({
+    player: {
+      equippedWeapon: 'pulse_cannon',
+      perks: { crit_lens: 1 },
+    },
+  });
+  const ctxCrit = createStepContext(PHYSICS, NOOP_AUDIO, [], () => 0);
+
+  tryFirePlayerWeapon(state, true, ctxCrit);
+  assert.equal(state.projectiles.length, 1);
+  assert.equal(state.projectiles[0].isCrit, true);
+  assert.equal(
+    state.projectiles[0].damage,
+    WEAPONS.pulse_cannon.damage * WEAPON_BALANCE.modifiers.critDamageMul,
+  );
+  assert.equal(state.projectiles[0].color, WEAPON_BALANCE.modifiers.critColor);
+
+  const nonCritState = createTestState({
+    player: {
+      equippedWeapon: 'pulse_cannon',
+      perks: { crit_lens: 1 },
+    },
+  });
+  const ctxNoCrit = createStepContext(PHYSICS, NOOP_AUDIO, [], () => 0.99);
+  tryFirePlayerWeapon(nonCritState, true, ctxNoCrit);
+  assert.equal(nonCritState.projectiles[0].isCrit, false);
+  assert.equal(nonCritState.projectiles[0].damage, WEAPONS.pulse_cannon.damage);
+});
+
+test('tryFirePlayerWeapon scales fire rate with overdrive and solar_mastery', () => {
+  const baseState = createTestState({ player: { equippedWeapon: 'pulse_cannon' } });
+  const boostedState = createTestState({
+    player: {
+      equippedWeapon: 'pulse_cannon',
+      overdriveTimer: 5,
+      solarScoopActive: true,
+      perks: { solar_mastery: 2 },
+    },
+  });
+  const ctx = createStepContext(PHYSICS, NOOP_AUDIO, [], () => 0.5);
+
+  tryFirePlayerWeapon(baseState, true, ctx);
+  tryFirePlayerWeapon(boostedState, true, ctx);
+
+  const baseRate = WEAPONS.pulse_cannon.fireRate * getFireRateMultiplier(baseState.player);
+  const expectedBoostedMul =
+    WEAPON_BALANCE.modifiers.overdriveFireRateMul *
+    (1 + 2 * WEAPON_BALANCE.modifiers.solarMasteryFireRatePerStack);
+
+  assert.ok(Math.abs(baseState.player.fireCooldown - 1 / baseRate) < 1e-9);
+  assert.ok(
+    Math.abs(boostedState.player.fireCooldown - 1 / (baseRate * expectedBoostedMul)) < 1e-9,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// stepProjectiles: ricochet, grav_mortar splash, singularity_cannon, cryo_rounds
+// ---------------------------------------------------------------------------
+
+test('stepProjectiles bounces ricochet projectiles off planets and boosts damage', () => {
+  const planet = createTestBody({
+    id: 'pl-1',
+    type: 'planet',
+    radius: 20,
+    mass: 0,
+    position: { x: 50, y: 0 },
+  });
+  const proj = makeProjectile({
+    position: { x: 25, y: 0 },
+    velocity: { x: 600, y: 0 },
+    radius: 2,
+    damage: 10,
+    bouncesLeft: 1,
+  });
+  const state = createTestState({ projectiles: [proj] });
+  const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, []);
+
+  stepProjectiles(state, [planet], DT, ctx);
+
+  assert.equal(state.projectiles.length, 1);
+  assert.equal(proj.bouncesLeft, 0);
+  assert.ok(proj.velocity.x < 0, 'Projectile velocity should reverse away from planet');
+  assert.equal(proj.damage, 10 * WEAPON_BALANCE.modifiers.ricochetDamageMul);
+  assert.ok(ctx.effects.some((e) => e.kind === 'bullet_impact'));
+});
+
+test('stepProjectiles applies grav_mortar splash damage to nearby enemies', () => {
+  const primary = createEnemy('e-1', 'dreadnought', 'pursuer', 20, 0, 0, 0);
+  primary.hp = 50;
+  primary.maxHp = 50;
+  const bystander = createEnemy('e-2', 'dreadnought', 'pursuer', 50, 0, 0, 0);
+  bystander.hp = 50;
+  bystander.maxHp = 50;
+  const farEnemy = createEnemy('e-3', 'dreadnought', 'pursuer', 200, 0, 0, 0);
+  farEnemy.hp = 50;
+  farEnemy.maxHp = 50;
+
+  const mortar = makeProjectile({
+    weaponId: 'grav_mortar',
+    position: { x: 10, y: 0 },
+    velocity: { x: 900, y: 0 },
+    radius: 4.5,
+    damage: 5,
+    splashRadius: 60,
+    pierceLeft: 1,
+  });
+  const state = createTestState({
+    projectiles: [mortar],
+    enemies: [primary, bystander, farEnemy],
+  });
+  const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, []);
+
+  stepProjectiles(state, [], DT, ctx);
+
+  assert.equal(primary.hp, 45);
+  assert.ok(bystander.hp < 50, 'Bystander within splashRadius should take splash damage');
+  assert.equal(farEnemy.hp, 50);
+  assert.equal(state.projectiles.length, 0);
+});
+
+test('stepProjectiles pulls enemies/debris/enemy bolts into singularity_cannon and implodes at maxAge', () => {
+  const enemy = createEnemy('e-pull', 'dreadnought', 'pursuer', 160, 0, 0, 0);
+  enemy.hp = 100;
+  enemy.maxHp = 100;
+  const enemyBolt = makeProjectile({
+    id: 'ep-1',
+    owner: 'enemy',
+    position: { x: 140, y: 0 },
+    velocity: { x: 0, y: 0 },
+  });
+  const orb = makeProjectile({
+    id: 'sing-1',
+    weaponId: 'singularity_cannon',
+    position: { x: 100, y: 0 },
+    velocity: { x: 0, y: 0 },
+    damage: 10,
+    splashRadius: 95,
+    vortexPullRadius: 155,
+    age: 0,
+    maxAge: 0.05,
+  });
+  const state = createTestState({
+    projectiles: [orb, enemyBolt],
+    enemies: [enemy],
+    debris: [
+      {
+        id: 'db-1',
+        position: { x: 150, y: 0 },
+        prevPosition: { x: 150, y: 0 },
+        velocity: { x: 0, y: 0 },
+        value: 5,
+        radius: 3,
+        age: 0,
+        maxAge: 45,
+        rotation: 0,
+        rotSpeed: 0,
+        magnetized: false,
+        color: 0xffd166,
+      },
+    ],
+  });
+  const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, []);
+
+  // Step 1: vortex pulls enemy, debris, and enemy bolt toward x=100
+  stepProjectiles(state, [], 0.02, ctx);
+  assert.ok(enemy.velocity.x < 0, 'Vortex should pull enemy toward orb');
+  assert.ok(state.debris[0].velocity.x < 0, 'Vortex should pull debris toward orb');
+  assert.ok(enemyBolt.velocity.x < 0, 'Vortex should pull enemy projectile toward orb');
+
+  // Step 2: age >= maxAge triggers singularity implosion splash damage
+  stepProjectiles(state, [], 0.04, ctx);
+  const expectedImplosionDmg = 10 * WEAPON_BALANCE.splash.singularityImplosionDamageMul;
+  assert.ok(enemy.hp < 100, 'Implosion should damage nearby enemy');
+  assert.ok(100 - enemy.hp <= expectedImplosionDmg + 0.01);
+  assert.ok(ctx.effects.some((e) => e.kind === 'singularity'));
+});
+
+test('stepProjectiles applies cryo_rounds slowTimer on hit', () => {
+  const enemy = createEnemy('e-cryo', 'gunship', 'pursuer', 20, 0, 0, 0);
+  enemy.hp = 50;
+  enemy.maxHp = 50;
+  const proj = makeProjectile({
+    position: { x: 10, y: 0 },
+    velocity: { x: 800, y: 0 },
+    damage: 4,
+  });
+  const state = createTestState({
+    player: { perks: { cryo_rounds: 2 } },
+    projectiles: [proj],
+    enemies: [enemy],
+  });
+  const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, []);
+
+  stepProjectiles(state, [], DT, ctx);
+
+  const expectedSlow =
+    WEAPON_BALANCE.modifiers.cryoBaseDuration +
+    2 * WEAPON_BALANCE.modifiers.cryoDurationPerStack;
+  assert.equal(enemy.slowTimer, expectedSlow);
+});

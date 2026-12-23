@@ -3,7 +3,7 @@ import { circularSpeed, type PhysicsConfig } from '../simulation/physics';
 import { ENEMY_BALANCE, ENEMY_SPECS } from './enemyConfig';
 import { configureSpawnedEnemy, createEnemy } from './enemyFactory';
 import { pushAlert } from './feedback';
-import { DIFFICULTIES } from './roguelite';
+import { DIFFICULTIES } from './rogueliteConfig';
 import type { DifficultyId, Enemy, EnemyType, GameState, Station } from './types';
 
 export const MAX_ACTIVE_PURSUERS = ENEMY_BALANCE.limits.maxActivePursuers;

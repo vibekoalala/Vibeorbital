@@ -1,5 +1,5 @@
 import { ELITE_AFFIXES, ENEMY_BALANCE, ENEMY_SPECS } from './enemyConfig';
-import { DIFFICULTIES } from './roguelite';
+import { DIFFICULTIES } from './rogueliteConfig';
 import type { DifficultyId, Enemy, EnemyRole, EnemyType } from './types';
 
 export function createEnemy(

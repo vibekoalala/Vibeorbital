@@ -1,6 +1,6 @@
 import { NOOP_AUDIO, type AudioSink } from '../../src/core/audio';
 import { createStationMarket } from '../../src/game/trade';
-import { createDefaultShipRunBonuses, type MetaProfile } from '../../src/game/roguelite';
+import { createDefaultShipRunBonuses, type MetaProfile } from '../../src/game/metaProfile';
 import type { GameState, PlayerShip, Station } from '../../src/game/types';
 import { createTrailBuffer, type CelestialBody } from '../../src/simulation/body';
 

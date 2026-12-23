@@ -549,8 +549,7 @@ export function stepEnemies(
           spec.ramDamage,
           player.position.x + nx * player.radius,
           player.position.y + ny * player.radius,
-          effects,
-          sound,
+          ctx,
         );
       }
     }

@@ -5,14 +5,10 @@ import { hasSolarTrajectoryPrediction } from '../src/game/catalog';
 import {
   computeRunShardBreakdown,
   computeShipRunBonuses,
-  grantPlayerXp,
   loadMetaProfile,
-  PERK_ORDER,
-  PERKS,
-  rollPerkChoices,
-  selectPerkChoice,
-  SHIP_CLASSES,
-} from '../src/game/roguelite';
+} from '../src/game/metaProfile';
+import { grantPlayerXp, rollPerkChoices, selectPerkChoice } from '../src/game/perks';
+import { PERK_ORDER, PERKS, SHIP_CLASSES } from '../src/game/rogueliteConfig';
 import {
   createNoopSound,
   createTestProfile,

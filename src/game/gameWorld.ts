@@ -41,7 +41,7 @@ import {
   updateOrbitalStatusLabel,
 } from './progression';
 import { stepPowerups } from './powerups';
-import { createDefaultShipRunBonuses } from './roguelite';
+import { createDefaultShipRunBonuses } from './metaProfile';
 import { createPlayerShip, stepPlayerShip } from './ship';
 import {
   evaluateDocking,
@@ -247,12 +247,12 @@ export function stepGameWorld(
   stepStations(state.stations, bodies, physDt, physics, destroyedBodyIds, effects);
   stepWormholes(state, bodies, physDt, ctx);
   stepAsteroids(state, bodies, physDt, ctx);
-  stepPlayerShip(state, controls, bodies, state.stations, dt, physDt, physics, effects, sound);
-  tryFirePlayerWeapon(state, controls.firing, sound);
+  stepPlayerShip(state, controls, bodies, state.stations, dt, physDt, ctx);
+  tryFirePlayerWeapon(state, controls.firing, ctx);
   stepPlayerDrones(state, dt, ctx);
   stepEnemySpawner(state, bodies, dt);
   stepEnemies(state, bodies, dt, physDt, ctx);
-  stepProjectiles(state, bodies, physDt, physics, effects, sound);
+  stepProjectiles(state, bodies, physDt, ctx);
   stepPowerups(state, dt, physDt, ctx);
 
   const collected = stepDebris(state, bodies, dt, physDt, ctx);
@@ -262,7 +262,7 @@ export function stepGameWorld(
   }
 
   stepContracts(state, bodies, dt, ctx);
-  stepProgression(state, bodies, dt, physics, effects, sound);
+  stepProgression(state, bodies, dt, ctx);
 
   state.dockingStatus = evaluateDocking(state.player, state.stations);
 
