@@ -1,11 +1,11 @@
-import type { VisualEffectEvent } from '../core/effects';
+import type { StepContext } from '../core/context';
 import { randRange } from '../core/math';
 import type { CelestialBody, Vec2 } from '../simulation/body';
-import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
+import { computeGravitationalAccelerationInto } from '../simulation/physics';
 import { getMagnetPullSpeed, getMagnetRadius } from './catalog';
-import { pushFloatingText } from './progression';
+import { pushFloatingText } from './feedback';
 import { getPerkStacks } from './roguelite';
-import type { DebrisPiece, Enemy, GameState, PlayerShip } from './types';
+import type { DebrisPiece, Enemy, GameState } from './types';
 
 export const MAX_ACTIVE_DEBRIS = 180;
 const DEBRIS_COLORS = [0xffd166, 0xffbe55, 0xf4a261, 0xffe69a];
@@ -114,15 +114,14 @@ export function spawnDebrisFromEnemy(
 }
 
 export function stepDebris(
-  debrisList: DebrisPiece[],
-  player: PlayerShip,
+  state: GameState,
   bodies: CelestialBody[],
   dt: number,
   physDt: number,
-  physics: PhysicsConfig,
-  effects: VisualEffectEvent[],
-  state?: GameState,
+  ctx: StepContext,
 ): number {
+  const debrisList = state.debris;
+  const player = state.player;
   const magnetRadius = getMagnetRadius(player);
   const magnetRadiusSq = magnetRadius * magnetRadius;
   const magnetSpeed = getMagnetPullSpeed(player);
@@ -152,18 +151,16 @@ export function stepDebris(
       collectedTotal += d.value;
 
       let repaired = false;
-      if (hullScavengerStacks > 0 && Math.random() < 0.18 * hullScavengerStacks) {
+      if (hullScavengerStacks > 0 && ctx.rng() < 0.18 * hullScavengerStacks) {
         const prevHull = player.hull;
         player.hull = Math.min(player.maxHull, player.hull + 4);
         if (player.hull > prevHull) {
           repaired = true;
-          if (state) {
-            pushFloatingText(state, d.position.x, d.position.y - 10, '+4 Coque', '#80ed99', 1.1);
-          }
+          pushFloatingText(state, d.position.x, d.position.y - 10, '+4 Coque', '#80ed99', 1.1);
         }
       }
 
-      effects.push({
+      ctx.effects.push({
         kind: 'pickup',
         x: d.position.x,
         y: d.position.y,
@@ -191,7 +188,7 @@ export function stepDebris(
         d.position.x,
         d.position.y,
         bodies,
-        physics,
+        ctx.physics,
         gravityScratch,
       );
       d.velocity.x += gravityScratch.x * 0.75 * physDt;

@@ -24,7 +24,7 @@ import {
   tickAlerts,
   undockFromStation,
 } from './game/gameWorld';
-import { pushAlert } from './game/progression';
+import { pushAlert } from './game/feedback';
 import {
   buyMetaUpgrade,
   computeRunShardBreakdown,

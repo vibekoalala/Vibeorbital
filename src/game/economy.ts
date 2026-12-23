@@ -5,7 +5,8 @@ import { clearTrail, type CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
 import { COMMODITY_ORDER, getCargoCapacity, getCargoUsed } from './catalog';
 import { spawnBountyBoss } from './enemies';
-import { discoverSystem, pushAlert, pushFloatingText } from './progression';
+import { pushAlert, pushFloatingText } from './feedback';
+import { discoverSystem } from './progression';
 import { grantPlayerXp } from './roguelite';
 import type {
   CommodityId,

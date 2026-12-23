@@ -2,7 +2,7 @@ import type { AudioSink } from '../core/audio';
 import type { VisualEffectEvent } from '../core/effects';
 import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
-import { awardEnemyKillRewards } from './anomalies';
+import { awardEnemyKillRewards } from './enemyRewards';
 import {
   getDamageMultiplier,
   getEmpStats,
@@ -17,7 +17,7 @@ import {
   hasEmpNova,
   hasWarpDrive,
 } from './catalog';
-import { pushFloatingText } from './progression';
+import { pushFloatingText } from './feedback';
 import { createDefaultShipRunBonuses, getPerkStacks } from './roguelite';
 import type {
   GameState,

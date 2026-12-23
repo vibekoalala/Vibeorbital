@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { VisualEffectEvent } from '../src/core/effects';
-import { awardEnemyKillRewards, damageAsteroid } from '../src/game/anomalies';
+import { damageAsteroid } from '../src/game/asteroids';
+import { awardEnemyKillRewards } from '../src/game/enemyRewards';
 import {
   getEmpStats,
   getTrajectoryPredictionDuration,

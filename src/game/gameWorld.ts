@@ -1,4 +1,5 @@
 import type { AudioSink } from '../core/audio';
+import { createStepContext } from '../core/context';
 import type { VisualEffectEvent } from '../core/effects';
 import { pushTrailPoint, type CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
@@ -6,12 +7,8 @@ import {
   spawnAsteroidsForGalaxy,
   spawnAsteroidsForSystem,
   spawnRichAsteroidNearPlayer,
-  spawnWormholesForGalaxy,
   stepAsteroids,
-  stepPlayerDrones,
-  stepPowerups,
-  stepWormholes,
-} from './anomalies';
+} from './asteroids';
 import {
   getEmpStats,
   getMaxEnergy,
@@ -24,6 +21,7 @@ import {
   WEAPONS,
 } from './catalog';
 import { stepDebris } from './debris';
+import { stepPlayerDrones } from './drones';
 import {
   completeActiveContract,
   generateContractsForStation,
@@ -39,12 +37,13 @@ import {
   stepEnemies,
   stepEnemySpawner,
 } from './enemies';
+import { pushAlert } from './feedback';
 import {
   discoverSystem,
-  pushAlert,
   stepProgression,
   updateOrbitalStatusLabel,
 } from './progression';
+import { stepPowerups } from './powerups';
 import { createDefaultShipRunBonuses } from './roguelite';
 import { createPlayerShip, stepPlayerShip } from './ship';
 import {
@@ -63,6 +62,7 @@ import type {
   WeaponId,
 } from './types';
 import { stepProjectiles, tryFirePlayerWeapon } from './weapons';
+import { spawnWormholesForGalaxy, stepWormholes } from './wormholes';
 
 export interface CreateGameOptions {
   preferInvincible?: boolean;
@@ -240,18 +240,20 @@ export function stepGameWorld(
     }
   }
 
+  const ctx = createStepContext(physics, sound, effects);
+
   stepStations(state.stations, bodies, physDt, physics, destroyedBodyIds, effects);
-  stepWormholes(state, bodies, physDt, physics, effects, sound);
-  stepAsteroids(state, bodies, physDt, physics, effects);
+  stepWormholes(state, bodies, physDt, ctx);
+  stepAsteroids(state, bodies, physDt, ctx);
   stepPlayerShip(state, controls, bodies, state.stations, dt, physDt, physics, effects, sound);
   tryFirePlayerWeapon(state, controls.firing, sound);
-  stepPlayerDrones(state, dt, effects, sound);
+  stepPlayerDrones(state, dt, ctx);
   stepEnemySpawner(state, bodies, dt);
   stepEnemies(state, bodies, dt, physDt, physics, effects, sound);
   stepProjectiles(state, bodies, physDt, physics, effects, sound);
-  stepPowerups(state, dt, physDt, effects, sound);
+  stepPowerups(state, dt, physDt, ctx);
 
-  const collected = stepDebris(state.debris, state.player, bodies, dt, physDt, physics, effects, state);
+  const collected = stepDebris(state, bodies, dt, physDt, ctx);
   if (collected > 0) {
     state.player.score += collected * 2;
     sound.playPickup(state.player.comboCount);

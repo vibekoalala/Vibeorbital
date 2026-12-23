@@ -270,7 +270,9 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
   - [`constants.ts`](src/simulation/constants.ts) — constantes partagées du trou noir central (`BASE_BLACK_HOLE_MASS`, `BASE_BLACK_HOLE_RADIUS`, `MAX_BLACK_HOLE_RADIUS`) ;
   - [`body.ts`](src/simulation/body.ts) — utilitaire `forEachTrailPoint` pour parcourir les tampons circulaires de traînée dans l'ordre chronologique ;
   - [`initialState.ts`](src/simulation/initialState.ts) — génération galactique déterministe via `rng` optionnel dans `CreateGalaxyOptions` (`createGalaxy`, `createStarSystemAt`, `spawnNewStarSystem`).
-- **Stabilité & cohérence** :
+- **Stabilité, découplage (`src/game/`) & cohérence** :
+  - Modules feuilles et séparation des responsabilités sans cycles d'importation : [`feedback.ts`](src/game/feedback.ts) (`pushAlert`, `pushFloatingText`), [`projectileUtils.ts`](src/game/projectileUtils.ts) (`MAX_PROJECTILES`, `enforceProjectileCap`), [`enemyFactory.ts`](src/game/enemyFactory.ts) (`createEnemy`, `configureSpawnedEnemy`, résolution capteur) et [`enemyRewards.ts`](src/game/enemyRewards.ts) (`awardEnemyKillRewards`) ;
+  - Découpage de l'ancien module d'anomalies en domaines dédiés adoptant `StepContext` : [`asteroids.ts`](src/game/asteroids.ts), [`wormholes.ts`](src/game/wormholes.ts), [`powerups.ts`](src/game/powerups.ts), [`drones.ts`](src/game/drones.ts) (compactage immédiat des ennemis abattus hors de `state.enemies`) et [`debris.ts`](src/game/debris.ts) (`stepDebris` déterministe via `ctx.rng()`) ;
   - `spawnDebrisBurst` ([`debris.ts`](src/game/debris.ts)) centralise le largage de débris (ennemis et astéroïdes) avec application systématique du plafond `MAX_ACTIVE_DEBRIS` ;
   - `spawnBountyBoss` ([`enemies.ts`](src/game/enemies.ts)) applique la mise à l'échelle `difficulty` / `threatLevel` du run en cours ;
   - `CameraController.worldToScreen` ([`camera.ts`](src/render/camera.ts)) inclut les décalages de secousse caméra pour rester cohérent avec `applyToContainer` ;

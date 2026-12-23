@@ -3,10 +3,9 @@ import type { VisualEffectEvent } from '../core/effects';
 import type { CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
 import { getMaxEnergy } from './catalog';
+import { pushAlert, pushFloatingText } from './feedback';
 import { getPerkStacks, grantPlayerXp } from './roguelite';
 import type { GameState } from './types';
-
-const MAX_FLOATING_TEXTS = 24;
 
 export function getComboMultiplier(comboCount: number): number {
   if (comboCount < 2) return 1;
@@ -36,47 +35,6 @@ export function discoverSystem(
   pushFloatingText(state, x, y - 22, `★ ${systemName} +20 ◆`, '#80ed99', 1.8);
   sound.playDiscovery();
   return true;
-}
-
-export function pushAlert(
-  state: GameState,
-  message: string,
-  tone: 'info' | 'warning' | 'danger' | 'success',
-  duration = 4.2,
-): void {
-  state.alerts.push({
-    id: state.nextAlertId++,
-    message,
-    tone,
-    age: 0,
-    duration,
-  });
-  if (state.alerts.length > 5) {
-    state.alerts.shift();
-  }
-}
-
-export function pushFloatingText(
-  state: GameState,
-  x: number,
-  y: number,
-  text: string,
-  color: string,
-  duration = 1.25,
-): void {
-  state.floatingTexts.push({
-    id: state.nextFloatingTextId++,
-    x,
-    y,
-    vy: -28,
-    text,
-    color,
-    age: 0,
-    duration,
-  });
-  if (state.floatingTexts.length > MAX_FLOATING_TEXTS) {
-    state.floatingTexts.splice(0, state.floatingTexts.length - MAX_FLOATING_TEXTS);
-  }
 }
 
 export function registerEnemyKillScore(

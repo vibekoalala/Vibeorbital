@@ -3,25 +3,21 @@ import type { VisualEffectEvent } from '../core/effects';
 import { createTrailBuffer, pushTrailPoint, type CelestialBody, type Vec2 } from '../simulation/body';
 import { minSegmentDistanceSq } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
-import { awardEnemyKillRewards, damageAsteroid } from './anomalies';
+import { damageAsteroid } from './asteroids';
 import {
   getDamageMultiplier,
   getFireRateMultiplier,
   getMuzzleSpeedMultiplier,
 } from './catalog';
-import { pushFloatingText } from './progression';
+import { awardEnemyKillRewards } from './enemyRewards';
+import { pushFloatingText } from './feedback';
+import { enforceProjectileCap, MAX_PROJECTILES } from './projectileUtils';
 import { getPerkStacks } from './roguelite';
 import { applyDamageToPlayer } from './ship';
 import type { Enemy, GameState, Projectile } from './types';
 import { WEAPON_BALANCE, WEAPONS } from './weaponConfig';
 
-export const MAX_PROJECTILES = WEAPON_BALANCE.projectiles.maxActive;
-
-export function enforceProjectileCap(projectiles: Projectile[]): void {
-  if (projectiles.length > MAX_PROJECTILES) {
-    projectiles.splice(0, projectiles.length - MAX_PROJECTILES);
-  }
-}
+export { enforceProjectileCap, MAX_PROJECTILES };
 
 const gravityScratch: Vec2 = { x: 0, y: 0 };
 const targetGravityScratch: Vec2 = { x: 0, y: 0 };
