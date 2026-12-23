@@ -154,14 +154,9 @@ async function main(): Promise<void> {
       paused = false;
       hud.setPaused(false);
       camera.frameGalaxy(app.screen.width, app.screen.height);
-      shopModal.sync({ ...gameState, shopOpen: false }, bodies);
-      perkModal.sync({ ...gameState, perkModalOpen: false });
-      gameOverModal.sync(
-        { ...gameState, player: { ...gameState.player, gameOver: false } },
-        metaProfile,
-        null,
-        false,
-      );
+      shopModal.hide();
+      perkModal.hide();
+      gameOverModal.hide();
       homeModal.show(metaProfile);
     } else {
       homeModal.hide();

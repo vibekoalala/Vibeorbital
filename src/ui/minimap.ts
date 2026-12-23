@@ -1,6 +1,14 @@
 import { ENEMY_BALANCE } from '../game/enemyConfig';
 import type { CustomWaypoint, GameState } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
+import {
+  drawGalaxyMapBackdrop,
+  queryRequired,
+  resolveContractTargetPosition,
+  setTextIfChanged,
+  toHexColor,
+} from './dom';
+import { formatInt } from './format';
 
 export interface MinimapCallbacks {
   onSetWaypoint: (wp: CustomWaypoint | null) => void;
@@ -15,17 +23,8 @@ const LOCAL_RANGE = MINIMAP_LOCAL_RANGE;
 const GALAXY_RANGE = 30000;
 const WAYPOINT_CLEAR_RADIUS_PX = 12;
 
-function toHexColor(color: number): string {
-  return `#${(color & 0xffffff).toString(16).padStart(6, '0')}`;
-}
-
-function formatUnits(value: number): string {
-  return Math.round(value)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-}
-
 export class MinimapController {
+  private readonly cardEl: HTMLElement;
   private readonly titleEl: HTMLSpanElement;
   private readonly toggleBtn: HTMLButtonElement;
   private readonly canvas: HTMLCanvasElement;
@@ -46,6 +45,7 @@ export class MinimapController {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     const card = document.createElement('aside');
+    this.cardEl = card;
     card.className = 'minimap-card';
     card.innerHTML = `
       <div class="minimap-header">
@@ -60,11 +60,11 @@ export class MinimapController {
     `;
     document.body.appendChild(card);
 
-    this.titleEl = card.querySelector<HTMLSpanElement>('#minimap-title')!;
-    this.toggleBtn = card.querySelector<HTMLButtonElement>('#minimap-toggle')!;
-    this.canvas = card.querySelector<HTMLCanvasElement>('#minimap-canvas')!;
-    this.footerTextEl = card.querySelector<HTMLSpanElement>('#minimap-footer-text')!;
-    this.clearBtn = card.querySelector<HTMLButtonElement>('#minimap-clear')!;
+    this.titleEl = queryRequired<HTMLSpanElement>(card, '#minimap-title');
+    this.toggleBtn = queryRequired<HTMLButtonElement>(card, '#minimap-toggle');
+    this.canvas = queryRequired<HTMLCanvasElement>(card, '#minimap-canvas');
+    this.footerTextEl = queryRequired<HTMLSpanElement>(card, '#minimap-footer-text');
+    this.clearBtn = queryRequired<HTMLButtonElement>(card, '#minimap-clear');
 
     this.canvas.width = MINIMAP_SIZE * this.dpr;
     this.canvas.height = MINIMAP_SIZE * this.dpr;
@@ -120,7 +120,11 @@ export class MinimapController {
 
   public setMode(mode: 'local' | 'galaxy'): void {
     this.mode = mode;
-    this.titleEl.textContent = mode === 'local' ? 'Radar Local' : 'Carte Galaxie';
+    setTextIfChanged(this.titleEl, mode === 'local' ? 'Radar Local' : 'Carte Galaxie');
+  }
+
+  public dispose(): void {
+    this.cardEl.remove();
   }
 
   public render(bodies: CelestialBody[], game: GameState): void {
@@ -140,29 +144,7 @@ export class MinimapController {
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
-
-    // Background
-    ctx.fillStyle = 'rgba(5, 9, 20, 0.94)';
-    ctx.fillRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
-
-    // Subtle crosshairs
-    ctx.strokeStyle = 'rgba(130, 175, 255, 0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(half, 4);
-    ctx.lineTo(half, MINIMAP_SIZE - 4);
-    ctx.moveTo(4, half);
-    ctx.lineTo(MINIMAP_SIZE - 4, half);
-    ctx.stroke();
-
-    // Concentric range rings
-    ctx.strokeStyle = 'rgba(130, 175, 255, 0.14)';
-    const ringRatios = [0.33, 0.66, 0.98];
-    for (let i = 0; i < ringRatios.length; i++) {
-      ctx.beginPath();
-      ctx.arc(half, half, (half - 5) * ringRatios[i], 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    drawGalaxyMapBackdrop(ctx, MINIMAP_SIZE, undefined, 5, 4);
 
     const now = performance.now();
     const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
@@ -313,7 +295,9 @@ export class MinimapController {
     }
 
     // Active contract target pulsing gold ring
-    const contractPos = this.resolveContractTargetPosition(game, bodies);
+    const contractPos = game.activeContract
+      ? resolveContractTargetPosition(game.activeContract, game, bodies)
+      : null;
     if (contractPos) {
       const clamped = this.clampToRadar(toMinimapX(contractPos.x), toMinimapY(contractPos.y), half - 6);
       ctx.strokeStyle = '#ffd166';
@@ -348,11 +332,11 @@ export class MinimapController {
         game.customWaypoint.x - game.player.position.x,
         game.customWaypoint.y - game.player.position.y,
       );
-      this.footerTextEl.textContent = `Balise : ${formatUnits(wpDist)} u`;
+      setTextIfChanged(this.footerTextEl, `Balise : ${formatInt(wpDist)} u`);
       this.clearBtn.classList.remove('hidden');
     } else {
       this.lastWaypointMinimap = null;
-      this.footerTextEl.textContent = 'Clic carte : Balise';
+      setTextIfChanged(this.footerTextEl, 'Clic carte : Balise');
       this.clearBtn.classList.add('hidden');
     }
 
@@ -389,27 +373,5 @@ export class MinimapController {
       x: half + dx * factor,
       y: half + dy * factor,
     };
-  }
-
-  private resolveContractTargetPosition(
-    game: GameState,
-    bodies: CelestialBody[],
-  ): { x: number; y: number } | null {
-    const contract = game.activeContract;
-    if (!contract) return null;
-
-    if (contract.type === 'bounty' && contract.targetEnemyId) {
-      const target = game.enemies.find((e) => e.id === contract.targetEnemyId);
-      return target ? target.position : null;
-    }
-    if (contract.type === 'delivery' && contract.targetStationId) {
-      const station = game.stations.find((s) => s.id === contract.targetStationId);
-      return station ? station.position : null;
-    }
-    if (contract.type === 'stellar_scan' && contract.targetBodyId) {
-      const body = bodies.find((b) => b.id === contract.targetBodyId);
-      return body ? body.position : null;
-    }
-    return null;
   }
 }

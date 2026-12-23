@@ -1,6 +1,7 @@
 import { getPerkStacks } from '../game/perks';
 import { PERKS } from '../game/rogueliteConfig';
 import type { GameState, PerkId } from '../game/types';
+import { queryRequired } from './dom';
 
 export interface PerkModalCallbacks {
   onPickPerk: (id: PerkId) => void;
@@ -30,19 +31,27 @@ export class PerkModalController {
     `;
     document.body.appendChild(this.backdropEl);
 
-    this.titleEl = this.backdropEl.querySelector<HTMLHeadingElement>('#perk-modal-title')!;
-    this.cardsEl = this.backdropEl.querySelector<HTMLDivElement>('#perk-cards')!;
+    this.titleEl = queryRequired<HTMLHeadingElement>(this.backdropEl, '#perk-modal-title');
+    this.cardsEl = queryRequired<HTMLDivElement>(this.backdropEl, '#perk-cards');
+  }
+
+  public hide(): void {
+    this.lastRenderKey = '';
+    this.backdropEl.classList.add('hidden');
+  }
+
+  public dispose(): void {
+    this.backdropEl.remove();
   }
 
   public sync(state: GameState): void {
     const choices = state.player.pendingPerkChoices;
     const visible = state.perkModalOpen && choices.length > 0;
-    this.backdropEl.classList.toggle('hidden', !visible);
-
     if (!visible) {
-      this.lastRenderKey = '';
+      this.hide();
       return;
     }
+    this.backdropEl.classList.remove('hidden');
 
     const renderKey = `${state.player.level}:${choices.map((id) => `${id}:${getPerkStacks(state.player, id)}`).join(',')}`;
     if (renderKey === this.lastRenderKey) return;

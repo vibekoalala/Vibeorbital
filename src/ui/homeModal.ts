@@ -13,6 +13,7 @@ import type {
   MetaUpgradeId,
   ShipClassId,
 } from '../game/types';
+import { queryRequired, renderLevelPips, setTextIfChanged, toHexColor } from './dom';
 import { formatDuration, formatInt } from './format';
 
 export interface HomeModalCallbacks {
@@ -25,10 +26,6 @@ export interface HomeModalCallbacks {
 }
 
 type HomeTabId = 'deploy' | 'meta' | 'archives';
-
-function hexColor(color: number): string {
-  return `#${color.toString(16).padStart(6, '0')}`;
-}
 
 export class HomeModalController {
   private readonly callbacks: HomeModalCallbacks;
@@ -44,6 +41,7 @@ export class HomeModalController {
   private readonly archivesStatsEl: HTMLDivElement;
 
   private activeTab: HomeTabId = 'deploy';
+  private lastProfile: MetaProfile | null = null;
 
   constructor(callbacks: HomeModalCallbacks) {
     this.callbacks = callbacks;
@@ -144,13 +142,19 @@ export class HomeModalController {
     `;
     document.body.appendChild(this.backdropEl);
 
-    this.walletEl = this.backdropEl.querySelector<HTMLSpanElement>('#home-wallet')!;
-    this.muteBtn = this.backdropEl.querySelector<HTMLButtonElement>('#home-mute-btn')!;
-    this.shipGridEl = this.backdropEl.querySelector<HTMLDivElement>('#home-ship-grid')!;
-    this.difficultyGridEl = this.backdropEl.querySelector<HTMLDivElement>('#home-difficulty-grid')!;
-    this.metaGridEl = this.backdropEl.querySelector<HTMLDivElement>('#home-meta-grid')!;
-    this.refundBtn = this.backdropEl.querySelector<HTMLButtonElement>('#home-refund-btn')!;
-    this.archivesStatsEl = this.backdropEl.querySelector<HTMLDivElement>('#home-archives-stats')!;
+    this.walletEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#home-wallet');
+    this.muteBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#home-mute-btn');
+    this.shipGridEl = queryRequired<HTMLDivElement>(this.backdropEl, '#home-ship-grid');
+    this.difficultyGridEl = queryRequired<HTMLDivElement>(
+      this.backdropEl,
+      '#home-difficulty-grid',
+    );
+    this.metaGridEl = queryRequired<HTMLDivElement>(this.backdropEl, '#home-meta-grid');
+    this.refundBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#home-refund-btn');
+    this.archivesStatsEl = queryRequired<HTMLDivElement>(
+      this.backdropEl,
+      '#home-archives-stats',
+    );
 
     this.backdropEl.querySelectorAll<HTMLButtonElement>('.home-tab-btn').forEach((btn) => {
       const tab = btn.dataset.tab as HomeTabId | undefined;
@@ -173,8 +177,14 @@ export class HomeModalController {
       this.updateMuteButton(muted);
     });
 
-    const launchSurvivalBtn = this.backdropEl.querySelector<HTMLButtonElement>('#home-launch-survival')!;
-    const launchSandboxBtn = this.backdropEl.querySelector<HTMLButtonElement>('#home-launch-sandbox')!;
+    const launchSurvivalBtn = queryRequired<HTMLButtonElement>(
+      this.backdropEl,
+      '#home-launch-survival',
+    );
+    const launchSandboxBtn = queryRequired<HTMLButtonElement>(
+      this.backdropEl,
+      '#home-launch-sandbox',
+    );
 
     launchSurvivalBtn.addEventListener('click', () => {
       launchSurvivalBtn.blur();
@@ -205,13 +215,26 @@ export class HomeModalController {
     return !this.backdropEl.classList.contains('hidden');
   }
 
+  public dispose(): void {
+    this.backdropEl.remove();
+  }
+
   public sync(profile: MetaProfile): void {
-    this.walletEl.textContent = `✦ ${formatInt(profile.quantumShards)} Éclats Quantiques`;
+    this.lastProfile = profile;
+    setTextIfChanged(this.walletEl, `✦ ${formatInt(profile.quantumShards)} Éclats Quantiques`);
     this.updateMuteButton(profile.muted);
-    this.renderShips(profile);
-    this.renderDifficulties(profile);
-    this.renderMetaUpgrades(profile);
-    this.renderArchives(profile);
+    this.renderActiveTab(profile);
+  }
+
+  private renderActiveTab(profile: MetaProfile): void {
+    if (this.activeTab === 'deploy') {
+      this.renderShips(profile);
+      this.renderDifficulties(profile);
+    } else if (this.activeTab === 'meta') {
+      this.renderMetaUpgrades(profile);
+    } else {
+      this.renderArchives(profile);
+    }
   }
 
   private setActiveTab(tab: HomeTabId): void {
@@ -224,6 +247,9 @@ export class HomeModalController {
     this.tabPanels.forEach((panel, id) => {
       panel.classList.toggle('hidden', id !== this.activeTab);
     });
+    if (this.lastProfile) {
+      this.renderActiveTab(this.lastProfile);
+    }
   }
 
   private updateMuteButton(muted: boolean): void {
@@ -239,7 +265,7 @@ export class HomeModalController {
       const unlocked = profile.unlockedShips.includes(shipId);
       const selected = profile.selectedShip === shipId;
       const canAfford = profile.quantumShards >= spec.unlockCost;
-      const accent = hexColor(spec.accentColor);
+      const accent = toHexColor(spec.accentColor);
 
       const card = document.createElement('div');
       card.className = 'ship-card';
@@ -342,10 +368,7 @@ export class HomeModalController {
       const cost = isMax ? 0 : getMetaUpgradeCost(id, level);
       const canAfford = !isMax && profile.quantumShards >= cost;
 
-      let pipsHtml = '';
-      for (let i = 0; i < spec.maxLevel; i++) {
-        pipsHtml += `<span class="level-pip${i < level ? ' filled' : ''}"></span>`;
-      }
+      const pipsHtml = renderLevelPips(level, spec.maxLevel, 'level-pips', 'level-pip', 'div');
 
       const card = document.createElement('div');
       card.className = 'meta-card';
@@ -357,7 +380,7 @@ export class HomeModalController {
           <span class="meta-name">${spec.name}</span>
           <span class="meta-level">Niv. ${level}/${spec.maxLevel}</span>
         </div>
-        <div class="level-pips">${pipsHtml}</div>
+        ${pipsHtml}
         <p class="meta-desc">${spec.description}</p>
         <div class="meta-bonus">${spec.bonusLabel}</div>
         <button class="meta-buy-btn" type="button" ${isMax || !canAfford ? 'disabled' : ''}>${btnText}</button>

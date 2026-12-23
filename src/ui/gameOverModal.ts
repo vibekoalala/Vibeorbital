@@ -1,6 +1,7 @@
 import { getComboMultiplier } from '../game/progression';
 import type { MetaProfile, ShardRewardBreakdown } from '../game/metaProfile';
 import type { GameState } from '../game/types';
+import { queryRequired } from './dom';
 import { formatDuration, formatInt, formatMultiplier } from './format';
 
 export interface GameOverCallbacks {
@@ -83,23 +84,26 @@ export class GameOverModalController {
     `;
     document.body.appendChild(this.backdropEl);
 
-    this.cardEl = this.backdropEl.querySelector<HTMLDivElement>('.gameover-card')!;
-    this.eyebrowEl = this.backdropEl.querySelector<HTMLDivElement>('#go-eyebrow')!;
-    this.titleEl = this.backdropEl.querySelector<HTMLHeadingElement>('#gameover-title')!;
-    this.recordBadgeEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-new-record')!;
-    this.scoreEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-score')!;
-    this.bestScoreEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-best-score')!;
-    this.survivalEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-survival')!;
-    this.killsEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-kills')!;
-    this.maxComboEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-max-combo')!;
-    this.systemsEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-systems')!;
-    this.contractsEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-contracts')!;
-    this.slingshotsEl = this.backdropEl.querySelector<HTMLSpanElement>('#go-slingshots')!;
-    this.shardsBreakdownEl = this.backdropEl.querySelector<HTMLDivElement>('#go-shards-breakdown')!;
+    this.cardEl = queryRequired<HTMLDivElement>(this.backdropEl, '.gameover-card');
+    this.eyebrowEl = queryRequired<HTMLDivElement>(this.backdropEl, '#go-eyebrow');
+    this.titleEl = queryRequired<HTMLHeadingElement>(this.backdropEl, '#gameover-title');
+    this.recordBadgeEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-new-record');
+    this.scoreEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-score');
+    this.bestScoreEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-best-score');
+    this.survivalEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-survival');
+    this.killsEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-kills');
+    this.maxComboEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-max-combo');
+    this.systemsEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-systems');
+    this.contractsEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-contracts');
+    this.slingshotsEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#go-slingshots');
+    this.shardsBreakdownEl = queryRequired<HTMLDivElement>(
+      this.backdropEl,
+      '#go-shards-breakdown',
+    );
 
-    const hangarBtn = this.backdropEl.querySelector<HTMLButtonElement>('#go-hangar')!;
-    const restartBtn = this.backdropEl.querySelector<HTMLButtonElement>('#go-restart')!;
-    this.invincibleBtn = this.backdropEl.querySelector<HTMLButtonElement>('#go-invincible')!;
+    const hangarBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#go-hangar');
+    const restartBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#go-restart');
+    this.invincibleBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#go-invincible');
 
     hangarBtn.addEventListener('click', () => {
       hangarBtn.blur();
@@ -115,6 +119,14 @@ export class GameOverModalController {
       this.invincibleBtn.blur();
       callbacks.onContinueInvincible();
     });
+  }
+
+  public hide(): void {
+    this.backdropEl.classList.add('hidden');
+  }
+
+  public dispose(): void {
+    this.backdropEl.remove();
   }
 
   public sync(

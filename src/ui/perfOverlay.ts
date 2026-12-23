@@ -1,4 +1,5 @@
 import type { PerfSnapshot } from '../perf/perfMonitor';
+import { queryRequired } from './dom';
 
 type LoadLevel = 'ok' | 'warn' | 'crit';
 
@@ -146,27 +147,27 @@ export class PerfOverlayController {
       </div>
     `;
 
-    this.badgeEl = this.query('[data-role="badge"]');
-    this.fpsEl = this.query('[data-role="fps"]');
-    this.fpsLowEl = this.query('[data-role="fps-low"]');
-    this.budgetEl = this.query('[data-role="budget"]');
-    this.frameEl = this.query('[data-role="frame"]');
-    this.loadPctEl = this.query('[data-role="load-pct"]');
-    this.barFillEl = this.query('[data-role="bar-fill"]');
-    this.marginEl = this.query('[data-role="margin"]');
-    this.canvas = this.query('[data-role="sparkline"]');
-    this.simMsEl = this.query('[data-role="sim-ms"]');
-    this.predMsEl = this.query('[data-role="pred-ms"]');
-    this.renderMsEl = this.query('[data-role="render-ms"]');
-    this.hudMsEl = this.query('[data-role="hud-ms"]');
-    this.substepsEl = this.query('[data-role="substeps"]');
-    this.clampAlertEl = this.query('[data-role="clamp-alert"]');
-    this.entitiesBodiesEl = this.query('[data-role="ent-bodies"]');
-    this.entitiesEnemiesEl = this.query('[data-role="ent-enemies"]');
-    this.entitiesProjEl = this.query('[data-role="ent-proj"]');
-    this.entitiesDebrisEl = this.query('[data-role="ent-debris"]');
-    this.ramRowEl = this.query('[data-role="ram-row"]');
-    this.ramValEl = this.query('[data-role="ram-val"]');
+    this.badgeEl = queryRequired(this.root, '[data-role="badge"]');
+    this.fpsEl = queryRequired(this.root, '[data-role="fps"]');
+    this.fpsLowEl = queryRequired(this.root, '[data-role="fps-low"]');
+    this.budgetEl = queryRequired(this.root, '[data-role="budget"]');
+    this.frameEl = queryRequired(this.root, '[data-role="frame"]');
+    this.loadPctEl = queryRequired(this.root, '[data-role="load-pct"]');
+    this.barFillEl = queryRequired(this.root, '[data-role="bar-fill"]');
+    this.marginEl = queryRequired(this.root, '[data-role="margin"]');
+    this.canvas = queryRequired(this.root, '[data-role="sparkline"]');
+    this.simMsEl = queryRequired(this.root, '[data-role="sim-ms"]');
+    this.predMsEl = queryRequired(this.root, '[data-role="pred-ms"]');
+    this.renderMsEl = queryRequired(this.root, '[data-role="render-ms"]');
+    this.hudMsEl = queryRequired(this.root, '[data-role="hud-ms"]');
+    this.substepsEl = queryRequired(this.root, '[data-role="substeps"]');
+    this.clampAlertEl = queryRequired(this.root, '[data-role="clamp-alert"]');
+    this.entitiesBodiesEl = queryRequired(this.root, '[data-role="ent-bodies"]');
+    this.entitiesEnemiesEl = queryRequired(this.root, '[data-role="ent-enemies"]');
+    this.entitiesProjEl = queryRequired(this.root, '[data-role="ent-proj"]');
+    this.entitiesDebrisEl = queryRequired(this.root, '[data-role="ent-debris"]');
+    this.ramRowEl = queryRequired(this.root, '[data-role="ram-row"]');
+    this.ramValEl = queryRequired(this.root, '[data-role="ram-val"]');
 
     this.canvas.width = Math.round(SPARKLINE_WIDTH * this.dpr);
     this.canvas.height = Math.round(SPARKLINE_HEIGHT * this.dpr);
@@ -193,6 +194,10 @@ export class PerfOverlayController {
   public toggle(): boolean {
     this.setVisible(!this.visible);
     return this.visible;
+  }
+
+  public dispose(): void {
+    this.root.remove();
   }
 
   public update(snapshot: PerfSnapshot): void {
@@ -350,13 +355,5 @@ export class PerfOverlayController {
     ctx.textBaseline = 'top';
     ctx.fillText(`${historyDurationSec}s`, 3, 2);
     ctx.restore();
-  }
-
-  private query<T extends Element>(selector: string): T {
-    const el = this.root.querySelector<T>(selector);
-    if (!el) {
-      throw new Error(`PerfOverlayController: missing element ${selector}`);
-    }
-    return el;
   }
 }
