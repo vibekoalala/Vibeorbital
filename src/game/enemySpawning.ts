@@ -1,8 +1,7 @@
 import type { CelestialBody, Vec2 } from '../simulation/body';
 import { circularSpeed, type PhysicsConfig } from '../simulation/physics';
-import { ENEMY_BALANCE, ENEMY_SPECS } from './enemyConfig';
+import { ENEMY_BALANCE } from './enemyConfig';
 import { configureSpawnedEnemy, createEnemy } from './enemyFactory';
-import { pushAlert } from './feedback';
 import { DIFFICULTIES } from './rogueliteConfig';
 import type { DifficultyId, Enemy, EnemyType, GameState, Station } from './types';
 
@@ -480,8 +479,6 @@ export function stepEnemySpawner(
         ),
       );
     }
-
-    pushAlert(state, `Patrouille ennemie détectée au loin (${swarmerCount} chasseurs)`, 'danger', 4.8);
   } else {
     let type: EnemyType = 'interceptor';
     const roll = Math.random();
@@ -506,13 +503,6 @@ export function stepEnemySpawner(
         state.difficulty,
         state.threatLevel,
       ),
-    );
-    const label = ENEMY_SPECS[type].label;
-    pushAlert(
-      state,
-      `Patrouille détectée : ${label} en approche`,
-      type === 'dreadnought' || type === 'sniper' ? 'danger' : 'warning',
-      4.2,
     );
   }
 }

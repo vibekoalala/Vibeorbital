@@ -178,15 +178,6 @@ export function createGameState(
 
   updateOrbitalStatusLabel(state, bodies, physics);
 
-  if (starterStation) {
-    pushAlert(
-      state,
-      `Bienvenue ! Approchez ${starterStation.name} (Shift frein · E arrimer).`,
-      'info',
-      6.5,
-    );
-  }
-
   return state;
 }
 
@@ -224,12 +215,6 @@ export function stepGameWorld(
         );
       } else if (roll === 1) {
         spawnElitePursuerSquad(state, bodies, 2);
-        pushAlert(
-          state,
-          '⚠ Événement : Escadron Pirate d’Élite détecté !',
-          'warning',
-          5.0,
-        );
       } else {
         state.solarStormTimer = 15;
         pushAlert(

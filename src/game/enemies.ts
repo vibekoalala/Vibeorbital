@@ -175,9 +175,6 @@ export function stepEnemies(
           e.position.y - anchor.position.y,
         );
         if (!player.dockedStationId && distToPlayer <= e.alertRadius) {
-          if (!e.alerted && e.type === 'boss') {
-            pushAlert(state, `⚠ BOSS ENGAGÉ : ${e.name ?? 'Léviathan Pirate'} !`, 'danger', 4.8);
-          }
           e.alerted = true;
           e.fleeTimer = 0;
         } else if (
