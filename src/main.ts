@@ -890,6 +890,7 @@ async function main(): Promise<void> {
           physicsConfig,
           PHYSICS_TIME_SCALE,
           hasSolarTrajectoryPrediction(gameState.player),
+          cachedPrediction?.systemRelative?.referenceBodyId ?? null,
         );
         if (perfEnabled) {
           predictionMs = performance.now() - predStartMs;

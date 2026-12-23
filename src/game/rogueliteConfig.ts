@@ -406,7 +406,7 @@ export const PERKS: Record<PerkId, PerkSpec> = {
     color: '#72efdd',
     maxStacks: 1,
     description:
-      'Débloque la prédiction de trajectoire dans le référentiel solaire et planétaire (mutualisée avec votre durée de prédiction).',
+      'Débloque la prédiction de trajectoire dans le référentiel solaire et les orbites planétaires (mutualisée avec votre durée de prédiction).',
   },
 };
 

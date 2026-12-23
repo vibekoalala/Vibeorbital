@@ -140,7 +140,6 @@ test('predictShipTrajectory computes circular system-relative orbit and planet p
 
   assert.ok(prediction.systemRelative !== null, 'Expected systemRelative trajectory near sun');
   assert.equal(prediction.systemRelative.referenceBodyId, sun.id);
-  assert.equal(prediction.planetRelative, null, 'Ship far from planet should not activate planetRelative');
 
   // Relative trajectory starts at ship position.
   assert.equal(prediction.systemRelative.points[0].x, ship.position.x);
@@ -178,56 +177,62 @@ test('predictShipTrajectory computes circular system-relative orbit and planet p
   }
 });
 
-test('predictShipTrajectory activates planetRelative SOI when orbiting close to a planet', () => {
-  const bhMass = 4_500_000;
-  const sunMass = 20_000;
-  const planetMass = 50;
-  const bh = makeBody('bh', 'black_hole', 0, 0, 0, 0, bhMass, 88);
+test('predictShipTrajectory applies hysteresis to keep sun reference stable near SOI boundary and between two suns', () => {
+  const sunA = makeBody('sun-a', 'sun', 0, 0, 0, 0, 20_000, 24);
+  const sunB = makeBody('sun-b', 'sun', 3_000, 0, 0, 0, 20_000, 24);
 
-  const sunDist = 15_000;
-  const sunGalSpeed = circularSpeed(sunDist, bhMass, PHYSICS);
-  const sun = makeBody('sun-1', 'sun', sunDist, 0, 0, sunGalSpeed, sunMass, 24);
-  sun.name = 'Vega-10';
-  sun.systemName = 'Vega-10';
-
-  const planetOrbitR = 450;
-  const planetRelV = circularSpeed(planetOrbitR, sunMass, PHYSICS);
-  const planet = makeBody(
-    'pl-1',
-    'planet',
-    sunDist + planetOrbitR,
-    0,
-    0,
-    sunGalSpeed + planetRelV,
-    planetMass,
-    7,
-  );
-  planet.name = 'Vega-10 II';
-  planet.systemName = 'Vega-10';
-
-  const shipPlanetR = 28;
-  const shipPlanetV = circularSpeed(shipPlanetR, planetMass, PHYSICS);
-  const ship = {
-    position: { x: planet.position.x + shipPlanetR, y: planet.position.y },
-    velocity: { x: planet.velocity.x, y: planet.velocity.y + shipPlanetV },
+  // Without black hole, default sun approach radius is 1800u (exit with hysteresis = 2070u).
+  // 1) Just outside sunA's nominal approach radius (1900u), stationary ship:
+  //    without previousSunId -> no relative frame; with previousSunId='sun-a' -> stays locked on sun-a.
+  const boundaryShip = {
+    position: { x: 1_900, y: 0 },
+    velocity: { x: 0, y: 0 },
     radius: 5,
   };
+  const withoutPrev = predictShipTrajectory(boundaryShip, [sunA], 0.5, PHYSICS, 1.0, true, null);
+  assert.equal(withoutPrev.systemRelative, null);
 
-  const prediction = predictShipTrajectory(ship, [bh, sun, planet], 3.0, PHYSICS, 0.35);
+  const withPrev = predictShipTrajectory(boundaryShip, [sunA], 0.5, PHYSICS, 1.0, true, sunA.id);
+  assert.ok(withPrev.systemRelative !== null, 'Expected hysteresis to retain sun-a slightly outside approachR');
+  assert.equal(withPrev.systemRelative.referenceBodyId, sunA.id);
 
-  assert.ok(prediction.systemRelative !== null, 'Expected systemRelative to stay active');
-  assert.ok(prediction.planetRelative !== null, 'Expected planetRelative to activate near planet');
-  assert.equal(prediction.planetRelative.referenceBodyId, planet.id);
+  // Far outside exit threshold (2200u > 2070u) -> releases lock.
+  const farShip = {
+    position: { x: 2_200, y: 0 },
+    velocity: { x: 0, y: 0 },
+    radius: 5,
+  };
+  const released = predictShipTrajectory(farShip, [sunA], 0.5, PHYSICS, 1.0, true, sunA.id);
+  assert.equal(released.systemRelative, null);
 
-  let maxPlErr = 0;
-  for (const pt of prediction.planetRelative.points) {
-    const r = Math.hypot(pt.x - planet.position.x, pt.y - planet.position.y);
-    maxPlErr = Math.max(maxPlErr, Math.abs(r - shipPlanetR));
-  }
-  assert.ok(
-    maxPlErr < 6,
-    `Expected planet-relative orbit near radius ${shipPlanetR}, max error was ${maxPlErr.toFixed(2)}`,
+  // 2) Between two suns: ship is slightly closer to sunB (1460u) than sunA (1540u),
+  //    but within the switch hysteresis margin so previousSunId='sun-a' is retained.
+  const midShip = {
+    position: { x: 1_540, y: 0 },
+    velocity: { x: 0, y: 0 },
+    radius: 5,
+  };
+  const keptSunA = predictShipTrajectory(midShip, [sunA, sunB], 0.5, PHYSICS, 1.0, true, sunA.id);
+  assert.ok(keptSunA.systemRelative !== null);
+  assert.equal(keptSunA.systemRelative.referenceBodyId, sunA.id);
+
+  // Once clearly closer to sunB (1100u vs 1900u), it switches cleanly to sunB.
+  const nearSunBShip = {
+    position: { x: 1_900, y: 0 },
+    velocity: { x: 0, y: 0 },
+    radius: 5,
+  };
+  const switchedSunB = predictShipTrajectory(
+    nearSunBShip,
+    [sunA, sunB],
+    0.5,
+    PHYSICS,
+    1.0,
+    true,
+    sunA.id,
   );
+  assert.ok(switchedSunB.systemRelative !== null);
+  assert.equal(switchedSunB.systemRelative.referenceBodyId, sunB.id);
 });
 
 test('predictShipTrajectory leaves relative trajectories null in deep galactic space', () => {
@@ -241,7 +246,6 @@ test('predictShipTrajectory leaves relative trajectories null in deep galactic s
 
   const prediction = predictShipTrajectory(ship, [bh, sun], 5.0, PHYSICS, 0.35);
   assert.equal(prediction.systemRelative, null);
-  assert.equal(prediction.planetRelative, null);
 });
 
 test('predictShipTrajectory maps moving-sun collision point onto sun current surface in relative frame', () => {
@@ -279,7 +283,6 @@ test('predictShipTrajectory respects includeRelativeFrames toggle using shared h
 
   const disabled = predictShipTrajectory(ship, [sun], 4.0, PHYSICS, 1.0, false);
   assert.equal(disabled.systemRelative, null);
-  assert.equal(disabled.planetRelative, null);
 
   const enabled = predictShipTrajectory(ship, [sun], 4.0, PHYSICS, 1.0, true);
   assert.ok(enabled.systemRelative !== null);

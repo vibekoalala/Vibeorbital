@@ -43,7 +43,6 @@ export interface TrajectoryPrediction {
   timeTicks: Vec2[];
   collision: PredictedCollision | null;
   systemRelative: RelativeTrajectory | null;
-  planetRelative: RelativeTrajectory | null;
 }
 
 const SHIP_LOCAL_BODY_RANGE = 2_800;
@@ -56,13 +55,8 @@ const SUN_APPROACH_MAX_RADIUS = 2_200;
 const SUN_HILL_APPROACH_FACTOR = 1.2;
 const SUN_DEFAULT_APPROACH_RADIUS = 1_800;
 const SUN_ENCOUNTER_FACTOR = 0.9;
-
-const PLANET_APPROACH_MIN_RADIUS = 65;
-const PLANET_APPROACH_MAX_RADIUS = 160;
-const PLANET_HILL_APPROACH_FACTOR = 2.2;
-const PLANET_DEFAULT_APPROACH_RADIUS = 110;
-const PLANET_ENCOUNTER_FACTOR = 0.75;
-const MOON_HOST_MAX_DIST = 45;
+const SUN_HYSTERESIS_EXIT_FACTOR = 1.15;
+const SUN_HYSTERESIS_SWITCH_MARGIN = 0.85;
 
 // Reusable shadow SoA arrays for trajectory prediction.
 let cap = 0;
@@ -143,35 +137,22 @@ function computeSunApproachRadius(sun: CelestialBody, blackHole: CelestialBody |
   );
 }
 
-function computePlanetApproachRadius(planet: CelestialBody, hostSun: CelestialBody | null): number {
-  if (!hostSun) return PLANET_DEFAULT_APPROACH_RADIUS;
-  const dist = Math.hypot(
-    planet.position.x - hostSun.position.x,
-    planet.position.y - hostSun.position.y,
-  );
-  const hRadius = hillRadius(dist, planet.mass, hostSun.mass);
-  return clamp(
-    hRadius * PLANET_HILL_APPROACH_FACTOR,
-    PLANET_APPROACH_MIN_RADIUS,
-    PLANET_APPROACH_MAX_RADIUS,
-  );
-}
-
 interface ReferenceSelection {
   index: number;
   radius: number;
 }
 
 /**
- * Selects the strongest SOI reference body of `bodyType`: prefers a body whose
- * approach radius currently encloses the ship, otherwise falls back to the
- * deepest predicted encounter within `approachR * encounterFactor`.
+ * Selects the strongest solar-system SOI reference sun with hysteresis:
+ * prefers a sun whose approach radius currently encloses the ship, otherwise
+ * falls back to the deepest predicted encounter within `approachR * SUN_ENCOUNTER_FACTOR`.
+ * If `previousSunId` is provided, that sun keeps a wider exit threshold and a
+ * score advantage so the reference frame does not flicker near SOI boundaries.
  */
-function selectReferenceBody(
+function selectReferenceSun(
   subset: readonly CelestialBody[],
-  bodyType: BodyType,
-  encounterFactor: number,
-  getApproachRadius: (body: CelestialBody) => number,
+  blackHole: CelestialBody | null,
+  previousSunId: string | null,
 ): ReferenceSelection | null {
   let bestCurrentIdx = -1;
   let bestCurrentRadius = 0;
@@ -182,23 +163,28 @@ function selectReferenceBody(
 
   for (let i = 0; i < subset.length; i++) {
     const b = subset[i];
-    if (b.type !== bodyType) continue;
+    if (b.type !== 'sun') continue;
     const idx = i + 1;
-    const approachR = getApproachRadius(b);
+    const approachR = computeSunApproachRadius(b, blackHole);
+    const isPrev = previousSunId !== null && b.id === previousSunId;
+    const effectiveApproachR = isPrev ? approachR * SUN_HYSTERESIS_EXIT_FACTOR : approachR;
     const dist0 = Math.hypot(histX[idx] - histX[0], histY[idx] - histY[0]);
 
-    if (dist0 <= approachR) {
-      const score = dist0 / approachR;
+    if (dist0 <= effectiveApproachR) {
+      const rawScore = dist0 / approachR;
+      const score = isPrev ? rawScore * SUN_HYSTERESIS_SWITCH_MARGIN : rawScore;
       if (score < bestCurrentScore) {
         bestCurrentScore = score;
         bestCurrentIdx = idx;
         bestCurrentRadius = approachR;
       }
     } else if (bestCurrentIdx === -1) {
-      const encounterR = approachR * encounterFactor;
+      const encounterR = approachR * SUN_ENCOUNTER_FACTOR;
+      const effectiveEncounterR = isPrev ? encounterR * SUN_HYSTERESIS_EXIT_FACTOR : encounterR;
       const minD = Math.sqrt(minDistSq[idx]);
-      if (minD <= encounterR) {
-        const score = minD / encounterR;
+      if (minD <= effectiveEncounterR) {
+        const rawScore = minD / encounterR;
+        const score = isPrev ? rawScore * SUN_HYSTERESIS_SWITCH_MARGIN : rawScore;
         if (score < bestEncounterScore) {
           bestEncounterScore = score;
           bestEncounterIdx = idx;
@@ -297,8 +283,8 @@ function buildRelativeTrajectory(
  * over `horizonSeconds` using a fast shadow Velocity-Verlet rollout including the
  * black hole, all suns, and all nearby planets/moons.
  *
- * Also computes KSP-style relative trajectories when approaching or inside a solar
- * system (sun reference frame + planetary paths) or a planet's local SOI.
+ * Also computes a sun-relative trajectory (sun SOI + planetary paths) when
+ * approaching or inside a solar system, with hysteresis on `previousSystemReferenceId`.
  */
 export function predictShipTrajectory(
   ship: { position: Vec2; velocity: Vec2; radius: number },
@@ -307,6 +293,7 @@ export function predictShipTrajectory(
   config: PhysicsConfig,
   physicsTimeScale = 1.0,
   includeRelativeFrames = true,
+  previousSystemReferenceId: string | null = null,
 ): TrajectoryPrediction {
   const shipX = ship.position.x;
   const shipY = ship.position.y;
@@ -524,25 +511,19 @@ export function predictShipTrajectory(
   }
 
   if (!includeRelativeFrames) {
-    return { points, timeTicks, collision, systemRelative: null, planetRelative: null };
+    return { points, timeTicks, collision, systemRelative: null };
   }
 
-  // Select active solar system reference (sun): prefer sun whose SOI the ship is currently inside,
-  // otherwise pick a sun whose SOI the predicted trajectory enters.
-  const sunSelection = selectReferenceBody(
-    subset,
-    'sun',
-    SUN_ENCOUNTER_FACTOR,
-    (b) => computeSunApproachRadius(b, blackHole),
-  );
+  // Select active solar system reference (sun) with hysteresis: prefer sun whose SOI
+  // the ship is currently inside, otherwise pick a sun whose SOI the predicted trajectory enters.
+  const sunSelection = selectReferenceSun(subset, blackHole, previousSystemReferenceId);
 
   let systemRelative: RelativeTrajectory | null = null;
-  let refSunBody: CelestialBody | null = null;
 
   if (sunSelection !== null) {
     const refSunIdx = sunSelection.index;
     const refSunRadius = sunSelection.radius;
-    refSunBody = subset[refSunIdx - 1];
+    const refSunBody = subset[refSunIdx - 1];
     const planetIndices: number[] = [];
     const maxUnlabeledPlanetDist = refSunRadius * 0.75;
     for (let i = 0; i < subset.length; i++) {
@@ -574,56 +555,5 @@ export function predictShipTrajectory(
     );
   }
 
-  // Select optional planet-level SOI reference when close to or encountering a planet.
-  const planetSelection = selectReferenceBody(
-    subset,
-    'planet',
-    PLANET_ENCOUNTER_FACTOR,
-    (b) => {
-      let hostSun: CelestialBody | null = null;
-      if (refSunBody && (!b.systemName || b.systemName === refSunBody.name)) {
-        hostSun = refSunBody;
-      } else if (b.systemName) {
-        for (let s = 0; s < subset.length; s++) {
-          if (subset[s].type === 'sun' && subset[s].name === b.systemName) {
-            hostSun = subset[s];
-            break;
-          }
-        }
-      }
-      return computePlanetApproachRadius(b, hostSun);
-    },
-  );
-
-  let planetRelative: RelativeTrajectory | null = null;
-  if (planetSelection !== null) {
-    const refPlanetIdx = planetSelection.index;
-    const refPlanetRadius = planetSelection.radius;
-    const refPlanetBody = subset[refPlanetIdx - 1];
-    const moonIndices: number[] = [];
-    for (let i = 0; i < subset.length; i++) {
-      const b = subset[i];
-      if (b.type !== 'moon') continue;
-      const idx = i + 1;
-      const dPl = Math.hypot(histX[idx] - histX[refPlanetIdx], histY[idx] - histY[refPlanetIdx]);
-      if (dPl <= MOON_HOST_MAX_DIST) {
-        moonIndices.push(idx);
-      }
-    }
-
-    planetRelative = buildRelativeTrajectory(
-      refPlanetIdx,
-      refPlanetBody,
-      refPlanetRadius,
-      n,
-      sampleCount,
-      tickCount,
-      points,
-      collision !== null,
-      subset,
-      moonIndices,
-    );
-  }
-
-  return { points, timeTicks, collision, systemRelative, planetRelative };
+  return { points, timeTicks, collision, systemRelative };
 }

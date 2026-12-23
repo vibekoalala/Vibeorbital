@@ -90,10 +90,8 @@ export class TrajectoryRenderer {
     const isCollision = prediction.collision !== null;
     const classicColor = isCollision ? 0xff7b54 : 0x56cfe1;
     const sysRel = prediction.systemRelative;
-    const plRel = prediction.planetRelative;
-    const hasRelative = sysRel !== null || plRel !== null;
 
-    if (!hasRelative) {
+    if (!sysRel || sysRel.points.length < 2) {
       // Deep galactic space: classic inertial / black-hole frame curve at full clarity.
       this.drawTrajectoryCurve(g, prediction.points, zoom, classicColor, 1.0, 0.92, 0.45, 0.16);
       this.drawTrajectoryTicks(g, prediction.timeTicks, zoom, classicColor, 1.0);
@@ -111,86 +109,33 @@ export class TrajectoryRenderer {
     }
 
     // 1. Keep the classic galactic curve visible in low opacity for context.
-    this.drawTrajectoryCurve(
-      g,
-      prediction.points,
-      zoom,
-      classicColor,
-      0.78,
-      plRel ? 0.15 : 0.22,
-      plRel ? 0.08 : 0.11,
-      0,
-    );
+    this.drawTrajectoryCurve(g, prediction.points, zoom, classicColor, 0.78, 0.22, 0.11, 0);
 
     // 2. Solar system relative frame (sun SOI + planetary orbits & predicted arcs).
-    if (sysRel && sysRel.points.length >= 2) {
-      const sysColor = isCollision ? 0xff7b54 : 0x56cfe1;
-      const isPrimary = plRel === null;
+    const sysColor = isCollision ? 0xff7b54 : 0x56cfe1;
 
-      // Subtle SOI boundary around the reference star.
-      g.circle(sysRel.referenceOrigin.x, sysRel.referenceOrigin.y, sysRel.influenceRadius).stroke({
-        width: clamp(1.0 / zoom, 0.8, 12),
-        color: 0x6f92b5,
-        alpha: isPrimary ? 0.11 : 0.07,
-      });
+    // Subtle SOI boundary around the reference star.
+    g.circle(sysRel.referenceOrigin.x, sysRel.referenceOrigin.y, sysRel.influenceRadius).stroke({
+      width: clamp(1.0 / zoom, 0.8, 12),
+      color: 0x6f92b5,
+      alpha: 0.11,
+    });
 
-      // Planetary orbital rings & predicted forward arcs around the reference star.
-      this.drawRelativeBodyPaths(g, sysRel, zoom, isPrimary ? 0.16 : 0.12, isPrimary ? 0.52 : 0.36);
+    // Planetary orbital rings & predicted forward arcs around the reference star.
+    this.drawRelativeBodyPaths(g, sysRel, zoom, 0.16, 0.52);
 
-      // Ship's system-relative orbital curve.
-      this.drawTrajectoryCurve(
+    // Ship's system-relative orbital curve.
+    this.drawTrajectoryCurve(g, sysRel.points, zoom, sysColor, 1.08, 0.95, 0.5, 0.18);
+    this.drawTrajectoryTicks(g, sysRel.timeTicks, zoom, sysColor, 1.0);
+    if (sysRel.collisionPoint) {
+      this.drawCollisionMarker(
         g,
-        sysRel.points,
+        sysRel.collisionPoint.x,
+        sysRel.collisionPoint.y,
         zoom,
-        sysColor,
-        isPrimary ? 1.08 : 0.9,
-        isPrimary ? 0.95 : 0.48,
-        isPrimary ? 0.5 : 0.24,
-        isPrimary ? 0.18 : 0.06,
+        animTime,
+        1.0,
       );
-
-      if (isPrimary) {
-        this.drawTrajectoryTicks(g, sysRel.timeTicks, zoom, sysColor, 1.0);
-        if (sysRel.collisionPoint) {
-          this.drawCollisionMarker(
-            g,
-            sysRel.collisionPoint.x,
-            sysRel.collisionPoint.y,
-            zoom,
-            animTime,
-            1.0,
-          );
-        }
-      }
-    }
-
-    // 3. Planet-level local SOI relative frame (KSP patched-conic style).
-    if (plRel && plRel.points.length >= 2) {
-      const plColor = isCollision ? 0xff595e : 0xffd166;
-
-      // Subtle SOI circle around the reference planet.
-      g.circle(plRel.referenceOrigin.x, plRel.referenceOrigin.y, plRel.influenceRadius).stroke({
-        width: clamp(1.1 / zoom, 0.7, 10),
-        color: 0xffd166,
-        alpha: 0.18,
-      });
-
-      // Moons orbiting the reference planet (if any).
-      this.drawRelativeBodyPaths(g, plRel, zoom, 0.18, 0.52);
-
-      // Ship's planet-relative orbital curve.
-      this.drawTrajectoryCurve(g, plRel.points, zoom, plColor, 1.12, 0.96, 0.54, 0.2);
-      this.drawTrajectoryTicks(g, plRel.timeTicks, zoom, plColor, 1.0);
-      if (plRel.collisionPoint) {
-        this.drawCollisionMarker(
-          g,
-          plRel.collisionPoint.x,
-          plRel.collisionPoint.y,
-          zoom,
-          animTime,
-          1.0,
-        );
-      }
     }
   }
 
