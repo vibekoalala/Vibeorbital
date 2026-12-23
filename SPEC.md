@@ -246,7 +246,7 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
   - En **vue zoomée / vol** (`zoom` croissant entre `0.14` et `0.72+`), apparition progressive d'une couche d'étoiles intermédiaires puis de **particules de poussière cosmique** de premier plan avec légères traînées directionnelles de vitesse pour apprécier son cap et sa vitesse locale.
 - **Agencement HUD & Modales** ([style.css](src/style.css)) :
   - Transition propre de masquage du HUD lorsque `body.in-home-screen` est actif ;
-  - Panneau principal haut-gauche (`292 px`, hauteur bornée à `calc(100vh - 150px)`) incluant la barre d'XP (`.xp-banner`) et la bande des perks actifs (`.perks-strip`) ; le tiroir simulation n'expose plus de curseur de durée de prédiction (pilotée par l'amélioration *Calculateur de Trajectoire*) ;
+  - Panneau principal haut-gauche (`292 px`, hauteur bornée à `calc(100vh - 150px)`) incluant la barre d'XP (`.xp-banner`), la bande des perks actifs (`.perks-strip`), les jauges vitales, les statistiques de vol et les contrôles de session (sans tiroir de paramètres de simulation N-corps) ;
   - Barre de capacités bas-gauche (`bottom: 78px`) au-dessus de la barre des 6 armes (`bottom: 38px`) ;
   - Panneau d'arrimage centré (`bottom: 118px`) au-dessus de l'aide clavier ;
   - Minimap haut-droite, alertes tactiques haut-centre et bannière de Boss centrée sous les alertes ;

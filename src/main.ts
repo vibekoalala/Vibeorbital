@@ -54,14 +54,12 @@ import type {
 import { pushTrailPoint, type CelestialBody } from './simulation/body';
 import { resolveCollisionsAndEscapes } from './simulation/collisions';
 import {
-  BASE_BLACK_HOLE_MASS,
-  BASE_BLACK_HOLE_RADIUS,
   createGalaxy,
   DEFAULT_PHYSICS_CONFIG,
   DEFAULT_TARGET_OBJECT_COUNT,
   spawnNewStarSystem,
 } from './simulation/initialState';
-import { computeAccelerations, stepVelocityVerlet, type PhysicsConfig } from './simulation/physics';
+import { stepVelocityVerlet, type PhysicsConfig } from './simulation/physics';
 import { predictShipTrajectory, type TrajectoryPrediction } from './simulation/prediction';
 import { CameraController } from './render/camera';
 import { SceneRenderer } from './render/sceneRenderer';
@@ -105,15 +103,11 @@ async function main(): Promise<void> {
     getScreenSize: () => ({ width: app.screen.width, height: app.screen.height }),
   });
 
-  // Live mutable simulation parameters
+  // Simulation parameters
   const physicsConfig: PhysicsConfig = {
     G: DEFAULT_PHYSICS_CONFIG.G,
     softening: DEFAULT_PHYSICS_CONFIG.softening,
   };
-  let timeScale = 1.0;
-  let targetObjectCount = DEFAULT_TARGET_OBJECT_COUNT;
-  let blackHoleMassScale = 1.0;
-  let trailOpacity = 0.75;
   let paused = false;
   let inHomeScreen = true;
 
@@ -123,8 +117,6 @@ async function main(): Promise<void> {
   let simTime = 0;
   let accumulator = 0;
   let stepCounter = 0;
-  let totalMergers = 0;
-  let totalSupernovas = 0;
   let respawnTimer = 0;
   let plannedNextSystemSize = rollNextSystemMargin();
   let hudStatsElapsed = 0;
@@ -181,16 +173,6 @@ async function main(): Promise<void> {
     const aim = camera.getAimWorldPos(app.screen.width, app.screen.height);
     controls.aimWorldX = aim.x;
     controls.aimWorldY = aim.y;
-  }
-
-  function getRespawnStatus(): string {
-    const deficit = targetObjectCount - bodies.length;
-    if (deficit <= 0) return 'Stable';
-    if (deficit < plannedNextSystemSize) {
-      return `Marge ${deficit}/${plannedNextSystemSize}`;
-    }
-    const remaining = Math.max(0, RESPAWN_DELAY_SECONDS - respawnTimer);
-    return `Création ${remaining.toFixed(1)} s`;
   }
 
   function finalizeRunRewardsAndRecords(): void {
@@ -280,28 +262,9 @@ async function main(): Promise<void> {
   }
 
   function refreshStats(): void {
-    let suns = 0;
-    let planets = 0;
-    let moons = 0;
-    for (let i = 0; i < bodies.length; i++) {
-      const t = bodies[i].type;
-      if (t === 'sun') suns++;
-      else if (t === 'planet') planets++;
-      else if (t === 'moon') moons++;
-    }
-
     const shipSpeed = Math.hypot(gameState.player.velocity.x, gameState.player.velocity.y);
     hud.updateStats(
       {
-        simTime,
-        bodyCount: bodies.length,
-        targetCount: targetObjectCount,
-        suns,
-        planets,
-        moons,
-        mergers: totalMergers,
-        supernovas: totalSupernovas,
-        respawnStatus: getRespawnStatus(),
         shipSpeed,
         collision: cachedPrediction ? cachedPrediction.collision : null,
       },
@@ -455,9 +418,8 @@ async function main(): Promise<void> {
     hud.setPaused(false);
 
     bodies = createGalaxy({
-      targetObjectCount,
+      targetObjectCount: DEFAULT_TARGET_OBJECT_COUNT,
       physics: physicsConfig,
-      blackHoleMassScale,
     });
 
     for (let i = 0; i < bodies.length; i++) {
@@ -475,8 +437,6 @@ async function main(): Promise<void> {
     simTime = 0;
     accumulator = 0;
     stepCounter = 0;
-    totalMergers = 0;
-    totalSupernovas = 0;
     respawnTimer = 0;
     plannedNextSystemSize = rollNextSystemMargin();
     cachedPrediction = null;
@@ -589,11 +549,6 @@ async function main(): Promise<void> {
 
   hud = new HudController(
     {
-      speed: timeScale,
-      targetCount: targetObjectCount,
-      G: physicsConfig.G,
-      blackHoleMassScale,
-      trailOpacity,
       muted: sound.isMuted(),
     },
     {
@@ -618,32 +573,6 @@ async function main(): Promise<void> {
       onTriggerWarp: handleWarpDash,
       onTriggerEmp: handleEmpNova,
       onAbandonContract: handleAbandonContract,
-      onSpeedChange: (speed) => {
-        timeScale = speed;
-      },
-      onTargetCountChange: (count) => {
-        targetObjectCount = count;
-        refreshStats();
-      },
-      onGravityChange: (G) => {
-        physicsConfig.G = G;
-        computeAccelerations(bodies, physicsConfig);
-      },
-      onBlackHoleMassScaleChange: (scale) => {
-        blackHoleMassScale = scale;
-        const bh = bodies.find((b) => b.type === 'black_hole');
-        if (bh) {
-          bh.mass = BASE_BLACK_HOLE_MASS * scale;
-          bh.radius = Math.min(115, BASE_BLACK_HOLE_RADIUS * Math.cbrt(scale));
-          const changed = new Set<string>([bh.id]);
-          computeAccelerations(bodies, physicsConfig);
-          renderer.syncBodies(bodies, undefined, changed);
-        }
-      },
-      onTrailOpacityChange: (opacity) => {
-        trailOpacity = opacity;
-        renderer.setTrailOpacity(opacity);
-      },
       onSelectWeapon: handleSelectWeapon,
       onDockClick: tryDockOrUndock,
     },
@@ -784,7 +713,7 @@ async function main(): Promise<void> {
     const activeStepping =
       !paused && !gameState.shopOpen && !gameState.perkModalOpen && !gameState.player.gameOver;
     if (activeStepping) {
-      accumulator += realDt * timeScale;
+      accumulator += realDt;
       let substeps = 0;
 
       const physDt = FIXED_DT * PHYSICS_TIME_SCALE;
@@ -793,11 +722,6 @@ async function main(): Promise<void> {
         stepVelocityVerlet(bodies, physDt, physicsConfig);
 
         const colResult = resolveCollisionsAndEscapes(bodies, physicsConfig, null);
-
-        if (colResult.mergersCount > 0 || colResult.supernovasCount > 0) {
-          totalMergers += colResult.mergersCount;
-          totalSupernovas += colResult.supernovasCount;
-        }
 
         if (colResult.supernovasCount > 0 && !inHomeScreen) {
           for (let i = 0; i < colResult.effects.length; i++) {
@@ -842,7 +766,7 @@ async function main(): Promise<void> {
         }
 
         // Emergent auto-respawn when body deficit allows a new star system.
-        const deficit = targetObjectCount - bodies.length;
+        const deficit = DEFAULT_TARGET_OBJECT_COUNT - bodies.length;
         if (deficit >= plannedNextSystemSize) {
           respawnTimer += FIXED_DT;
           if (respawnTimer >= RESPAWN_DELAY_SECONDS) {

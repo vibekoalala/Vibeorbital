@@ -12,15 +12,6 @@ import type { PredictedCollision } from '../simulation/prediction';
 import { formatInt, formatMultiplier } from './format';
 
 export interface HudStats {
-  simTime: number;
-  bodyCount: number;
-  targetCount: number;
-  suns: number;
-  planets: number;
-  moons: number;
-  mergers: number;
-  supernovas: number;
-  respawnStatus: string;
   shipSpeed: number;
   collision: PredictedCollision | null;
 }
@@ -35,22 +26,12 @@ export interface HudCallbacks {
   onTriggerWarp: () => void;
   onTriggerEmp: () => void;
   onAbandonContract: () => void;
-  onSpeedChange: (speed: number) => void;
-  onTargetCountChange: (count: number) => void;
-  onGravityChange: (G: number) => void;
-  onBlackHoleMassScaleChange: (scale: number) => void;
-  onTrailOpacityChange: (opacity: number) => void;
   onSelectWeapon: (id: WeaponId) => void;
   onDockClick: () => void;
   onOpenHome: () => void;
 }
 
 export interface HudInitialValues {
-  speed: number;
-  targetCount: number;
-  G: number;
-  blackHoleMassScale: number;
-  trailOpacity: number;
   muted?: boolean;
 }
 
@@ -84,14 +65,6 @@ export class HudController {
   private readonly shipSpeedEl: HTMLSpanElement;
   private readonly collisionAlertEl: HTMLDivElement;
 
-  private readonly timeEl: HTMLSpanElement;
-  private readonly objectsEl: HTMLSpanElement;
-  private readonly sunsEl: HTMLSpanElement;
-  private readonly planetsEl: HTMLSpanElement;
-  private readonly moonsEl: HTMLSpanElement;
-  private readonly collisionsEl: HTMLSpanElement;
-  private readonly respawnEl: HTMLSpanElement;
-
   private readonly contractCardEl: HTMLDivElement;
   private readonly contractTitleEl: HTMLSpanElement;
   private readonly contractRewardEl: HTMLSpanElement;
@@ -121,7 +94,7 @@ export class HudController {
   private readonly dockBtnEl: HTMLButtonElement;
 
   constructor(initial: HudInitialValues, callbacks: HudCallbacks) {
-    // Top-left Player + collapsible Simulation panel
+    // Top-left Player HUD panel
     const panel = document.createElement('aside');
     panel.className = 'hud control-panel';
     panel.innerHTML = `
@@ -210,49 +183,6 @@ export class HudController {
         <button id="btn-ship" type="button">Vaisseau</button>
         <button id="btn-frame" type="button">Galaxie</button>
         <button id="btn-reset" type="button">Reset</button>
-      </div>
-
-      <button id="btn-sim-drawer" class="drawer-toggle" type="button">
-        <span>Simulation N-corps</span><span id="sim-drawer-icon">+</span>
-      </button>
-
-      <div class="hud-body collapsed" id="hud-sim-body">
-        <div class="hud-stats">
-          <span class="label">Temps sim.</span><span id="stat-time">0.0 s</span>
-          <span class="label">Objets</span><span id="stat-objects">0 / 0</span>
-          <span class="label">Soleils</span><span id="stat-suns">0</span>
-          <span class="label">Planètes</span><span id="stat-planets">0</span>
-          <span class="label">Lunes</span><span id="stat-moons">0</span>
-          <span class="label">Collisions</span><span id="stat-collisions">0 • 0</span>
-          <span class="label">Régénération</span><span id="stat-respawn">Stable</span>
-        </div>
-
-        <div class="hud-divider"></div>
-
-        <label class="hud-slider">
-          <span class="hud-slider-row"><span>Vitesse du temps</span><span id="val-speed">${initial.speed.toFixed(2)}×</span></span>
-          <input id="slider-speed" type="range" min="0.05" max="6" step="0.05" value="${initial.speed}" />
-        </label>
-
-        <label class="hud-slider">
-          <span class="hud-slider-row"><span>Objets cible</span><span id="val-target">${initial.targetCount}</span></span>
-          <input id="slider-target" type="range" min="40" max="500" step="5" value="${initial.targetCount}" />
-        </label>
-
-        <label class="hud-slider">
-          <span class="hud-slider-row"><span>Constante G</span><span id="val-g">${Math.round(initial.G)}</span></span>
-          <input id="slider-g" type="range" min="300" max="2500" step="25" value="${initial.G}" />
-        </label>
-
-        <label class="hud-slider">
-          <span class="hud-slider-row"><span>Masse Trou Noir</span><span id="val-bh">${initial.blackHoleMassScale.toFixed(1)}×</span></span>
-          <input id="slider-bh" type="range" min="0.3" max="3.0" step="0.1" value="${initial.blackHoleMassScale}" />
-        </label>
-
-        <label class="hud-slider">
-          <span class="hud-slider-row"><span>Traînées</span><span id="val-trails">${Math.round(initial.trailOpacity * 100)}%</span></span>
-          <input id="slider-trails" type="range" min="0" max="100" step="5" value="${Math.round(initial.trailOpacity * 100)}" />
-        </label>
       </div>
 
       <div class="contract-hud-card hidden" id="hud-contract-card">
@@ -391,23 +321,6 @@ export class HudController {
     const frameBtn = panel.querySelector<HTMLButtonElement>('#btn-frame')!;
     const resetBtn = panel.querySelector<HTMLButtonElement>('#btn-reset')!;
 
-    const drawerBtn = panel.querySelector<HTMLButtonElement>('#btn-sim-drawer')!;
-    const drawerIcon = panel.querySelector<HTMLSpanElement>('#sim-drawer-icon')!;
-    const simBody = panel.querySelector<HTMLDivElement>('#hud-sim-body')!;
-    drawerBtn.addEventListener('click', () => {
-      const collapsed = simBody.classList.toggle('collapsed');
-      drawerIcon.textContent = collapsed ? '+' : '−';
-      drawerBtn.blur();
-    });
-
-    this.timeEl = panel.querySelector<HTMLSpanElement>('#stat-time')!;
-    this.objectsEl = panel.querySelector<HTMLSpanElement>('#stat-objects')!;
-    this.sunsEl = panel.querySelector<HTMLSpanElement>('#stat-suns')!;
-    this.planetsEl = panel.querySelector<HTMLSpanElement>('#stat-planets')!;
-    this.moonsEl = panel.querySelector<HTMLSpanElement>('#stat-moons')!;
-    this.collisionsEl = panel.querySelector<HTMLSpanElement>('#stat-collisions')!;
-    this.respawnEl = panel.querySelector<HTMLSpanElement>('#stat-respawn')!;
-
     this.contractCardEl = panel.querySelector<HTMLDivElement>('#hud-contract-card')!;
     this.contractTitleEl = panel.querySelector<HTMLSpanElement>('#hud-contract-title')!;
     this.contractRewardEl = panel.querySelector<HTMLSpanElement>('#hud-contract-reward')!;
@@ -425,28 +338,6 @@ export class HudController {
     this.warpStatusEl = abilityBar.querySelector<HTMLSpanElement>('#ability-warp-status')!;
     this.empBtn = abilityBar.querySelector<HTMLButtonElement>('#btn-ability-emp')!;
     this.empStatusEl = abilityBar.querySelector<HTMLSpanElement>('#ability-emp-status')!;
-
-    const bindSlider = (
-      sliderId: string,
-      valueId: string,
-      formatter: (v: number) => string,
-      handler: (v: number) => void,
-    ) => {
-      const slider = panel.querySelector<HTMLInputElement>(sliderId)!;
-      const valEl = panel.querySelector<HTMLSpanElement>(valueId)!;
-      slider.addEventListener('input', () => {
-        const v = Number.parseFloat(slider.value);
-        valEl.textContent = formatter(v);
-        handler(v);
-      });
-      slider.addEventListener('change', () => slider.blur());
-    };
-
-    bindSlider('#slider-speed', '#val-speed', (v) => `${v.toFixed(2)}×`, callbacks.onSpeedChange);
-    bindSlider('#slider-target', '#val-target', (v) => `${Math.round(v)}`, (v) => callbacks.onTargetCountChange(Math.round(v)));
-    bindSlider('#slider-g', '#val-g', (v) => `${Math.round(v)}`, callbacks.onGravityChange);
-    bindSlider('#slider-bh', '#val-bh', (v) => `${v.toFixed(1)}×`, callbacks.onBlackHoleMassScaleChange);
-    bindSlider('#slider-trails', '#val-trails', (v) => `${Math.round(v)}%`, (v) => callbacks.onTrailOpacityChange(v / 100));
 
     this.modeBadgeBtn.addEventListener('click', () => {
       callbacks.onToggleInvincible();
@@ -531,14 +422,6 @@ export class HudController {
     } else {
       this.collisionAlertEl.classList.add('hidden');
     }
-
-    this.timeEl.textContent = `${stats.simTime.toFixed(1)} s`;
-    this.objectsEl.textContent = `${stats.bodyCount} / ${stats.targetCount}`;
-    this.sunsEl.textContent = `${stats.suns}`;
-    this.planetsEl.textContent = `${stats.planets}`;
-    this.moonsEl.textContent = `${stats.moons}`;
-    this.collisionsEl.textContent = `${stats.mergers} fus. • ${stats.supernovas} sn.`;
-    this.respawnEl.textContent = stats.respawnStatus;
   }
 
   public updateGameHud(game: GameState, _bodies?: CelestialBody[]): void {

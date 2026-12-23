@@ -89,10 +89,6 @@ export class SceneRenderer {
     document.body.appendChild(this.floatingTextLayer);
   }
 
-  public setTrailOpacity(opacity: number): void {
-    this.trailOpacity = clamp(opacity, 0, 1);
-  }
-
   public clearAll(): void {
     this.bodyLayer.removeChildren();
     for (const g of this.bodyGraphics.values()) {
