@@ -1,5 +1,11 @@
+import type { VisualEffectEvent } from '../core/effects';
+import { clamp, computeCircularOrbitState, hillRadius, randRange } from '../core/math';
 import { createTrailBuffer, type CelestialBody } from './body';
-import type { VisualEffectEvent } from './collisions';
+import {
+  BASE_BLACK_HOLE_MASS,
+  BASE_BLACK_HOLE_RADIUS,
+  MAX_BLACK_HOLE_RADIUS,
+} from './constants';
 import {
   circularSpeed,
   computeAccelerations,
@@ -7,20 +13,23 @@ import {
   type PhysicsConfig,
 } from './physics';
 
+export { BASE_BLACK_HOLE_MASS, BASE_BLACK_HOLE_RADIUS, MAX_BLACK_HOLE_RADIUS };
+
 export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
   G: 1000,
   softening: 1.2,
 };
 
-export const BASE_BLACK_HOLE_MASS = 4_500_000;
-export const BASE_BLACK_HOLE_RADIUS = 88;
 export const DEFAULT_TARGET_OBJECT_COUNT = 250;
 
-export interface GalaxyConfig {
+export interface CreateGalaxyOptions {
   targetObjectCount: number;
   physics: PhysicsConfig;
   blackHoleMassScale?: number;
+  rng?: () => number;
 }
+
+export type GalaxyConfig = CreateGalaxyOptions;
 
 export interface SpawnSystemResult {
   spawnedBodies: CelestialBody[];
@@ -66,16 +75,8 @@ function nextId(prefix: string): string {
   return `${prefix}-${nextIdCounter++}`;
 }
 
-function randRange(min: number, max: number): number {
-  return min + Math.random() * (max - min);
-}
-
-function randInt(min: number, max: number): number {
-  return Math.floor(randRange(min, max + 1));
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
+function randInt(min: number, max: number, rng: () => number): number {
+  return Math.floor(randRange(min, max + 1, rng));
 }
 
 function generateStarName(): string {
@@ -94,12 +95,13 @@ function createStarSystemAt(
   galacticDistance: number,
   config: PhysicsConfig,
   simTime: number,
+  rng: () => number,
   maxAllowedBodies?: number,
 ): CelestialBody[] {
   const starName = generateStarName();
-  const spectral = SPECTRAL_CLASSES[randInt(0, SPECTRAL_CLASSES.length - 1)];
-  const sunMass = randRange(spectral.minMass, spectral.maxMass);
-  const sunRadius = randRange(spectral.minR, spectral.maxR);
+  const spectral = SPECTRAL_CLASSES[randInt(0, SPECTRAL_CLASSES.length - 1, rng)];
+  const sunMass = randRange(spectral.minMass, spectral.maxMass, rng);
+  const sunRadius = randRange(spectral.minR, spectral.maxR, rng);
 
   const sun: CelestialBody = {
     id: nextId('sun'),
@@ -122,11 +124,11 @@ function createStarSystemAt(
   const systemBodies: CelestialBody[] = [sun];
 
   // Hill radius of this Sun around the central Black Hole.
-  const sunHillRadius = galacticDistance * Math.cbrt(sunMass / (3 * Math.max(blackHoleMass, 1)));
+  const sunHillRadius = hillRadius(galacticDistance, sunMass, blackHoleMass);
   const minPlanetOrbit = Math.max(sunRadius * 3.8, 115);
   const maxPlanetOrbit = clamp(0.38 * sunHillRadius, 220, 780);
 
-  let desiredPlanets = randInt(3, 5);
+  let desiredPlanets = randInt(3, 5, rng);
   if (maxAllowedBodies !== undefined) {
     desiredPlanets = Math.max(2, Math.min(desiredPlanets, maxAllowedBodies - 1));
   }
@@ -139,7 +141,7 @@ function createStarSystemAt(
     const ratio = Math.pow(maxPlanetOrbit / minPlanetOrbit, 1 / (desiredPlanets - 1));
     for (let p = 0; p < desiredPlanets; p++) {
       const base = minPlanetOrbit * Math.pow(ratio, p);
-      const jitter = p === 0 ? 1 : randRange(0.96, 1.04);
+      const jitter = p === 0 ? 1 : randRange(0.96, 1.04, rng);
       const r = clamp(base * jitter, minPlanetOrbit, maxPlanetOrbit);
       if (p === 0 || r - planetRadii[planetRadii.length - 1] >= 48) {
         planetRadii.push(r);
@@ -148,7 +150,7 @@ function createStarSystemAt(
   }
 
   // Local solar-system rotation direction (mostly CCW, occasional CW system).
-  const sysSpin = Math.random() < 0.85 ? 1 : -1;
+  const sysSpin = rng() < 0.85 ? 1 : -1;
 
   for (let p = 0; p < planetRadii.length; p++) {
     if (maxAllowedBodies !== undefined && systemBodies.length >= maxAllowedBodies) {
@@ -156,23 +158,28 @@ function createStarSystemAt(
     }
 
     const orbitR = planetRadii[p];
-    const angle = randRange(0, Math.PI * 2);
-    const palette = PLANET_PALETTES[randInt(0, PLANET_PALETTES.length - 1)];
+    const angle = randRange(0, Math.PI * 2, rng);
+    const palette = PLANET_PALETTES[randInt(0, PLANET_PALETTES.length - 1, rng)];
 
     // Slightly heavier planets tend to form farther out (visual & physical variety).
-    const sizeFactor = p >= 1 && Math.random() < 0.45 ? randRange(0.55, 1.0) : randRange(0.0, 0.65);
+    const sizeFactor = p >= 1 && rng() < 0.45 ? randRange(0.55, 1.0, rng) : randRange(0.0, 0.65, rng);
     const planetMass = 10 + sizeFactor * 48;
     const planetRadius = 4.0 + sizeFactor * 3.6;
-    const hasRing = planetRadius >= 5.6 && Math.random() < palette.ringChance * 1.4;
-
-    const px = Math.cos(angle) * orbitR;
-    const py = Math.sin(angle) * orbitR;
+    const hasRing = planetRadius >= 5.6 && rng() < palette.ringChance * 1.4;
 
     const pCircV = circularSpeed(orbitR, sunMass, config);
-    const pEcc = randRange(0.96, 1.04);
+    const pEcc = randRange(0.96, 1.04, rng);
     const pSpeed = pCircV * pEcc;
-    const pvx = -Math.sin(angle) * pSpeed * sysSpin;
-    const pvy = Math.cos(angle) * pSpeed * sysSpin;
+    const { x: px, y: py, vx: pvx, vy: pvy } = computeCircularOrbitState(
+      0,
+      0,
+      0,
+      0,
+      orbitR,
+      angle,
+      pSpeed,
+      sysSpin,
+    );
 
     const planetName = `${starName} ${ROMAN[p] ?? `${p + 1}`}`;
     const planet: CelestialBody = {
@@ -195,12 +202,12 @@ function createStarSystemAt(
     };
 
     const planetMoons: CelestialBody[] = [];
-    const planetHillRadius = orbitR * Math.cbrt(planetMass / (3 * sunMass));
+    const planetHillRadius = hillRadius(orbitR, planetMass, sunMass);
     const maxSafeMoonOrbit = Math.min(24, 0.43 * planetHillRadius);
     const minMoonOrbit = planetRadius + 5.5;
 
     if (maxSafeMoonOrbit >= planetRadius + 7.5) {
-      let desiredMoons = randInt(1, 2);
+      let desiredMoons = randInt(1, 2, rng);
       if (maxSafeMoonOrbit - minMoonOrbit < 6.8) {
         desiredMoons = 1;
       }
@@ -215,25 +222,31 @@ function createStarSystemAt(
       for (let m = 0; m < desiredMoons; m++) {
         const moonOrbitR =
           desiredMoons === 1
-            ? randRange(minMoonOrbit, Math.min(maxSafeMoonOrbit, minMoonOrbit + 8))
+            ? randRange(minMoonOrbit, Math.min(maxSafeMoonOrbit, minMoonOrbit + 8), rng)
             : m === 0
-              ? minMoonOrbit + randRange(0, 1.0)
-              : Math.min(maxSafeMoonOrbit, minMoonOrbit + randRange(7.5, 12.0));
+              ? minMoonOrbit + randRange(0, 1.0, rng)
+              : Math.min(maxSafeMoonOrbit, minMoonOrbit + randRange(7.5, 12.0, rng));
 
-        const moonAngle = randRange(0, Math.PI * 2);
-        const moonMass = randRange(0.03, 0.14);
-        const moonRadius = randRange(1.6, 2.5);
+        const moonAngle = randRange(0, Math.PI * 2, rng);
+        const moonMass = randRange(0.03, 0.14, rng);
+        const moonRadius = randRange(1.6, 2.5, rng);
         // Retrograde moons (~20%) are even more Hill-stable.
-        const moonSpin = Math.random() < 0.8 ? sysSpin : -sysSpin;
+        const moonSpin = rng() < 0.8 ? sysSpin : -sysSpin;
 
-        const mRelX = Math.cos(moonAngle) * moonOrbitR;
-        const mRelY = Math.sin(moonAngle) * moonOrbitR;
-        const mSpeed = circularSpeed(moonOrbitR, planetMass, config) * randRange(0.97, 1.03);
-        const mRelVx = -Math.sin(moonAngle) * mSpeed * moonSpin;
-        const mRelVy = Math.cos(moonAngle) * mSpeed * moonSpin;
+        const mSpeed = circularSpeed(moonOrbitR, planetMass, config) * randRange(0.97, 1.03, rng);
+        const moonState = computeCircularOrbitState(
+          px,
+          py,
+          pvx,
+          pvy,
+          moonOrbitR,
+          moonAngle,
+          mSpeed,
+          moonSpin,
+        );
 
-        moonMomentumX += moonMass * mRelVx;
-        moonMomentumY += moonMass * mRelVy;
+        moonMomentumX += moonMass * (moonState.vx - pvx);
+        moonMomentumY += moonMass * (moonState.vy - pvy);
 
         const moon: CelestialBody = {
           id: nextId('mn'),
@@ -242,9 +255,9 @@ function createStarSystemAt(
           mass: moonMass,
           radius: moonRadius,
           color: 0xcbd5e1,
-          position: { x: px + mRelX, y: py + mRelY },
-          prevPosition: { x: px + mRelX, y: py + mRelY },
-          velocity: { x: pvx + mRelVx, y: pvy + mRelVy },
+          position: { x: moonState.x, y: moonState.y },
+          prevPosition: { x: moonState.x, y: moonState.y },
+          velocity: { x: moonState.vx, y: moonState.vy },
           acceleration: { x: 0, y: 0 },
           trail: createTrailBuffer(65),
           systemName: starName,
@@ -289,14 +302,15 @@ function createStarSystemAt(
 /**
  * Generates an entire emergent galaxy anchored around a central supermassive Black Hole.
  */
-export function createGalaxy(config: GalaxyConfig): CelestialBody[] {
+export function createGalaxy(config: CreateGalaxyOptions): CelestialBody[] {
   nextIdCounter = 1;
   systemCounter = 1;
+  const rng = config.rng ?? Math.random;
 
   const targetCount = Math.max(12, Math.round(config.targetObjectCount));
   const blackHoleMass = BASE_BLACK_HOLE_MASS * (config.blackHoleMassScale ?? 1);
   const blackHoleRadius = Math.min(
-    115,
+    MAX_BLACK_HOLE_RADIUS,
     BASE_BLACK_HOLE_RADIUS * Math.cbrt(blackHoleMass / BASE_BLACK_HOLE_MASS),
   );
 
@@ -350,15 +364,15 @@ export function createGalaxy(config: GalaxyConfig): CelestialBody[] {
       let r: number;
       let theta: number;
       if (a === 0) {
-        r = clamp(preferredR + randRange(-700, 700), minDiskR, maxDiskR);
-        theta = baseTheta + randRange(-0.18, 0.18);
+        r = clamp(preferredR + randRange(-700, 700, rng), minDiskR, maxDiskR);
+        theta = baseTheta + randRange(-0.18, 0.18, rng);
       } else if (a < 12) {
-        r = clamp(preferredR + randRange(-2_500, 2_500), minDiskR, maxDiskR);
-        theta = baseTheta + randRange(-0.65, 0.65);
+        r = clamp(preferredR + randRange(-2_500, 2_500, rng), minDiskR, maxDiskR);
+        theta = baseTheta + randRange(-0.65, 0.65, rng);
       } else {
         // Uniform disk distribution fallback
-        r = Math.sqrt(randRange(minDiskR * minDiskR, maxDiskR * maxDiskR));
-        theta = randRange(0, Math.PI * 2);
+        r = Math.sqrt(randRange(minDiskR * minDiskR, maxDiskR * maxDiskR, rng));
+        theta = randRange(0, Math.PI * 2, rng);
       }
 
       const cx = Math.cos(theta) * r;
@@ -392,7 +406,7 @@ export function createGalaxy(config: GalaxyConfig): CelestialBody[] {
 
     const vCirc = circularSpeed(chosenDist, enclosedMass, config.physics);
     // ~12% of systems get higher eccentricity so star systems can naturally cross paths over time.
-    const eccFactor = Math.random() < 0.12 ? randRange(0.76, 0.86) : randRange(0.88, 1.08);
+    const eccFactor = rng() < 0.12 ? randRange(0.76, 0.86, rng) : randRange(0.88, 1.08, rng);
     const vTan = vCirc * eccFactor;
 
     const unitX = chosenX / chosenDist;
@@ -410,6 +424,7 @@ export function createGalaxy(config: GalaxyConfig): CelestialBody[] {
       chosenDist,
       config.physics,
       0,
+      rng,
       maxAllowedForSystem,
     );
 
@@ -449,6 +464,7 @@ export function spawnNewStarSystem(
   bodies: CelestialBody[],
   config: PhysicsConfig,
   simTime: number,
+  rng: () => number = Math.random,
 ): SpawnSystemResult {
   const blackHole = bodies.find((b) => b.type === 'black_hole');
   const bhX = blackHole ? blackHole.position.x : 0;
@@ -470,8 +486,8 @@ export function spawnNewStarSystem(
   let bestClearance = -1;
 
   for (let i = 0; i < 36; i++) {
-    const r = Math.sqrt(randRange(minSpawnR * minSpawnR, maxSpawnR * maxSpawnR));
-    const theta = randRange(0, Math.PI * 2);
+    const r = Math.sqrt(randRange(minSpawnR * minSpawnR, maxSpawnR * maxSpawnR, rng));
+    const theta = randRange(0, Math.PI * 2, rng);
     const cx = bhX + Math.cos(theta) * r;
     const cy = bhY + Math.sin(theta) * r;
 
@@ -498,7 +514,7 @@ export function spawnNewStarSystem(
 
   const fallbackCircular = circularSpeed(bestDist, bhMass, config);
   const measuredCircular = inwardAcc > 0 ? Math.sqrt(bestDist * inwardAcc) : fallbackCircular;
-  const eccFactor = randRange(0.88, 1.06);
+  const eccFactor = randRange(0.88, 1.06, rng);
   const vTan = measuredCircular * eccFactor;
 
   const sysVx = bhVx - radY * vTan;
@@ -513,6 +529,7 @@ export function spawnNewStarSystem(
     bestDist,
     config,
     simTime,
+    rng,
   );
 
   bodies.push(...spawnedBodies);

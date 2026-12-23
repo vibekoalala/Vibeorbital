@@ -1,6 +1,7 @@
-import type { SoundEngine } from '../audio/soundEngine';
-import type { CelestialBody } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
+import type { AudioSink } from '../core/audio';
+import type { VisualEffectEvent } from '../core/effects';
+import { randRange } from '../core/math';
+import { clearTrail, type CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
 import { COMMODITY_ORDER, getCargoCapacity, getCargoUsed } from './catalog';
 import { spawnBountyBoss } from './enemies';
@@ -175,10 +176,6 @@ const BOSS_NAMES = [
   'Seigneur Vortex',
 ];
 
-function randRange(min: number, max: number): number {
-  return min + Math.random() * (max - min);
-}
-
 export function createStationMarket(specialty: StationSpecialty): Record<CommodityId, StationMarketEntry> {
   const meta = STATION_SPECIALTIES[specialty];
   const market = {} as Record<CommodityId, StationMarketEntry>;
@@ -221,7 +218,7 @@ export function buyCommodity(
   station: Station,
   commodityId: CommodityId,
   requestedQty: number,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): number {
   const entry = station.market[commodityId];
   const player = state.player;
@@ -243,7 +240,7 @@ export function sellCommodity(
   station: Station,
   commodityId: CommodityId,
   requestedQty: number,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): number {
   const entry = station.market[commodityId];
   const player = state.player;
@@ -584,7 +581,7 @@ export function acceptContract(
   contract: Contract,
   bodies: CelestialBody[],
   physics: PhysicsConfig,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   if (state.activeContract) {
     pushAlert(state, 'Terminez ou abandonnez d’abord votre contrat actif.', 'warning', 3.5);
@@ -605,6 +602,8 @@ export function acceptContract(
       copy.bossName ?? 'Léviathan Pirate',
       physics,
       () => `en-${state.nextEntityId++}`,
+      state.difficulty,
+      state.threatLevel,
     );
     copy.targetEnemyId = boss.id;
   }
@@ -621,7 +620,7 @@ export function acceptContract(
   return true;
 }
 
-export function completeActiveContract(state: GameState, sound: SoundEngine): void {
+export function completeActiveContract(state: GameState, sound: AudioSink): void {
   const contract = state.activeContract;
   if (!contract || contract.completed) return;
 
@@ -666,7 +665,7 @@ export function stepContracts(
   state: GameState,
   bodies: CelestialBody[],
   dt: number,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const c = state.activeContract;
   if (!c || c.completed) return;
@@ -835,7 +834,7 @@ export function executeHyperdriveJump(
   state: GameState,
   targetStation: Station,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   if (isStationInContractTargetSystem(targetStation, state.activeContract)) {
     pushAlert(
@@ -869,8 +868,7 @@ export function executeHyperdriveJump(
   state.player.position.y = destY;
   state.player.velocity.x = targetStation.velocity.x;
   state.player.velocity.y = targetStation.velocity.y;
-  state.player.trail.head = 0;
-  state.player.trail.count = 0;
+  clearTrail(state.player.trail);
   targetStation.discovered = true;
   discoverSystem(state, targetStation.systemName, destX, destY, sound);
 

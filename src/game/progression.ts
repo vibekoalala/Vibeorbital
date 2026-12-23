@@ -1,6 +1,6 @@
-import type { SoundEngine } from '../audio/soundEngine';
+import type { AudioSink } from '../core/audio';
+import type { VisualEffectEvent } from '../core/effects';
 import type { CelestialBody } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
 import type { PhysicsConfig } from '../simulation/physics';
 import { getMaxEnergy } from './catalog';
 import { getPerkStacks, grantPlayerXp } from './roguelite';
@@ -18,7 +18,7 @@ export function discoverSystem(
   systemName: string | undefined,
   x: number,
   y: number,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   if (!systemName || state.discoveredSystems.has(systemName)) return false;
   state.discoveredSystems.add(systemName);
@@ -168,7 +168,7 @@ export function stepProgression(
   dt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
 

@@ -1,24 +1,54 @@
+import type { VisualEffectEvent } from '../core/effects';
+import { randRange } from '../core/math';
 import type { CelestialBody, Vec2 } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
 import { getMagnetPullSpeed, getMagnetRadius } from './catalog';
 import { pushFloatingText } from './progression';
 import { getPerkStacks } from './roguelite';
 import type { DebrisPiece, Enemy, GameState, PlayerShip } from './types';
 
-const MAX_ACTIVE_DEBRIS = 180;
+export const MAX_ACTIVE_DEBRIS = 180;
 const DEBRIS_COLORS = [0xffd166, 0xffbe55, 0xf4a261, 0xffe69a];
 
 const gravityScratch: Vec2 = { x: 0, y: 0 };
 
-export function spawnDebrisFromEnemy(
-  enemy: Enemy,
-  debrisList: DebrisPiece[],
-  nextId: () => string,
-  valueMultiplier = 1,
-): void {
-  const count = Math.max(1, enemy.debrisCount);
-  const totalValue = Math.max(1, Math.round(enemy.debrisValue * valueMultiplier));
+export interface DebrisBurstOptions {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  count: number;
+  totalValue: number;
+  debrisList: DebrisPiece[];
+  nextId: () => string;
+  spawnRadius?: number;
+  minSpeed?: number;
+  maxSpeed?: number;
+  angleJitter?: number;
+  maxRotSpeed?: number;
+  colors?: readonly number[];
+  minPieceRadius?: number;
+}
+
+export function spawnDebrisBurst(options: DebrisBurstOptions): void {
+  const {
+    x,
+    y,
+    vx,
+    vy,
+    debrisList,
+    nextId,
+    spawnRadius = 0,
+    minSpeed = 22,
+    maxSpeed = 75,
+    angleJitter = 0.55,
+    maxRotSpeed = 4.5,
+    colors = DEBRIS_COLORS,
+    minPieceRadius = 2.5,
+  } = options;
+
+  const count = Math.max(1, options.count);
+  const totalValue = Math.max(1, options.totalValue);
   const baseValue = Math.floor(totalValue / count);
   let remainder = totalValue - baseValue * count;
 
@@ -26,27 +56,29 @@ export function spawnDebrisFromEnemy(
     const pieceValue = baseValue + (remainder > 0 ? 1 : 0);
     if (remainder > 0) remainder--;
 
-    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.55;
-    const scatterSpeed = 25 + Math.random() * 55;
-    const color = DEBRIS_COLORS[i % DEBRIS_COLORS.length];
+    const angle = (Math.PI * 2 * i) / count + randRange(-angleJitter * 0.5, angleJitter * 0.5);
+    const scatterSpeed = randRange(minSpeed, maxSpeed);
+    const color = colors[i % colors.length];
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
 
     debrisList.push({
       id: nextId(),
       position: {
-        x: enemy.position.x + Math.cos(angle) * (enemy.radius * 0.45),
-        y: enemy.position.y + Math.sin(angle) * (enemy.radius * 0.45),
+        x: x + cos * spawnRadius,
+        y: y + sin * spawnRadius,
       },
-      prevPosition: { x: enemy.position.x, y: enemy.position.y },
+      prevPosition: { x, y },
       velocity: {
-        x: enemy.velocity.x + Math.cos(angle) * scatterSpeed,
-        y: enemy.velocity.y + Math.sin(angle) * scatterSpeed,
+        x: vx + cos * scatterSpeed,
+        y: vy + sin * scatterSpeed,
       },
       value: pieceValue,
-      radius: pieceValue >= 8 ? 3.8 : pieceValue >= 4 ? 3.1 : 2.5,
+      radius: pieceValue >= 8 ? 3.8 : pieceValue >= 4 ? Math.max(3.1, minPieceRadius) : minPieceRadius,
       age: 0,
       maxAge: 45,
-      rotation: Math.random() * Math.PI * 2,
-      rotSpeed: (Math.random() - 0.5) * 4.5,
+      rotation: randRange(0, Math.PI * 2),
+      rotSpeed: randRange(-maxRotSpeed * 0.5, maxRotSpeed * 0.5),
       magnetized: false,
       color,
     });
@@ -56,6 +88,29 @@ export function spawnDebrisFromEnemy(
   if (debrisList.length > MAX_ACTIVE_DEBRIS) {
     debrisList.splice(0, debrisList.length - MAX_ACTIVE_DEBRIS);
   }
+}
+
+export function spawnDebrisFromEnemy(
+  enemy: Enemy,
+  debrisList: DebrisPiece[],
+  nextId: () => string,
+  valueMultiplier = 1,
+): void {
+  spawnDebrisBurst({
+    x: enemy.position.x,
+    y: enemy.position.y,
+    vx: enemy.velocity.x,
+    vy: enemy.velocity.y,
+    count: Math.max(1, enemy.debrisCount),
+    totalValue: Math.max(1, Math.round(enemy.debrisValue * valueMultiplier)),
+    debrisList,
+    nextId,
+    spawnRadius: enemy.radius * 0.45,
+    minSpeed: 25,
+    maxSpeed: 80,
+    angleJitter: 0.55,
+    maxRotSpeed: 4.5,
+  });
 }
 
 export function stepDebris(

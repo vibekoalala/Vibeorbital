@@ -1,4 +1,4 @@
-import type { SoundEngine } from '../audio/soundEngine';
+import type { AudioSink } from '../core/audio';
 import type {
   DifficultyId,
   GameState,
@@ -685,7 +685,7 @@ function openNextPerkDraft(state: GameState): void {
   }
 }
 
-export function grantPlayerXp(state: GameState, amount: number, sound: SoundEngine): void {
+export function grantPlayerXp(state: GameState, amount: number, sound: AudioSink): void {
   const player = state.player;
   if (amount <= 0 || player.gameOver) return;
   player.xp += amount;
@@ -706,7 +706,7 @@ export function grantPlayerXp(state: GameState, amount: number, sound: SoundEngi
   }
 }
 
-export function selectPerkChoice(state: GameState, perkId: PerkId, sound: SoundEngine): boolean {
+export function selectPerkChoice(state: GameState, perkId: PerkId, sound: AudioSink): boolean {
   const player = state.player;
   if (!player.pendingPerkChoices.includes(perkId)) return false;
 

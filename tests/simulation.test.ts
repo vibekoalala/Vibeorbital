@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createTrailBuffer, type CelestialBody } from '../src/simulation/body';
+import {
+  createTrailBuffer,
+  forEachTrailPoint,
+  pushTrailPoint,
+  type CelestialBody,
+} from '../src/simulation/body';
 import { minSegmentDistanceSq } from '../src/simulation/collisions';
+import { createGalaxy, DEFAULT_PHYSICS_CONFIG } from '../src/simulation/initialState';
 import {
   circularSpeed,
   computeAccelerations,
@@ -10,6 +16,7 @@ import {
   type PhysicsConfig,
 } from '../src/simulation/physics';
 import { predictShipTrajectory } from '../src/simulation/prediction';
+import { createSeededRng } from './helpers/fixtures';
 
 const PHYSICS: PhysicsConfig = { G: 1000, softening: 1.2 };
 
@@ -272,4 +279,63 @@ test('predictShipTrajectory respects includeRelativeFrames toggle using shared h
   const lastInertial = enabled.points[enabled.points.length - 1];
   const lastRelative = enabled.systemRelative.points[enabled.systemRelative.points.length - 1];
   assert.equal(lastRelative.t, lastInertial.t);
+});
+
+test('createGalaxy is deterministic when given a seeded RNG', () => {
+  const galaxyA = createGalaxy({
+    targetObjectCount: 110,
+    physics: DEFAULT_PHYSICS_CONFIG,
+    rng: createSeededRng(1337),
+  });
+  const galaxyB = createGalaxy({
+    targetObjectCount: 110,
+    physics: DEFAULT_PHYSICS_CONFIG,
+    rng: createSeededRng(1337),
+  });
+  const galaxyC = createGalaxy({
+    targetObjectCount: 110,
+    physics: DEFAULT_PHYSICS_CONFIG,
+    rng: createSeededRng(9001),
+  });
+
+  assert.equal(galaxyA.length, galaxyB.length);
+  for (let i = 0; i < galaxyA.length; i++) {
+    assert.equal(galaxyA[i].id, galaxyB[i].id);
+    assert.equal(galaxyA[i].name, galaxyB[i].name);
+    assert.equal(galaxyA[i].mass, galaxyB[i].mass);
+    assert.equal(galaxyA[i].radius, galaxyB[i].radius);
+    assert.deepEqual(galaxyA[i].position, galaxyB[i].position);
+    assert.deepEqual(galaxyA[i].velocity, galaxyB[i].velocity);
+  }
+
+  // Different seed produces distinct layout
+  const anyDiff = galaxyA.some(
+    (b, i) =>
+      !galaxyC[i] ||
+      b.position.x !== galaxyC[i].position.x ||
+      b.position.y !== galaxyC[i].position.y,
+  );
+  assert.equal(anyDiff, true);
+});
+
+test('forEachTrailPoint iterates oldest-to-newest across circular buffer wrap-around', () => {
+  const trail = createTrailBuffer(4);
+  pushTrailPoint(trail, 1, 10);
+  pushTrailPoint(trail, 2, 20);
+  pushTrailPoint(trail, 3, 30);
+  pushTrailPoint(trail, 4, 40);
+  pushTrailPoint(trail, 5, 50);
+  pushTrailPoint(trail, 6, 60);
+
+  const visited: Array<{ x: number; y: number; index: number; count: number }> = [];
+  forEachTrailPoint(trail, (x, y, index, count) => {
+    visited.push({ x, y, index, count });
+  });
+
+  assert.deepEqual(visited, [
+    { x: 3, y: 30, index: 0, count: 4 },
+    { x: 4, y: 40, index: 1, count: 4 },
+    { x: 5, y: 50, index: 2, count: 4 },
+    { x: 6, y: 60, index: 3, count: 4 },
+  ]);
 });

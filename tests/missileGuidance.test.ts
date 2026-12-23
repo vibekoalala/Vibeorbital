@@ -4,27 +4,13 @@ import assert from 'node:assert/strict';
 import { createTrailBuffer, type CelestialBody } from '../src/simulation/body';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../src/simulation/physics';
 import { WEAPONS } from '../src/game/catalog';
-import { createDefaultShipRunBonuses } from '../src/game/roguelite';
-import type { Enemy, GameState, PlayerShip, Projectile } from '../src/game/types';
+import type { Enemy, GameState, Projectile } from '../src/game/types';
 import { steerHomingProjectile, stepProjectiles } from '../src/game/weapons';
-import type { SoundEngine } from '../src/audio/soundEngine';
+import { createNoopSound, createTestState } from './helpers/fixtures';
 
 const PHYSICS: PhysicsConfig = { G: 1000, softening: 1.2 };
 const DT = 1 / 120;
-
-const noopSound = {
-  playShoot() {},
-  playHit() {},
-  playExplosion() {},
-  playPickup() {},
-  playBuy() {},
-  playDock() {},
-  playWarp() {},
-  playEmp() {},
-  playSlingshot() {},
-  playLevelUp() {},
-  playAlert() {},
-} as unknown as SoundEngine;
+const noopSound = createNoopSound();
 
 function makeEnemy(overrides: Partial<Enemy> = {}): Enemy {
   const pos = overrides.position ?? { x: 0, y: 0 };
@@ -96,111 +82,21 @@ function makeMissile(overrides: Partial<Projectile> = {}): Projectile {
 }
 
 function makeMinimalState(projectiles: Projectile[], enemies: Enemy[]): GameState {
-  const player: PlayerShip = {
-    position: { x: 0, y: 0 },
-    prevPosition: { x: 0, y: 0 },
-    velocity: { x: 0, y: 0 },
-    angle: 0,
-    radius: 10,
-    invincible: false,
-    usedInvincible: false,
-    runEndReason: 'none',
-    shipClass: 'vanguard',
-    bonuses: createDefaultShipRunBonuses('vanguard'),
-    gameOver: false,
-    survivalTimeSec: 0,
-    eliteKills: 0,
-    bossKills: 0,
-    xp: 0,
-    xpToNextLevel: 100,
-    level: 1,
-    pendingPerkChoices: [],
-    pendingPerkDrafts: 0,
-    perks: {},
-    reactiveEmpCooldown: 0,
-    hull: 100,
-    maxHull: 100,
-    shield: 80,
-    maxShield: 80,
-    shieldRegenDelayTimer: 0,
-    energy: 100,
-    maxEnergy: 100,
-    damageCooldown: 0,
-    warpCooldown: 0,
-    warpMaxCooldown: 5,
-    empCooldown: 0,
-    empMaxCooldown: 10,
-    overdriveTimer: 0,
-    wormholeCooldown: 0,
-    solarScoopActive: false,
-    cargo: { iridium: 0, he3: 0, quantum: 0, relic: 0 },
-    drones: [],
-    score: 0,
-    comboCount: 0,
-    comboTimer: 0,
-    maxCombo: 0,
-    slingshotCount: 0,
-    contractsCompleted: 0,
-    debris: 0,
-    totalDebrisCollected: 0,
-    totalKills: 0,
-    ownedWeapons: ['pulse_cannon', 'seeker_swarm'],
-    equippedWeapon: 'seeker_swarm',
-    upgrades: {
-      thrusters: 0,
-      stabilizer: 0,
-      overclock: 0,
-      caliber: 0,
-      magnet: 0,
-      shields: 0,
-      reactor: 0,
-      drones: 0,
-      warp_drive: 0,
-      emp_nova: 0,
-      trajectory_computer: 0,
-    },
-    fireCooldown: 0,
-    shieldFlashTimer: 0,
-    thrustDir: { x: 0, y: 0 },
-    localThrust: { x: 0, y: 0 },
-    isBoosting: false,
-    isBraking: false,
-    dockedStationId: null,
-    trail: createTrailBuffer(16),
-  };
-
-  return {
-    player,
-    stations: [],
-    enemies,
-    asteroids: [],
-    wormholes: [],
-    powerups: [],
+  return createTestState({
     projectiles,
-    debris: [],
-    dockingStatus: null,
-    shopOpen: false,
-    difficulty: 'standard',
-    threatLevel: 1,
-    perkModalOpen: false,
-    nextEventTimer: 60,
-    solarStormTimer: 0,
-    activeContract: null,
-    discoveredSystems: new Set(),
+    enemies,
     totalSystemsCount: 1,
-    slingshotCooldownByBody: new Map(),
-    floatingTexts: [],
-    nextFloatingTextId: 1,
-    customWaypoint: null,
-    pendingShake: 0,
-    orbitalStatusLabel: 'Test',
-    orbitalLabelElapsed: 0,
-    alerts: [],
-    nextWaveTimer: 60,
-    waveCount: 1,
-    nextAlertId: 1,
     nextEntityId: 100,
-  };
+    player: {
+      radius: 10,
+      xpToNextLevel: 100,
+      warpMaxCooldown: 5,
+      empMaxCooldown: 10,
+      ownedWeapons: ['pulse_cannon', 'seeker_swarm'],
+      equippedWeapon: 'seeker_swarm',
+      trail: createTrailBuffer(16),
+    },
+  });
 }
 
 function simulateUntilHit(

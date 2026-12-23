@@ -1,3 +1,5 @@
+import { clamp } from '../core/math';
+
 export type StarfieldLayer = 'deep' | 'mid' | 'dust';
 
 export interface StarfieldParticle {
@@ -23,10 +25,6 @@ export interface StarfieldUpdateResult {
   /** Smoothed camera motion in screen pixels/second (for subtle dust streaks). */
   screenVelX: number;
   screenVelY: number;
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
 }
 
 export function smoothstep(edge0: number, edge1: number, x: number): number {

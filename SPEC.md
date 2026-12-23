@@ -256,3 +256,23 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
   - Masqué par défaut avec **zéro surcoût** lorsqu'il est fermé (aucune mesure `performance.now()`, aucun enregistrement ni lecture mémoire).
   - Activé/masqué globalement via la touche **`F3`** (y compris sur l'écran d'accueil et lorsque les modales sont ouvertes) ou via le bouton dédié **`📊`** dans l'en-tête du HUD (réinitialise l'historique à chaque bascule).
   - Affiche en temps réel (rafraîchissement toutes les `0.2 s`) : **FPS**, **1% low**, **budget & durée de frame** (moyenne/pic), **charge et marge CPU**, **répartition par phase** (*Sim*, *Préd*, *Rendu*, *UI*), **substeps** (moyenne/max et alerte de saturation), **compteurs d'entités** (astres, ennemis, tirs, débris/astéroïdes), **RAM JS** (si disponible via `performance.memory`) et **courbe sparkline sur 30 s** (agrégée par tranches de `200 ms`, jusqu'à `150` points) par rapport au budget.
+
+---
+
+## 11. Architecture interne & modules partagés (`src/core/`, `src/simulation/`)
+
+- **Noyau partagé (`src/core/`)** :
+  - [`math.ts`](src/core/math.ts) — utilitaires mathématiques et géométriques partagés (`clamp`, `lerp`, `randRange`, `hillRadius`, `isInBounds`, `computeCircularOrbitState`) ;
+  - [`effects.ts`](src/core/effects.ts) — types `VisualEffectKind` et `VisualEffectEvent` découplés du module de collisions ;
+  - [`audio.ts`](src/core/audio.ts) — interface `AudioSink` et implémentation neutre `NOOP_AUDIO` (implémentée par `SoundEngine` dans [`soundEngine.ts`](src/audio/soundEngine.ts)) afin de découpler la logique de jeu du moteur Web Audio ;
+  - [`context.ts`](src/core/context.ts) — type `Rng`, interface `StepContext` et fabrique `createStepContext`.
+- **Simulation & déterminisme (`src/simulation/`)** :
+  - [`constants.ts`](src/simulation/constants.ts) — constantes partagées du trou noir central (`BASE_BLACK_HOLE_MASS`, `BASE_BLACK_HOLE_RADIUS`, `MAX_BLACK_HOLE_RADIUS`) ;
+  - [`body.ts`](src/simulation/body.ts) — utilitaire `forEachTrailPoint` pour parcourir les tampons circulaires de traînée dans l'ordre chronologique ;
+  - [`initialState.ts`](src/simulation/initialState.ts) — génération galactique déterministe via `rng` optionnel dans `CreateGalaxyOptions` (`createGalaxy`, `createStarSystemAt`, `spawnNewStarSystem`).
+- **Stabilité & cohérence** :
+  - `spawnDebrisBurst` ([`debris.ts`](src/game/debris.ts)) centralise le largage de débris (ennemis et astéroïdes) avec application systématique du plafond `MAX_ACTIVE_DEBRIS` ;
+  - `spawnBountyBoss` ([`enemies.ts`](src/game/enemies.ts)) applique la mise à l'échelle `difficulty` / `threatLevel` du run en cours ;
+  - `CameraController.worldToScreen` ([`camera.ts`](src/render/camera.ts)) inclut les décalages de secousse caméra pour rester cohérent avec `applyToContainer` ;
+  - `ShopModalController.sync` ([`shopModal.ts`](src/ui/shopModal.ts)) conserve `lastBodies` lorsque `bodies` n'est pas fourni.
+

@@ -1,6 +1,6 @@
-import type { SoundEngine } from '../audio/soundEngine';
+import type { AudioSink } from '../core/audio';
+import type { VisualEffectEvent } from '../core/effects';
 import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
 import { awardEnemyKillRewards } from './anomalies';
 import {
@@ -199,7 +199,7 @@ function triggerEmpPulse(
   pushSpeed: number,
   destroyProjectiles: boolean,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
   compact = true,
 ): void {
   const rSq = radius * radius;
@@ -283,7 +283,7 @@ export function applyDamageToPlayer(
   hitX: number,
   hitY: number,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
   if (player.gameOver || player.dockedStationId) return;
@@ -402,7 +402,7 @@ export function tryTriggerWarpDash(
   aimWorldY: number,
   bodies: CelestialBody[],
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   const player = state.player;
   if (player.gameOver || player.dockedStationId || player.warpCooldown > 0) return false;
@@ -503,7 +503,7 @@ export function tryTriggerWarpDash(
 export function tryTriggerEmpNova(
   state: GameState,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   const player = state.player;
   if (player.gameOver || player.dockedStationId || player.empCooldown > 0) return false;
@@ -604,7 +604,7 @@ export function stepPlayerShip(
   physDt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
   player.maxHull = getMaxHull(player);

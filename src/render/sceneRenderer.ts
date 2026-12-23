@@ -1,8 +1,9 @@
 import { Container, Graphics, type Application } from 'pixi.js';
+import type { VisualEffectEvent } from '../core/effects';
+import { clamp, isInBounds, lerp } from '../core/math';
 import { ENEMY_BALANCE, SNIPER_CHARGE_DURATION } from '../game/enemies';
 import type { Enemy, GameState, PlayerShip, Station } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
 import type { RelativeTrajectory, TrajectoryPoint, TrajectoryPrediction } from '../simulation/prediction';
 import type { CameraController } from './camera';
 import { StarfieldController } from './starfield';
@@ -11,14 +12,6 @@ interface ActiveEffect {
   event: VisualEffectEvent;
   age: number;
   sparks: Array<{ angle: number; speed: number; size: number }>;
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 const FLOATING_TEXT_POOL_SIZE = 24;
@@ -355,12 +348,7 @@ export class SceneRenderer {
       if (count < 2) continue;
 
       const margin = b.type === 'sun' ? 4_500 : b.type === 'planet' ? 950 : 250;
-      if (
-        b.position.x < bounds.minX - margin ||
-        b.position.x > bounds.maxX + margin ||
-        b.position.y < bounds.minY - margin ||
-        b.position.y > bounds.maxY + margin
-      ) {
+      if (!isInBounds(b.position.x, b.position.y, margin, bounds)) {
         continue;
       }
 

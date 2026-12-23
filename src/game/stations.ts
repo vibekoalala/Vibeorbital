@@ -1,5 +1,6 @@
+import type { VisualEffectEvent } from '../core/effects';
+import { clamp, hillRadius } from '../core/math';
 import type { CelestialBody, Vec2 } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
 import {
   circularSpeed,
   computeGravitationalAccelerationInto,
@@ -16,10 +17,6 @@ const STATION_PREFIXES = ['Relais', 'Comptoir', 'Station', 'Avant-poste', 'Dock'
 
 const gravityScratch: Vec2 = { x: 0, y: 0 };
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
-
 function createStationAroundPlanet(
   planet: CelestialBody,
   sun: CelestialBody | undefined,
@@ -30,7 +27,7 @@ function createStationAroundPlanet(
   let maxR = planet.radius + 16;
   if (sun) {
     const sunDist = Math.hypot(planet.position.x - sun.position.x, planet.position.y - sun.position.y);
-    const hillR = sunDist * Math.cbrt(planet.mass / (3 * Math.max(sun.mass, 1)));
+    const hillR = hillRadius(sunDist, planet.mass, sun.mass);
     maxR = Math.max(planet.radius + 13, 0.48 * hillR);
   }
   const orbitRadius = clamp(planet.radius + 15, minR, maxR);

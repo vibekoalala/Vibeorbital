@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import type { SoundEngine } from '../src/audio/soundEngine';
-import { awardEnemyKillRewards } from '../src/game/anomalies';
+import type { VisualEffectEvent } from '../src/core/effects';
+import { awardEnemyKillRewards, damageAsteroid } from '../src/game/anomalies';
 import {
   getEmpStats,
   getTrajectoryPredictionDuration,
@@ -10,9 +10,9 @@ import {
   UPGRADE_ORDER,
   WEAPON_ORDER,
 } from '../src/game/catalog';
+import { MAX_ACTIVE_DEBRIS, spawnDebrisBurst } from '../src/game/debris';
 import {
   abandonActiveContract,
-  createStationMarket,
   executeHyperdriveJump,
   generateContractsForStation,
   getHyperdriveTargets,
@@ -20,7 +20,7 @@ import {
   STATION_SPECIALTIES,
   stepContracts,
 } from '../src/game/economy';
-import { createEnemy, stepEnemies } from '../src/game/enemies';
+import { createEnemy, spawnBountyBoss, stepEnemies } from '../src/game/enemies';
 import {
   buyOrEquipWeapon,
   buyUpgrade,
@@ -28,7 +28,6 @@ import {
   undockFromStation,
 } from '../src/game/gameWorld';
 import { getComboMultiplier } from '../src/game/progression';
-import { createDefaultShipRunBonuses } from '../src/game/roguelite';
 import {
   createPlayerShip,
   stepPlayerShip,
@@ -38,162 +37,24 @@ import {
 import { spawnStationsForGalaxy, stepStations } from '../src/game/stations';
 import { MAX_PROJECTILES } from '../src/game/weapons';
 import { createTrailBuffer, type CelestialBody } from '../src/simulation/body';
-import type { VisualEffectEvent } from '../src/simulation/collisions';
+import { resolveCollisionsAndEscapes } from '../src/simulation/collisions';
 import { createGalaxy, DEFAULT_PHYSICS_CONFIG } from '../src/simulation/initialState';
 import { stepVelocityVerlet, type PhysicsConfig } from '../src/simulation/physics';
-import type { GameState, PlayerShip, Station } from '../src/game/types';
+import type { Asteroid } from '../src/game/types';
+import {
+  createNoopSound,
+  createSeededRng,
+  createTestBody,
+  createTestState,
+  createTestStation,
+} from './helpers/fixtures';
 
 const PHYSICS: PhysicsConfig = { G: 1000, softening: 1.2 };
 const DT = 1 / 120;
-
-const noopSound = {
-  playShoot() {},
-  playHit() {},
-  playExplosion() {},
-  playPickup() {},
-  playBuy() {},
-  playDock() {},
-  playWarp() {},
-  playEmp() {},
-  playSlingshot() {},
-  playLevelUp() {},
-  playPowerup() {},
-  playShieldHit() {},
-  playHullHit() {},
-  playGameOver() {},
-  playDiscovery() {},
-  playContractComplete() {},
-  playSniperWarn() {},
-} as unknown as SoundEngine;
-
-function makeState(): GameState {
-  const player: PlayerShip = {
-    position: { x: 0, y: 0 },
-    prevPosition: { x: 0, y: 0 },
-    velocity: { x: 0, y: 0 },
-    angle: 0,
-    radius: 5,
-    invincible: false,
-    usedInvincible: false,
-    runEndReason: 'none',
-    shipClass: 'vanguard',
-    bonuses: createDefaultShipRunBonuses('vanguard'),
-    gameOver: false,
-    survivalTimeSec: 0,
-    eliteKills: 0,
-    bossKills: 0,
-    xp: 0,
-    xpToNextLevel: 500,
-    level: 1,
-    pendingPerkChoices: [],
-    pendingPerkDrafts: 0,
-    perks: {},
-    reactiveEmpCooldown: 0,
-    hull: 100,
-    maxHull: 100,
-    shield: 80,
-    maxShield: 80,
-    shieldRegenDelayTimer: 0,
-    energy: 100,
-    maxEnergy: 100,
-    damageCooldown: 0,
-    warpCooldown: 0,
-    warpMaxCooldown: 2.2,
-    empCooldown: 0,
-    empMaxCooldown: 5.5,
-    overdriveTimer: 0,
-    wormholeCooldown: 0,
-    solarScoopActive: false,
-    cargo: { iridium: 0, he3: 0, quantum: 0, relic: 0 },
-    drones: [],
-    score: 0,
-    comboCount: 0,
-    comboTimer: 0,
-    maxCombo: 0,
-    slingshotCount: 0,
-    contractsCompleted: 0,
-    debris: 100,
-    totalDebrisCollected: 0,
-    totalKills: 0,
-    ownedWeapons: ['pulse_cannon'],
-    equippedWeapon: 'pulse_cannon',
-    upgrades: {
-      thrusters: 0,
-      stabilizer: 0,
-      overclock: 0,
-      caliber: 0,
-      magnet: 0,
-      shields: 0,
-      reactor: 0,
-      drones: 0,
-      warp_drive: 0,
-      emp_nova: 0,
-      trajectory_computer: 0,
-    },
-    fireCooldown: 0,
-    shieldFlashTimer: 0,
-    thrustDir: { x: 0, y: 0 },
-    localThrust: { x: 0, y: 0 },
-    isBoosting: false,
-    isBraking: false,
-    dockedStationId: null,
-    trail: createTrailBuffer(8),
-  };
-
-  return {
-    player,
-    stations: [],
-    enemies: [],
-    asteroids: [],
-    wormholes: [],
-    powerups: [],
-    projectiles: [],
-    debris: [],
-    dockingStatus: null,
-    shopOpen: false,
-    difficulty: 'standard',
-    threatLevel: 1,
-    perkModalOpen: false,
-    nextEventTimer: 60,
-    solarStormTimer: 0,
-    activeContract: null,
-    discoveredSystems: new Set(),
-    totalSystemsCount: 2,
-    slingshotCooldownByBody: new Map(),
-    floatingTexts: [],
-    nextFloatingTextId: 1,
-    customWaypoint: null,
-    pendingShake: 0,
-    orbitalStatusLabel: 'Test',
-    orbitalLabelElapsed: 0,
-    alerts: [],
-    nextWaveTimer: 60,
-    waveCount: 1,
-    nextAlertId: 1,
-    nextEntityId: 1,
-  };
-}
-
-function makeStation(id: string, systemName: string, x = 0, y = 0): Station {
-  return {
-    id,
-    name: `Station ${id}`,
-    hostPlanetId: 'p-1',
-    systemName,
-    specialty: 'tech',
-    discovered: false,
-    market: createStationMarket('tech'),
-    contracts: [],
-    orbitRadius: 40,
-    orbitAngle: 0,
-    orbitSpin: 1,
-    position: { x, y },
-    prevPosition: { x, y },
-    velocity: { x: 0, y: 0 },
-    radius: 11,
-    rotation: 0,
-  };
-}
+const noopSound = createNoopSound();
+const makeState = () => createTestState();
+const makeStation = (id: string, systemName: string, x = 0, y = 0) =>
+  createTestStation({ id, systemName, position: { x, y } });
 
 test('reactive_emp triggered during stepEnemies does not corrupt surviving enemies', () => {
   const state = makeState();
@@ -594,7 +455,11 @@ test('frontier starter station and player ship spawn at the galaxy rim near an o
 });
 
 test('frontier starter station stays bound to the galaxy over several minutes of simulation', () => {
-  const bodies = createGalaxy({ targetObjectCount: 90, physics: DEFAULT_PHYSICS_CONFIG });
+  const bodies = createGalaxy({
+    targetObjectCount: 90,
+    physics: DEFAULT_PHYSICS_CONFIG,
+    rng: createSeededRng(42),
+  });
   const { stations, starterStation } = spawnStationsForGalaxy(bodies, DEFAULT_PHYSICS_CONFIG);
   assert.ok(starterStation);
 
@@ -604,14 +469,14 @@ test('frontier starter station stays bound to the galaxy over several minutes of
     starterStation.position.y - bh.position.y,
   );
 
-  // Simulate 5 minutes (300 s) of N-body + station motion
-  const stepDt = 0.1;
-  const steps = 3000;
-  const destroyed = new Set<string>();
+  // Simulate 5 minutes (300 s) of N-body + collision/escape resolution + station motion
+  const stepDt = 1 / 30;
+  const steps = 9000;
   const effects: VisualEffectEvent[] = [];
   for (let i = 0; i < steps; i++) {
     stepVelocityVerlet(bodies, stepDt, DEFAULT_PHYSICS_CONFIG);
-    stepStations(stations, bodies, stepDt, DEFAULT_PHYSICS_CONFIG, destroyed, effects);
+    const col = resolveCollisionsAndEscapes(bodies, DEFAULT_PHYSICS_CONFIG, null);
+    stepStations(stations, bodies, stepDt, DEFAULT_PHYSICS_CONFIG, col.destroyedIds, effects);
   }
 
   assert.ok(
@@ -834,4 +699,83 @@ test('generated near contracts pick closer targets than deep contracts in a full
       `Expected near (${near.effectiveTravelDist}) <= deep (${deep.effectiveTravelDist})`,
     );
   }
+});
+
+test('spawnDebrisBurst and damageAsteroid enforce MAX_ACTIVE_DEBRIS cap', () => {
+  const state = makeState();
+  let seq = 1;
+  spawnDebrisBurst({
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    count: MAX_ACTIVE_DEBRIS + 25,
+    totalValue: 400,
+    debrisList: state.debris,
+    nextId: () => `db-${seq++}`,
+  });
+
+  assert.equal(state.debris.length, MAX_ACTIVE_DEBRIS);
+  // Oldest pieces were dropped; the first surviving id should be db-26.
+  assert.equal(state.debris[0].id, 'db-26');
+
+  const asteroid: Asteroid = {
+    id: 'ast-cap',
+    position: { x: 100, y: 0 },
+    prevPosition: { x: 100, y: 0 },
+    velocity: { x: 0, y: 0 },
+    radius: 12,
+    hp: 5,
+    maxHp: 5,
+    rotation: 0,
+    rotSpeed: 0,
+    vertices: [1, 1, 1, 1, 1, 1, 1],
+    rich: true,
+    debrisValue: 20,
+    color: 0x4ea8de,
+  };
+  const destroyed = damageAsteroid(state, asteroid, 10, [], noopSound);
+  assert.equal(destroyed, true);
+  assert.equal(state.debris.length, MAX_ACTIVE_DEBRIS);
+});
+
+test('spawnBountyBoss applies difficulty and threat scaling while staying non-elite contract target', () => {
+  const anchor = createTestBody({
+    id: 'pl-target',
+    type: 'planet',
+    mass: 40,
+    radius: 8,
+    position: { x: 500, y: 0 },
+  });
+
+  const standardEnemies: ReturnType<typeof createEnemy>[] = [];
+  const baseBoss = spawnBountyBoss(
+    standardEnemies,
+    anchor,
+    'Boss Standard',
+    PHYSICS,
+    () => `en-std-${standardEnemies.length}`,
+    'standard',
+    1,
+  );
+
+  const scaledEnemies: ReturnType<typeof createEnemy>[] = [];
+  const scaledBoss = spawnBountyBoss(
+    scaledEnemies,
+    anchor,
+    'Boss Singularity',
+    PHYSICS,
+    () => `en-sing-${scaledEnemies.length}`,
+    'singularity',
+    2.5,
+  );
+
+  assert.equal(baseBoss.isContractTarget, true);
+  assert.equal(baseBoss.name, 'Boss Standard');
+  assert.equal(baseBoss.eliteAffix, undefined);
+  assert.equal(scaledBoss.isContractTarget, true);
+  assert.equal(scaledBoss.name, 'Boss Singularity');
+  assert.equal(scaledBoss.eliteAffix, undefined);
+  assert.ok(scaledBoss.hp > baseBoss.hp);
+  assert.ok(scaledBoss.thrust > baseBoss.thrust);
 });

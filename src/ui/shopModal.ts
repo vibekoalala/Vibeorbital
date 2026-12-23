@@ -232,9 +232,11 @@ export class ShopModalController {
     });
   }
 
-  public sync(state: GameState, bodies: CelestialBody[] = []): void {
+  public sync(state: GameState, bodies?: CelestialBody[]): void {
     this.lastState = state;
-    this.lastBodies = bodies;
+    if (bodies !== undefined) {
+      this.lastBodies = bodies;
+    }
 
     if (!state.shopOpen || !state.player.dockedStationId) {
       this.wasOpen = false;

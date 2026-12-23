@@ -1,4 +1,5 @@
 import type { Container } from 'pixi.js';
+import { clamp } from '../core/math';
 import type { Vec2 } from '../simulation/body';
 
 export interface CameraCallbacks {
@@ -8,10 +9,6 @@ export interface CameraCallbacks {
 const MIN_ZOOM = 0.015;
 const MAX_ZOOM = 3.5;
 const DEFAULT_FLIGHT_ZOOM = 0.85;
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
 export class CameraController {
   public x = 0;
@@ -181,8 +178,8 @@ export class CameraController {
 
   public worldToScreen(wx: number, wy: number, screenW: number, screenH: number): Vec2 {
     return {
-      x: (wx - this.x) * this.zoom + screenW * 0.5,
-      y: (wy - this.y) * this.zoom + screenH * 0.5,
+      x: (wx - this.x) * this.zoom + screenW * 0.5 + this.shakeOffsetX,
+      y: (wy - this.y) * this.zoom + screenH * 0.5 + this.shakeOffsetY,
     };
   }
 

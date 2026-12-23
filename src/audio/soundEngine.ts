@@ -1,6 +1,7 @@
+import type { AudioSink } from '../core/audio';
 import type { WeaponId } from '../game/types';
 
-export class SoundEngine {
+export class SoundEngine implements AudioSink {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;

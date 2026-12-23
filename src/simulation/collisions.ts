@@ -1,35 +1,14 @@
+import type { VisualEffectEvent, VisualEffectKind } from '../core/effects';
+import { clamp } from '../core/math';
 import type { CelestialBody, Vec2 } from './body';
+import {
+  BASE_BLACK_HOLE_MASS,
+  BASE_BLACK_HOLE_RADIUS,
+  MAX_BLACK_HOLE_RADIUS,
+} from './constants';
 import { computeAccelerations, type PhysicsConfig } from './physics';
 
-export type VisualEffectKind =
-  | 'merge'
-  | 'solar_impact'
-  | 'supernova'
-  | 'vaporize'
-  | 'accretion'
-  | 'spawn'
-  | 'hit'
-  | 'enemy_explode'
-  | 'pickup'
-  | 'dock'
-  | 'shield_hit'
-  | 'bullet_impact'
-  | 'emp_nova'
-  | 'warp_flash'
-  | 'singularity'
-  | 'slingshot'
-  | 'asteroid_break';
-
-export interface VisualEffectEvent {
-  kind: VisualEffectKind;
-  x: number;
-  y: number;
-  radius: number;
-  maxRadius: number;
-  color: number;
-  secondaryColor?: number;
-  duration: number;
-}
+export type { VisualEffectEvent, VisualEffectKind };
 
 export interface CollisionStepResult {
   destroyedIds: Set<string>;
@@ -44,13 +23,6 @@ export interface CollisionStepResult {
 }
 
 const ESCAPE_DISTANCE = 65_000;
-const BASE_BLACK_HOLE_MASS = 4_500_000;
-const BASE_BLACK_HOLE_RADIUS = 88;
-const MAX_BLACK_HOLE_RADIUS = 115;
-
-function clamp(value: number, min: number, max: number): number {
-  return value < min ? min : value > max ? max : value;
-}
 
 /**
  * Computes minimum squared distance between two bodies moving linearly from

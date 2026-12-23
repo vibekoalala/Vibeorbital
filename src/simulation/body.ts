@@ -56,3 +56,16 @@ export function clearTrail(trail: TrailBuffer): void {
   trail.head = 0;
   trail.count = 0;
 }
+
+export function forEachTrailPoint(
+  trail: TrailBuffer,
+  fn: (x: number, y: number, index: number, count: number) => void,
+): void {
+  const count = trail.count;
+  if (count === 0) return;
+  const startIdx = (trail.head - count + trail.capacity) % trail.capacity;
+  for (let i = 0; i < count; i++) {
+    const idx = (startIdx + i) % trail.capacity;
+    fn(trail.xs[idx], trail.ys[idx], i, count);
+  }
+}

@@ -1,6 +1,6 @@
-import type { SoundEngine } from '../audio/soundEngine';
+import type { AudioSink } from '../core/audio';
+import type { VisualEffectEvent } from '../core/effects';
 import { pushTrailPoint, type CelestialBody } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
 import type { PhysicsConfig } from '../simulation/physics';
 import {
   spawnAsteroidsForGalaxy,
@@ -196,7 +196,7 @@ export function stepGameWorld(
   dt: number,
   physDt: number,
   physics: PhysicsConfig,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): VisualEffectEvent[] {
   const effects: VisualEffectEvent[] = [];
 
@@ -314,7 +314,7 @@ export function dockAtNearestStation(
   state: GameState,
   bodies: CelestialBody[],
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   const status = state.dockingStatus;
   if (!status || !status.canDock || state.player.gameOver) return false;
@@ -388,7 +388,7 @@ export function canExtractAtStation(state: GameState): boolean {
   );
 }
 
-export function extractAtDockedStation(state: GameState, sound: SoundEngine): boolean {
+export function extractAtDockedStation(state: GameState, sound: AudioSink): boolean {
   if (!canExtractAtStation(state) || !state.player.dockedStationId) {
     return false;
   }
@@ -441,7 +441,7 @@ export function getDockedStationDiscounts(state: GameState): {
 export function buyOrEquipWeapon(
   state: GameState,
   weaponId: WeaponId,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   const player = state.player;
   const spec = WEAPONS[weaponId];
@@ -475,7 +475,7 @@ export function buyOrEquipWeapon(
 export function buyUpgrade(
   state: GameState,
   upgradeId: UpgradeId,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   const player = state.player;
   const spec = UPGRADES[upgradeId];

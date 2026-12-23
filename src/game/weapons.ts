@@ -1,6 +1,7 @@
-import type { SoundEngine } from '../audio/soundEngine';
+import type { AudioSink } from '../core/audio';
+import type { VisualEffectEvent } from '../core/effects';
 import { createTrailBuffer, pushTrailPoint, type CelestialBody, type Vec2 } from '../simulation/body';
-import { minSegmentDistanceSq, type VisualEffectEvent } from '../simulation/collisions';
+import { minSegmentDistanceSq } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
 import { awardEnemyKillRewards, damageAsteroid } from './anomalies';
 import {
@@ -145,7 +146,7 @@ export function steerHomingProjectile(
 export function tryFirePlayerWeapon(
   state: GameState,
   isFiring: boolean,
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
   if (
@@ -248,7 +249,7 @@ function triggerSplashDamage(
   primaryEnemyId: string | null,
   color: number,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
   isSingularity = false,
 ): void {
   effects.push({
@@ -307,7 +308,7 @@ export function stepProjectiles(
   dt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
   const projectiles = state.projectiles;

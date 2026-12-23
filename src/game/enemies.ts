@@ -1,6 +1,7 @@
-import type { SoundEngine } from '../audio/soundEngine';
+import type { AudioSink } from '../core/audio';
+import type { VisualEffectEvent } from '../core/effects';
+import { clamp } from '../core/math';
 import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
 import {
   circularSpeed,
   computeGravitationalAccelerationInto,
@@ -405,6 +406,8 @@ export function spawnBountyBoss(
   bossName: string,
   physics: PhysicsConfig,
   nextId: () => string,
+  difficulty: DifficultyId = 'standard',
+  threatLevel = 1,
 ): Enemy {
   const orbitR =
     anchor.type === 'sun'
@@ -417,19 +420,24 @@ export function spawnBountyBoss(
   const vx = anchor.velocity.x - Math.sin(angle) * speed;
   const vy = anchor.velocity.y + Math.cos(angle) * speed;
 
-  const boss = createEnemy(
-    nextId(),
-    'boss',
-    'guardian',
-    x,
-    y,
-    vx,
-    vy,
-    anchor.id,
-    orbitR,
-    angle,
-    1,
-    1_050,
+  const boss = configureSpawnedEnemy(
+    createEnemy(
+      nextId(),
+      'boss',
+      'guardian',
+      x,
+      y,
+      vx,
+      vy,
+      anchor.id,
+      orbitR,
+      angle,
+      1,
+      1_050,
+    ),
+    difficulty,
+    threatLevel,
+    false,
   );
   boss.name = bossName;
   boss.isContractTarget = true;
@@ -441,19 +449,24 @@ export function spawnBountyBoss(
     const escortR = orbitR + 28;
     const eSpd = circularSpeed(escortR, anchor.mass, physics);
     enemies.push(
-      createEnemy(
-        nextId(),
-        'interceptor',
-        'guardian',
-        anchor.position.x + Math.cos(a) * escortR,
-        anchor.position.y + Math.sin(a) * escortR,
-        anchor.velocity.x - Math.sin(a) * eSpd,
-        anchor.velocity.y + Math.cos(a) * eSpd,
-        anchor.id,
-        escortR,
-        a,
-        1,
-        950,
+      configureSpawnedEnemy(
+        createEnemy(
+          nextId(),
+          'interceptor',
+          'guardian',
+          anchor.position.x + Math.cos(a) * escortR,
+          anchor.position.y + Math.sin(a) * escortR,
+          anchor.velocity.x - Math.sin(a) * eSpd,
+          anchor.velocity.y + Math.cos(a) * eSpd,
+          anchor.id,
+          escortR,
+          a,
+          1,
+          950,
+        ),
+        difficulty,
+        threatLevel,
+        false,
       ),
     );
   }
@@ -653,10 +666,6 @@ export function stepEnemySpawner(
   }
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
-
 function getSafeClearance(body: CelestialBody, enemy: Enemy): number {
   const nav = ENEMY_BALANCE.navigation;
   const margin =
@@ -728,7 +737,7 @@ export function stepEnemies(
   physDt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
   const bodyById = new Map<string, CelestialBody>();

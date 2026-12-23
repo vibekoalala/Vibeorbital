@@ -1,3 +1,4 @@
+import { clamp, hillRadius } from '../core/math';
 import type { BodyType, CelestialBody, Vec2 } from './body';
 import type { PhysicsConfig } from './physics';
 
@@ -85,10 +86,6 @@ let tickCap = 0;
 let tickX = new Float64Array(0);
 let tickY = new Float64Array(0);
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
-
 function ensureCapacity(n: number): void {
   if (n <= cap) return;
   cap = Math.max(n, Math.ceil(cap * 1.5), 96);
@@ -127,9 +124,9 @@ function computeSunApproachRadius(sun: CelestialBody, blackHole: CelestialBody |
     sun.position.x - blackHole.position.x,
     sun.position.y - blackHole.position.y,
   );
-  const hillRadius = dist * Math.cbrt(sun.mass / (3 * Math.max(blackHole.mass, 1)));
+  const hRadius = hillRadius(dist, sun.mass, blackHole.mass);
   return clamp(
-    hillRadius * SUN_HILL_APPROACH_FACTOR,
+    hRadius * SUN_HILL_APPROACH_FACTOR,
     SUN_APPROACH_MIN_RADIUS,
     SUN_APPROACH_MAX_RADIUS,
   );
@@ -141,9 +138,9 @@ function computePlanetApproachRadius(planet: CelestialBody, hostSun: CelestialBo
     planet.position.x - hostSun.position.x,
     planet.position.y - hostSun.position.y,
   );
-  const hillRadius = dist * Math.cbrt(planet.mass / (3 * Math.max(hostSun.mass, 1)));
+  const hRadius = hillRadius(dist, planet.mass, hostSun.mass);
   return clamp(
-    hillRadius * PLANET_HILL_APPROACH_FACTOR,
+    hRadius * PLANET_HILL_APPROACH_FACTOR,
     PLANET_APPROACH_MIN_RADIUS,
     PLANET_APPROACH_MAX_RADIUS,
   );

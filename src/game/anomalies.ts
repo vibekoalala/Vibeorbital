@@ -1,6 +1,7 @@
-import type { SoundEngine } from '../audio/soundEngine';
-import type { CelestialBody, Vec2 } from '../simulation/body';
-import type { VisualEffectEvent } from '../simulation/collisions';
+import type { AudioSink } from '../core/audio';
+import type { VisualEffectEvent } from '../core/effects';
+import { randRange } from '../core/math';
+import { clearTrail, type CelestialBody, type Vec2 } from '../simulation/body';
 import {
   circularSpeed,
   computeGravitationalAccelerationInto,
@@ -15,7 +16,7 @@ import {
   getMaxHull,
   getMaxShield,
 } from './catalog';
-import { spawnDebrisFromEnemy } from './debris';
+import { spawnDebrisBurst, spawnDebrisFromEnemy } from './debris';
 import { configureSpawnedEnemy, createEnemy } from './enemies';
 import { ENEMY_BALANCE, ENEMY_SPECS } from './enemyConfig';
 import { pushAlert, pushFloatingText, registerEnemyKillScore } from './progression';
@@ -38,10 +39,6 @@ const WORMHOLE_PAIRS: Array<{ pairId: string; label: string; color: number }> = 
 ];
 
 const gravityScratch: Vec2 = { x: 0, y: 0 };
-
-function randRange(min: number, max: number): number {
-  return min + Math.random() * (max - min);
-}
 
 function createAsteroidAroundSun(
   sun: CelestialBody,
@@ -192,7 +189,7 @@ export function awardEnemyKillRewards(
   state: GameState,
   enemy: Enemy,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
   allowChainBlast = true,
 ): void {
   if (enemy.hp > 0) return;
@@ -378,7 +375,7 @@ export function damageAsteroid(
   asteroid: Asteroid,
   damage: number,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): boolean {
   if (asteroid.hp <= 0) return false;
   asteroid.hp -= damage;
@@ -399,32 +396,22 @@ export function damageAsteroid(
 
   asteroid.hp = 0;
   // Spawn debris pieces
-  const count = asteroid.rich ? 4 : 3;
-  const baseVal = Math.floor(asteroid.debrisValue / count);
-  let rem = asteroid.debrisValue - baseVal * count;
-  for (let i = 0; i < count; i++) {
-    const val = baseVal + (rem > 0 ? 1 : 0);
-    if (rem > 0) rem--;
-    const a = (Math.PI * 2 * i) / count + randRange(-0.35, 0.35);
-    const spd = randRange(22, 62);
-    state.debris.push({
-      id: `db-${state.nextEntityId++}`,
-      position: { x: asteroid.position.x, y: asteroid.position.y },
-      prevPosition: { x: asteroid.position.x, y: asteroid.position.y },
-      velocity: {
-        x: asteroid.velocity.x + Math.cos(a) * spd,
-        y: asteroid.velocity.y + Math.sin(a) * spd,
-      },
-      value: val,
-      radius: val >= 8 ? 3.8 : 3.0,
-      age: 0,
-      maxAge: 45,
-      rotation: randRange(0, Math.PI * 2),
-      rotSpeed: randRange(-4, 4),
-      magnetized: false,
-      color: asteroid.rich ? 0x72efdd : 0xffd166,
-    });
-  }
+  spawnDebrisBurst({
+    x: asteroid.position.x,
+    y: asteroid.position.y,
+    vx: asteroid.velocity.x,
+    vy: asteroid.velocity.y,
+    count: asteroid.rich ? 4 : 3,
+    totalValue: asteroid.debrisValue,
+    debrisList: state.debris,
+    nextId: () => `db-${state.nextEntityId++}`,
+    minSpeed: 22,
+    maxSpeed: 62,
+    angleJitter: 0.7,
+    maxRotSpeed: 8,
+    colors: [asteroid.rich ? 0x72efdd : 0xffd166],
+    minPieceRadius: 3.0,
+  });
 
   // Chance to drop bonus powerup or add Iridium cargo
   const bonusChance = asteroid.rich ? 0.45 : 0.18;
@@ -605,7 +592,7 @@ export function stepWormholes(
   dt: number,
   physics: PhysicsConfig,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
   const bh = bodies.find((b) => b.type === 'black_hole');
@@ -663,8 +650,7 @@ export function stepWormholes(
       player.velocity.x = partner.velocity.x + relVx;
       player.velocity.y = partner.velocity.y + relVy;
       player.wormholeCooldown = 3.0;
-      player.trail.head = 0;
-      player.trail.count = 0;
+      clearTrail(player.trail);
 
       effects.push({
         kind: 'warp_flash',
@@ -691,7 +677,7 @@ export function stepPowerups(
   dt: number,
   physDt: number,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
   const magnetR = getMagnetRadius(player) * 1.15;
@@ -791,7 +777,7 @@ export function stepPlayerDrones(
   state: GameState,
   dt: number,
   effects: VisualEffectEvent[],
-  sound: SoundEngine,
+  sound: AudioSink,
 ): void {
   const player = state.player;
   const targetCount =

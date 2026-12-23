@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import type { SoundEngine } from '../src/audio/soundEngine';
 import { hasSolarTrajectoryPrediction } from '../src/game/catalog';
 import {
   computeRunShardBreakdown,
   computeShipRunBonuses,
-  createDefaultShipRunBonuses,
   grantPlayerXp,
   loadMetaProfile,
   PERK_ORDER,
@@ -14,152 +12,24 @@ import {
   rollPerkChoices,
   selectPerkChoice,
   SHIP_CLASSES,
-  type MetaProfile,
 } from '../src/game/roguelite';
-import type { GameState, PlayerShip } from '../src/game/types';
-import { createTrailBuffer } from '../src/simulation/body';
+import {
+  createNoopSound,
+  createTestProfile,
+  createTestState,
+} from './helpers/fixtures';
 
-const noopSound = {
-  playLevelUp() {},
-  playPowerup() {},
-} as unknown as SoundEngine;
-
-function makeState(): GameState {
-  const player: PlayerShip = {
-    position: { x: 0, y: 0 },
-    prevPosition: { x: 0, y: 0 },
-    velocity: { x: 0, y: 0 },
-    angle: 0,
-    radius: 5,
-    invincible: false,
-    usedInvincible: false,
-    runEndReason: 'none',
-    shipClass: 'vanguard',
-    bonuses: createDefaultShipRunBonuses('vanguard'),
-    gameOver: false,
-    survivalTimeSec: 0,
-    eliteKills: 0,
-    bossKills: 0,
-    xp: 0,
-    xpToNextLevel: 50,
-    level: 1,
-    pendingPerkChoices: [],
-    pendingPerkDrafts: 0,
-    perks: {},
-    reactiveEmpCooldown: 0,
-    hull: 100,
-    maxHull: 100,
-    shield: 80,
-    maxShield: 80,
-    shieldRegenDelayTimer: 0,
-    energy: 100,
-    maxEnergy: 100,
-    damageCooldown: 0,
-    warpCooldown: 0,
-    warpMaxCooldown: 2.2,
-    empCooldown: 0,
-    empMaxCooldown: 5.5,
-    overdriveTimer: 0,
-    wormholeCooldown: 0,
-    solarScoopActive: false,
-    cargo: { iridium: 0, he3: 0, quantum: 0, relic: 0 },
-    drones: [],
-    score: 0,
-    comboCount: 0,
-    comboTimer: 0,
-    maxCombo: 0,
-    slingshotCount: 0,
-    contractsCompleted: 0,
-    debris: 0,
-    totalDebrisCollected: 0,
-    totalKills: 0,
-    ownedWeapons: ['pulse_cannon'],
-    equippedWeapon: 'pulse_cannon',
-    upgrades: {
-      thrusters: 0,
-      stabilizer: 0,
-      overclock: 0,
-      caliber: 0,
-      magnet: 0,
-      shields: 0,
-      reactor: 0,
-      drones: 0,
-      warp_drive: 0,
-      emp_nova: 0,
-      trajectory_computer: 0,
-    },
-    fireCooldown: 0,
-    shieldFlashTimer: 0,
-    thrustDir: { x: 0, y: 0 },
-    localThrust: { x: 0, y: 0 },
-    isBoosting: false,
-    isBraking: false,
-    dockedStationId: null,
-    trail: createTrailBuffer(8),
-  };
-
-  return {
-    player,
-    stations: [],
-    enemies: [],
-    asteroids: [],
-    wormholes: [],
-    powerups: [],
-    projectiles: [],
-    debris: [],
-    dockingStatus: null,
-    shopOpen: false,
-    difficulty: 'standard',
-    threatLevel: 1,
-    perkModalOpen: false,
-    nextEventTimer: 60,
-    solarStormTimer: 0,
-    activeContract: null,
+const noopSound = createNoopSound();
+const makeState = () =>
+  createTestState({
     discoveredSystems: new Set(['Sol-10']),
     totalSystemsCount: 1,
-    slingshotCooldownByBody: new Map(),
-    floatingTexts: [],
-    nextFloatingTextId: 1,
-    customWaypoint: null,
-    pendingShake: 0,
-    orbitalStatusLabel: 'Test',
-    orbitalLabelElapsed: 0,
-    alerts: [],
-    nextWaveTimer: 60,
-    waveCount: 1,
-    nextAlertId: 1,
-    nextEntityId: 1,
-  };
-}
-
-function makeProfile(): MetaProfile {
-  return {
-    quantumShards: 0,
-    totalShardsEarned: 0,
-    unlockedShips: ['vanguard'],
-    selectedShip: 'vanguard',
-    selectedDifficulty: 'standard',
-    metaUpgrades: {
-      meta_hull: 0,
-      meta_energy: 0,
-      meta_thrust: 0,
-      meta_weapon: 0,
-      meta_starting_debris: 0,
-      meta_loot: 0,
-      meta_cooldowns: 0,
-      meta_shards: 0,
+    player: {
+      xpToNextLevel: 50,
+      debris: 0,
     },
-    runsPlayed: 0,
-    extractionsCount: 0,
-    bestScore: 0,
-    bestKills: 0,
-    bestSurvivalSec: 0,
-    bestSystems: 0,
-    totalLifetimeKills: 0,
-    totalBossKills: 0,
-    muted: false,
-  };
-}
+  });
+const makeProfile = () => createTestProfile();
 
 test('multi-level-up queues one perk draft per level gained', () => {
   const state = makeState();
