@@ -80,7 +80,6 @@ const TRAIL_SAMPLE_INTERVAL = 8;
 const RESPAWN_DELAY_SECONDS = 4.0;
 const HUD_STATS_INTERVAL_SEC = 0.2;
 const PERF_OVERLAY_INTERVAL_SEC = 0.2;
-const PREDICTION_INTERVAL_SEC = 0.04;
 
 function rollNextSystemMargin(): number {
   return 8 + Math.floor(Math.random() * 4);
@@ -127,7 +126,6 @@ async function main(): Promise<void> {
   let plannedNextSystemSize = rollNextSystemMargin();
   let hudStatsElapsed = 0;
   let perfOverlayElapsed = 0;
-  let predictionElapsed = PREDICTION_INTERVAL_SEC;
   let cachedPrediction: TrajectoryPrediction | null = null;
   let isNewRecordThisRun = false;
   let wasGameOver = false;
@@ -176,7 +174,6 @@ async function main(): Promise<void> {
     if (inHomeScreen || gameState.perkModalOpen || gameState.player.gameOver) return;
     if (gameState.shopOpen) {
       undockFromStation(gameState);
-      predictionElapsed = PREDICTION_INTERVAL_SEC;
       shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
       return;
@@ -245,7 +242,6 @@ async function main(): Promise<void> {
     if (executeHyperdriveJump(gameState, targetStation, fx, sound)) {
       renderer.addEffects(fx);
       camera.snapToShip(gameState.player.position);
-      predictionElapsed = PREDICTION_INTERVAL_SEC;
       shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
     }
@@ -300,7 +296,6 @@ async function main(): Promise<void> {
     const fx: VisualEffectEvent[] = [];
     if (tryTriggerWarpDash(gameState, aim.x, aim.y, bodies, { effects: fx, audio: sound })) {
       renderer.addEffects(fx);
-      predictionElapsed = PREDICTION_INTERVAL_SEC;
     }
   }
 
@@ -343,7 +338,6 @@ async function main(): Promise<void> {
     respawnTimer = 0;
     plannedNextSystemSize = rollNextSystemMargin();
     cachedPrediction = null;
-    predictionElapsed = PREDICTION_INTERVAL_SEC;
     hudStatsElapsed = 0;
     isNewRecordThisRun = false;
     wasGameOver = false;
@@ -760,27 +754,22 @@ async function main(): Promise<void> {
       };
       camera.update(realDt, interpShipPos);
 
-      // Recompute forward trajectory prediction at ~25 Hz (or immediately when cleared).
+      // Always compute forward trajectory prediction for the player ship.
       if (!gameState.player.dockedStationId && !gameState.player.gameOver) {
-        predictionElapsed += realDt;
-        if (cachedPrediction === null || predictionElapsed >= PREDICTION_INTERVAL_SEC) {
-          predictionElapsed = 0;
-          const predStartMs = perfEnabled ? performance.now() : 0;
-          cachedPrediction = predictShipTrajectory(
-            gameState.player,
-            bodies,
-            getTrajectoryPredictionDuration(gameState.player),
-            physicsConfig,
-            PHYSICS_TIME_SCALE,
-            hasSolarTrajectoryPrediction(gameState.player),
-          );
-          if (perfEnabled) {
-            predictionMs = performance.now() - predStartMs;
-          }
+        const predStartMs = perfEnabled ? performance.now() : 0;
+        cachedPrediction = predictShipTrajectory(
+          gameState.player,
+          bodies,
+          getTrajectoryPredictionDuration(gameState.player),
+          physicsConfig,
+          PHYSICS_TIME_SCALE,
+          hasSolarTrajectoryPrediction(gameState.player),
+        );
+        if (perfEnabled) {
+          predictionMs = performance.now() - predStartMs;
         }
       } else {
         cachedPrediction = null;
-        predictionElapsed = PREDICTION_INTERVAL_SEC;
       }
 
       const renderStartMs = perfEnabled ? performance.now() : 0;
