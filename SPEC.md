@@ -138,7 +138,7 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
 
 ### 6.1 Physique de vol & contrôles
 - **Propulsion dans le repère du vaisseau** (`localThrust`) orienté vers le curseur souris, avec boost et frein relatif automatique (station, planète, soleil ou trou noir).
-- **Prédiction de trajectoire** en temps réel (courbe Velocity-Verlet sans masse avec alerte de collision).
+- **Prédiction de trajectoire** en temps réel ([prediction.ts](src/simulation/prediction.ts), [sceneRenderer.ts](src/render/sceneRenderer.ts)) : courbe Velocity-Verlet sans masse avec repères temporels (`1 s`) et alerte de collision. En espace galactique profond, seule la courbe classique (référentiel trou noir / inertiel) est affichée. À l'approche ou à l'intérieur de la sphère d'influence (SOI) d'un système solaire, la courbe galactique passe en transparence basse tandis que la **trajectoire relative au soleil** (`sun(0) + (S(t) - sun(t))`) ainsi que les **anneaux orbitaux et arcs prédits des planètes du système** sont tracés clairement (style *Kerbal Space Program*). À proximité immédiate ou en approche directe d'une planète, une **courbe relative planétaire** (et ses lunes éventuelles) s'affiche en surcouche dorée.
 - **Énergie & Collecte solaire** (`solarScoopActive`) : s'approcher d'un soleil accélère la recharge énergétique (indicateur dédié dans les barres vitales).
 - **Frondes gravitationnelles** (`slingshotCount`, suivi par astre via `slingshotCooldownByBody`) : passer à grande vitesse au périgée d'un astre massif octroie des points, des débris bonus, un texte flottant et un retour sonore.
 

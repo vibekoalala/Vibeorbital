@@ -3,7 +3,7 @@ import { SNIPER_CHARGE_DURATION } from '../game/enemies';
 import type { Enemy, GameState, PlayerShip, Station } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
-import type { TrajectoryPrediction } from '../simulation/prediction';
+import type { RelativeTrajectory, TrajectoryPoint, TrajectoryPrediction } from '../simulation/prediction';
 import type { CameraController } from './camera';
 import { StarfieldController } from './starfield';
 
@@ -415,61 +415,210 @@ export class SceneRenderer {
     }
   }
 
-  private drawPrediction(prediction: TrajectoryPrediction | null, zoom: number): void {
-    const g = this.predictionGraphics;
-    g.clear();
-    if (!prediction || prediction.points.length < 2) return;
+  private drawTrajectoryCurve(
+    g: Graphics,
+    pts: TrajectoryPoint[],
+    zoom: number,
+    color: number,
+    widthScale: number,
+    primaryAlpha: number,
+    tailAlpha: number,
+    glowAlpha: number,
+  ): void {
+    if (pts.length < 2) return;
+    const strokeW = (2.0 / zoom) * widthScale;
 
-    const pts = prediction.points;
-    const strokeW = 2.0 / zoom;
-    const isCollision = prediction.collision !== null;
-    const mainColor = isCollision ? 0xff7b54 : 0x56cfe1;
-
-    g.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) {
-      g.lineTo(pts[i].x, pts[i].y);
+    if (glowAlpha > 0.005) {
+      g.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        g.lineTo(pts[i].x, pts[i].y);
+      }
+      g.stroke({ width: strokeW * 2.5, color, alpha: glowAlpha });
     }
-    g.stroke({ width: strokeW * 2.5, color: mainColor, alpha: 0.16 });
 
     const split = Math.floor(pts.length * 0.55);
     g.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i <= split; i++) {
       g.lineTo(pts[i].x, pts[i].y);
     }
-    g.stroke({ width: strokeW, color: mainColor, alpha: 0.92 });
+    g.stroke({ width: strokeW, color, alpha: primaryAlpha });
 
     if (split < pts.length - 1) {
       g.moveTo(pts[split].x, pts[split].y);
       for (let i = split + 1; i < pts.length; i++) {
         g.lineTo(pts[i].x, pts[i].y);
       }
-      g.stroke({ width: strokeW * 0.85, color: mainColor, alpha: 0.45 });
+      g.stroke({ width: strokeW * 0.85, color, alpha: tailAlpha });
     }
+  }
 
+  private drawTrajectoryTicks(
+    g: Graphics,
+    ticks: Array<{ x: number; y: number }>,
+    zoom: number,
+    color: number,
+    alphaScale = 1,
+  ): void {
     const tickR = 3.2 / zoom;
-    for (let i = 0; i < prediction.timeTicks.length; i++) {
-      const tick = prediction.timeTicks[i];
-      g.circle(tick.x, tick.y, tickR).fill({ color: 0xffffff, alpha: 0.85 });
+    for (let i = 0; i < ticks.length; i++) {
+      const tick = ticks[i];
+      g.circle(tick.x, tick.y, tickR).fill({ color: 0xffffff, alpha: 0.85 * alphaScale });
       g.circle(tick.x, tick.y, tickR * 1.6).stroke({
         width: 1 / zoom,
-        color: mainColor,
-        alpha: 0.55,
+        color,
+        alpha: 0.55 * alphaScale,
       });
     }
+  }
 
-    if (prediction.collision) {
-      const col = prediction.collision;
-      const pulse = 1 + Math.sin(this.animTime * 9) * 0.25;
-      const mr = (10 / zoom) * pulse;
-      const xr = 7 / zoom;
-      const cw = 2.4 / zoom;
+  private drawCollisionMarker(
+    g: Graphics,
+    x: number,
+    y: number,
+    zoom: number,
+    alphaScale = 1,
+  ): void {
+    const pulse = 1 + Math.sin(this.animTime * 9) * 0.25;
+    const mr = (10 / zoom) * pulse;
+    const xr = 7 / zoom;
+    const cw = 2.4 / zoom;
 
-      g.circle(col.x, col.y, mr).stroke({ width: cw * 0.8, color: 0xff4d4d, alpha: 0.9 });
-      g.moveTo(col.x - xr, col.y - xr)
-        .lineTo(col.x + xr, col.y + xr)
-        .moveTo(col.x - xr, col.y + xr)
-        .lineTo(col.x + xr, col.y - xr)
-        .stroke({ width: cw, color: 0xffd166, alpha: 0.95 });
+    g.circle(x, y, mr).stroke({ width: cw * 0.8, color: 0xff4d4d, alpha: 0.9 * alphaScale });
+    g.moveTo(x - xr, y - xr)
+      .lineTo(x + xr, y + xr)
+      .moveTo(x - xr, y + xr)
+      .lineTo(x + xr, y - xr)
+      .stroke({ width: cw, color: 0xffd166, alpha: 0.95 * alphaScale });
+  }
+
+  private drawRelativeBodyPaths(
+    g: Graphics,
+    rel: RelativeTrajectory,
+    zoom: number,
+    ringAlpha: number,
+    arcAlpha: number,
+  ): void {
+    const ox = rel.referenceOrigin.x;
+    const oy = rel.referenceOrigin.y;
+    const ringWidth = clamp(1.1 / zoom, 0.7, 14);
+    const arcWidth = clamp(1.5 / zoom, 0.9, 16);
+    const ghostR = 3.0 / zoom;
+
+    for (let i = 0; i < rel.bodyPaths.length; i++) {
+      const bp = rel.bodyPaths[i];
+      if (bp.orbitRadius > 1) {
+        g.circle(ox, oy, bp.orbitRadius).stroke({
+          width: ringWidth,
+          color: bp.color,
+          alpha: ringAlpha,
+        });
+      }
+
+      if (bp.points.length >= 2) {
+        g.moveTo(bp.points[0].x, bp.points[0].y);
+        for (let k = 1; k < bp.points.length; k++) {
+          g.lineTo(bp.points[k].x, bp.points[k].y);
+        }
+        g.stroke({ width: arcWidth, color: bp.color, alpha: arcAlpha });
+
+        const end = bp.points[bp.points.length - 1];
+        g.circle(end.x, end.y, ghostR).stroke({
+          width: 1.1 / zoom,
+          color: bp.color,
+          alpha: Math.min(0.85, arcAlpha * 1.35),
+        });
+      }
+    }
+  }
+
+  private drawPrediction(prediction: TrajectoryPrediction | null, zoom: number): void {
+    const g = this.predictionGraphics;
+    g.clear();
+    if (!prediction || prediction.points.length < 2) return;
+
+    const isCollision = prediction.collision !== null;
+    const classicColor = isCollision ? 0xff7b54 : 0x56cfe1;
+    const sysRel = prediction.systemRelative;
+    const plRel = prediction.planetRelative;
+    const hasRelative = sysRel !== null || plRel !== null;
+
+    if (!hasRelative) {
+      // Deep galactic space: classic inertial / black-hole frame curve at full clarity.
+      this.drawTrajectoryCurve(g, prediction.points, zoom, classicColor, 1.0, 0.92, 0.45, 0.16);
+      this.drawTrajectoryTicks(g, prediction.timeTicks, zoom, classicColor, 1.0);
+      if (prediction.collision) {
+        this.drawCollisionMarker(g, prediction.collision.x, prediction.collision.y, zoom, 1.0);
+      }
+      return;
+    }
+
+    // 1. Keep the classic galactic curve visible in low opacity for context.
+    this.drawTrajectoryCurve(
+      g,
+      prediction.points,
+      zoom,
+      classicColor,
+      0.78,
+      plRel ? 0.15 : 0.22,
+      plRel ? 0.08 : 0.11,
+      0,
+    );
+
+    // 2. Solar system relative frame (sun SOI + planetary orbits & predicted arcs).
+    if (sysRel && sysRel.points.length >= 2) {
+      const sysColor = isCollision ? 0xff7b54 : 0x56cfe1;
+      const isPrimary = plRel === null;
+
+      // Subtle SOI boundary around the reference star.
+      g.circle(sysRel.referenceOrigin.x, sysRel.referenceOrigin.y, sysRel.influenceRadius).stroke({
+        width: clamp(1.0 / zoom, 0.8, 12),
+        color: 0x6f92b5,
+        alpha: isPrimary ? 0.11 : 0.07,
+      });
+
+      // Planetary orbital rings & predicted forward arcs around the reference star.
+      this.drawRelativeBodyPaths(g, sysRel, zoom, isPrimary ? 0.16 : 0.12, isPrimary ? 0.52 : 0.36);
+
+      // Ship's system-relative orbital curve.
+      this.drawTrajectoryCurve(
+        g,
+        sysRel.points,
+        zoom,
+        sysColor,
+        isPrimary ? 1.08 : 0.9,
+        isPrimary ? 0.95 : 0.48,
+        isPrimary ? 0.5 : 0.24,
+        isPrimary ? 0.18 : 0.06,
+      );
+
+      if (isPrimary) {
+        this.drawTrajectoryTicks(g, sysRel.timeTicks, zoom, sysColor, 1.0);
+        if (sysRel.collisionPoint) {
+          this.drawCollisionMarker(g, sysRel.collisionPoint.x, sysRel.collisionPoint.y, zoom, 1.0);
+        }
+      }
+    }
+
+    // 3. Planet-level local SOI relative frame (KSP patched-conic style).
+    if (plRel && plRel.points.length >= 2) {
+      const plColor = isCollision ? 0xff595e : 0xffd166;
+
+      // Subtle SOI circle around the reference planet.
+      g.circle(plRel.referenceOrigin.x, plRel.referenceOrigin.y, plRel.influenceRadius).stroke({
+        width: clamp(1.1 / zoom, 0.7, 10),
+        color: 0xffd166,
+        alpha: 0.18,
+      });
+
+      // Moons orbiting the reference planet (if any).
+      this.drawRelativeBodyPaths(g, plRel, zoom, 0.18, 0.52);
+
+      // Ship's planet-relative orbital curve.
+      this.drawTrajectoryCurve(g, plRel.points, zoom, plColor, 1.12, 0.96, 0.54, 0.2);
+      this.drawTrajectoryTicks(g, plRel.timeTicks, zoom, plColor, 1.0);
+      if (plRel.collisionPoint) {
+        this.drawCollisionMarker(g, plRel.collisionPoint.x, plRel.collisionPoint.y, zoom, 1.0);
+      }
     }
   }
 

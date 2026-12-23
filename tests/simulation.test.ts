@@ -87,3 +87,169 @@ test('minSegmentDistanceSq detects high-speed swept crossing', () => {
   );
   assert.equal(dSq, 0);
 });
+
+test('predictShipTrajectory computes circular system-relative orbit and planet path for a moving solar system', () => {
+  const bhMass = 4_500_000;
+  const sunMass = 22_000;
+  const bh = makeBody('bh', 'black_hole', 0, 0, 0, 0, bhMass, 88);
+
+  const sunDist = 14_000;
+  const sunGalSpeed = circularSpeed(sunDist, bhMass, PHYSICS);
+  const sun = makeBody('sun-1', 'sun', sunDist, 0, 0, sunGalSpeed, sunMass, 25);
+  sun.name = 'Lyra-12';
+  sun.systemName = 'Lyra-12';
+
+  const planetOrbitR = 220;
+  const planetRelV = circularSpeed(planetOrbitR, sunMass, PHYSICS);
+  const planet = makeBody(
+    'pl-1',
+    'planet',
+    sunDist + planetOrbitR,
+    0,
+    0,
+    sunGalSpeed + planetRelV,
+    18,
+    6,
+  );
+  planet.name = 'Lyra-12 I';
+  planet.systemName = 'Lyra-12';
+
+  const shipOrbitR = 360;
+  const shipRelV = circularSpeed(shipOrbitR, sunMass, PHYSICS);
+  const ship = {
+    position: { x: sunDist, y: shipOrbitR },
+    velocity: { x: -shipRelV, y: sunGalSpeed },
+    radius: 5,
+  };
+
+  const prediction = predictShipTrajectory(ship, [bh, sun, planet], 5.0, PHYSICS, 0.35);
+
+  assert.ok(prediction.systemRelative !== null, 'Expected systemRelative trajectory near sun');
+  assert.equal(prediction.systemRelative.referenceBodyId, sun.id);
+  assert.equal(prediction.planetRelative, null, 'Ship far from planet should not activate planetRelative');
+
+  // Relative trajectory starts at ship position.
+  assert.equal(prediction.systemRelative.points[0].x, ship.position.x);
+  assert.equal(prediction.systemRelative.points[0].y, ship.position.y);
+
+  // Relative trajectory stays near circular radius around sun(0), while inertial trajectory drifts with sun.
+  let maxRelRadiusErr = 0;
+  for (const pt of prediction.systemRelative.points) {
+    const r = Math.hypot(pt.x - sun.position.x, pt.y - sun.position.y);
+    maxRelRadiusErr = Math.max(maxRelRadiusErr, Math.abs(r - shipOrbitR));
+  }
+  assert.ok(
+    maxRelRadiusErr < 15,
+    `Expected system-relative orbit to stay near radius ${shipOrbitR}, max error was ${maxRelRadiusErr.toFixed(2)}`,
+  );
+
+  const lastInertial = prediction.points[prediction.points.length - 1];
+  const inertialDriftFromSun0 = Math.hypot(
+    lastInertial.x - sun.position.x,
+    lastInertial.y - sun.position.y,
+  );
+  assert.ok(
+    inertialDriftFromSun0 > shipOrbitR + 300,
+    `Expected inertial trajectory to drift away from sun(0), got dist ${inertialDriftFromSun0.toFixed(1)}`,
+  );
+
+  // Planet relative path is included and remains near planetOrbitR around sun(0).
+  assert.equal(prediction.systemRelative.bodyPaths.length, 1);
+  const plPath = prediction.systemRelative.bodyPaths[0];
+  assert.equal(plPath.bodyId, planet.id);
+  assert.ok(Math.abs(plPath.orbitRadius - planetOrbitR) < 1e-6);
+  for (const pt of plPath.points) {
+    const r = Math.hypot(pt.x - sun.position.x, pt.y - sun.position.y);
+    assert.ok(Math.abs(r - planetOrbitR) < 12, `Expected planet relative path near ${planetOrbitR}, got ${r.toFixed(2)}`);
+  }
+});
+
+test('predictShipTrajectory activates planetRelative SOI when orbiting close to a planet', () => {
+  const bhMass = 4_500_000;
+  const sunMass = 20_000;
+  const planetMass = 50;
+  const bh = makeBody('bh', 'black_hole', 0, 0, 0, 0, bhMass, 88);
+
+  const sunDist = 15_000;
+  const sunGalSpeed = circularSpeed(sunDist, bhMass, PHYSICS);
+  const sun = makeBody('sun-1', 'sun', sunDist, 0, 0, sunGalSpeed, sunMass, 24);
+  sun.name = 'Vega-10';
+  sun.systemName = 'Vega-10';
+
+  const planetOrbitR = 450;
+  const planetRelV = circularSpeed(planetOrbitR, sunMass, PHYSICS);
+  const planet = makeBody(
+    'pl-1',
+    'planet',
+    sunDist + planetOrbitR,
+    0,
+    0,
+    sunGalSpeed + planetRelV,
+    planetMass,
+    7,
+  );
+  planet.name = 'Vega-10 II';
+  planet.systemName = 'Vega-10';
+
+  const shipPlanetR = 28;
+  const shipPlanetV = circularSpeed(shipPlanetR, planetMass, PHYSICS);
+  const ship = {
+    position: { x: planet.position.x + shipPlanetR, y: planet.position.y },
+    velocity: { x: planet.velocity.x, y: planet.velocity.y + shipPlanetV },
+    radius: 5,
+  };
+
+  const prediction = predictShipTrajectory(ship, [bh, sun, planet], 3.0, PHYSICS, 0.35);
+
+  assert.ok(prediction.systemRelative !== null, 'Expected systemRelative to stay active');
+  assert.ok(prediction.planetRelative !== null, 'Expected planetRelative to activate near planet');
+  assert.equal(prediction.planetRelative.referenceBodyId, planet.id);
+
+  let maxPlErr = 0;
+  for (const pt of prediction.planetRelative.points) {
+    const r = Math.hypot(pt.x - planet.position.x, pt.y - planet.position.y);
+    maxPlErr = Math.max(maxPlErr, Math.abs(r - shipPlanetR));
+  }
+  assert.ok(
+    maxPlErr < 6,
+    `Expected planet-relative orbit near radius ${shipPlanetR}, max error was ${maxPlErr.toFixed(2)}`,
+  );
+});
+
+test('predictShipTrajectory leaves relative trajectories null in deep galactic space', () => {
+  const bh = makeBody('bh', 'black_hole', 0, 0, 0, 0, 4_500_000, 88);
+  const sun = makeBody('sun-1', 'sun', 14_000, 0, 0, 500, 20_000, 24);
+  const ship = {
+    position: { x: -12_000, y: 0 },
+    velocity: { x: 0, y: -500 },
+    radius: 5,
+  };
+
+  const prediction = predictShipTrajectory(ship, [bh, sun], 5.0, PHYSICS, 0.35);
+  assert.equal(prediction.systemRelative, null);
+  assert.equal(prediction.planetRelative, null);
+});
+
+test('predictShipTrajectory maps moving-sun collision point onto sun current surface in relative frame', () => {
+  const sun = makeBody('sun-1', 'sun', 240, 0, 0, 600, 18_000, 25);
+  const ship = {
+    position: { x: 0, y: 0 },
+    velocity: { x: 240, y: 600 },
+    radius: 5,
+  };
+
+  const prediction = predictShipTrajectory(ship, [sun], 3.0, PHYSICS, 1.0);
+  assert.ok(prediction.collision !== null, 'Expected collision with moving sun');
+  assert.ok(prediction.systemRelative !== null, 'Expected systemRelative trajectory');
+  assert.ok(prediction.systemRelative.collisionPoint !== null, 'Expected relative collision point');
+
+  const relDist = Math.hypot(
+    prediction.systemRelative.collisionPoint.x - sun.position.x,
+    prediction.systemRelative.collisionPoint.y - sun.position.y,
+  );
+  const contactR = ship.radius + sun.radius;
+  assert.ok(
+    relDist <= contactR + 2 && relDist >= contactR - 12,
+    `Expected relative collision point on sun surface (~${contactR}), got ${relDist.toFixed(2)}`,
+  );
+});
