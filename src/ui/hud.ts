@@ -5,6 +5,7 @@ import type { CelestialBody } from '../simulation/body';
 import type { PredictedCollision } from '../simulation/prediction';
 import { queryRequired, setTextIfChanged, setWidthIfChanged } from './dom';
 import { formatInt, formatMultiplier } from './format';
+import { isFullscreenActive, isFullscreenSupported, toggleFullscreen } from './fullscreen';
 import { HudActionBars } from './hud/actionBars';
 import { HudOverlays } from './hud/overlays';
 
@@ -43,6 +44,7 @@ export class HudController {
   private readonly toggleBtn: HTMLButtonElement;
   private readonly modeBadgeBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly fullscreenBtn: HTMLButtonElement;
   private readonly perfBtn: HTMLButtonElement;
   private readonly collapseBtn: HTMLButtonElement;
 
@@ -92,6 +94,7 @@ export class HudController {
           <button id="btn-mode-badge" class="mode-badge" type="button">SURVIE [I]</button>
           <button id="btn-perf" class="mute-btn perf-toggle-btn" type="button" title="Performances [F3]" aria-pressed="false">📊</button>
           <button id="btn-mute" class="mute-btn" type="button" title="Audio [M]">🔊</button>
+          <button id="btn-fullscreen" class="mute-btn fullscreen-btn hidden" type="button" title="Plein écran" aria-label="Plein écran" aria-pressed="false">⛶</button>
           <button id="btn-hud-collapse" class="mute-btn hud-collapse-btn" type="button" title="Afficher / Masquer les détails" aria-expanded="true">▾</button>
         </div>
       </div>
@@ -208,6 +211,7 @@ export class HudController {
     this.modeBadgeBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mode-badge');
     this.perfBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-perf');
     this.muteBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mute');
+    this.fullscreenBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-fullscreen');
     this.collapseBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-hud-collapse');
     this.debrisValEl = queryRequired<HTMLSpanElement>(this.panelEl, '#hud-debris');
     this.scoreValEl = queryRequired<HTMLSpanElement>(this.panelEl, '#hud-score');
@@ -276,6 +280,17 @@ export class HudController {
       this.setMuted(muted);
       this.muteBtn.blur();
     });
+    if (isFullscreenSupported()) {
+      this.fullscreenBtn.classList.remove('hidden');
+      const syncFullscreenUi = () => this.setFullscreenActive(isFullscreenActive());
+      syncFullscreenUi();
+      this.fullscreenBtn.addEventListener('click', () => {
+        void toggleFullscreen().then(() => syncFullscreenUi());
+        this.fullscreenBtn.blur();
+      });
+      document.addEventListener('fullscreenchange', syncFullscreenUi);
+      document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
+    }
     this.collapseBtn.addEventListener('click', () => {
       this.setCollapsed(!this.panelEl.classList.contains('is-collapsed'));
       this.collapseBtn.blur();
@@ -324,6 +339,13 @@ export class HudController {
   public setMuted(muted: boolean): void {
     setTextIfChanged(this.muteBtn, muted ? '🔇' : '🔊');
     this.muteBtn.classList.toggle('is-muted', muted);
+  }
+
+  public setFullscreenActive(active: boolean): void {
+    setTextIfChanged(this.fullscreenBtn, active ? '🡼' : '⛶');
+    this.fullscreenBtn.classList.toggle('is-active', active);
+    this.fullscreenBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    this.fullscreenBtn.title = active ? 'Quitter le plein écran' : 'Plein écran';
   }
 
   public setPerfVisible(visible: boolean): void {
