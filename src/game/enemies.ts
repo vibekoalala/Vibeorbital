@@ -86,6 +86,7 @@ export function createEnemy(
     sniperAimAngle: 0,
     minionSpawnCooldown: type === 'boss' ? ENEMY_BALANCE.spawning.bossMinionSpawnInterval : 999,
     slowTimer: 0,
+    sensorClarity: 0,
     alerted: role === 'pursuer',
     alertRadius,
     evadeBodyId: null,
@@ -98,6 +99,32 @@ export function createEnemy(
     fleeTimer: 0,
     strafePhase: Math.random() * Math.PI * 2,
   };
+}
+
+/**
+ * Calcule la vitesse de résolution capteur (en s⁻¹) d'un ennemi en fonction de sa distance au joueur.
+ * Plus l'ennemi s'approche, plus il devient net rapidement ; même loin (<= maxScanDistance),
+ * il finit par devenir net plus lentement.
+ */
+export function computeEnemySensorResolveRate(distToPlayer: number): number {
+  const det = ENEMY_BALANCE.detection;
+  if (distToPlayer > det.maxScanDistance) return 0;
+  if (distToPlayer <= det.sharpDistance) return det.nearResolveRate;
+  if (distToPlayer >= det.farDistance) return det.farResolveRate;
+  const t = (distToPlayer - det.sharpDistance) / (det.farDistance - det.sharpDistance);
+  // Courbe quadratique : l'approche accélère nettement la résolution
+  const proximity = (1 - t) * (1 - t);
+  return det.farResolveRate + (det.nearResolveRate - det.farResolveRate) * proximity;
+}
+
+/**
+ * Fait progresser la netteté capteur (`sensorClarity` dans [0, 1]) d'un ennemi.
+ */
+export function updateEnemySensorClarity(enemy: Enemy, distToPlayer: number, dt: number): void {
+  if (enemy.sensorClarity >= 1 || dt <= 0) return;
+  const rate = computeEnemySensorResolveRate(distToPlayer);
+  if (rate <= 0) return;
+  enemy.sensorClarity = Math.min(1, enemy.sensorClarity + rate * dt);
 }
 
 export function configureSpawnedEnemy(
@@ -736,6 +763,8 @@ export function stepEnemies(
     const toPx = player.position.x - e.position.x;
     const toPy = player.position.y - e.position.y;
     const distToPlayer = Math.hypot(toPx, toPy);
+
+    updateEnemySensorClarity(e, distToPlayer, dt);
 
     // Despawn very distant pursuers.
     if (e.role === 'pursuer' && !e.isContractTarget && distToPlayer > PURSUER_DESPAWN_DIST) {

@@ -1,3 +1,4 @@
+import { ENEMY_BALANCE } from '../game/enemyConfig';
 import type { CustomWaypoint, GameState } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
 
@@ -8,7 +9,9 @@ export interface MinimapCallbacks {
 type MinimapMode = 'local' | 'galaxy';
 
 const MINIMAP_SIZE = 196;
-const LOCAL_RANGE = 3200;
+/** Portée du radar local (u) : strictement inférieure à la distance de netteté capteur (`sharpDistance`). */
+export const MINIMAP_LOCAL_RANGE = 1100;
+const LOCAL_RANGE = MINIMAP_LOCAL_RANGE;
 const GALAXY_RANGE = 30000;
 const WAYPOINT_CLEAR_RADIUS_PX = 12;
 
@@ -272,13 +275,25 @@ export class MinimapController {
     }
 
     // Enemies
+    const detailThreshold = ENEMY_BALANCE.detection.detailRevealThreshold;
     for (let i = 0; i < game.enemies.length; i++) {
       const enemy = game.enemies[i];
       const mx = toMinimapX(enemy.position.x);
       const my = toMinimapY(enemy.position.y);
       if (mx < -6 || mx > MINIMAP_SIZE + 6 || my < -6 || my > MINIMAP_SIZE + 6) continue;
 
-      if (enemy.type === 'boss') {
+      if (enemy.sensorClarity < detailThreshold) {
+        const echoR = Math.max(2.2, Math.min(5.5, enemy.radius * 0.22 + 1.6));
+        ctx.fillStyle = 'rgba(255, 140, 66, 0.24)';
+        ctx.beginPath();
+        ctx.arc(mx, my, echoR * 1.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 140, 66, 0.55)';
+        ctx.beginPath();
+        ctx.arc(mx, my, echoR * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (enemy.type === 'boss') {
         const r = (this.mode === 'local' ? 4.0 : 3.4) + pulse * 1.3;
         ctx.fillStyle = 'rgba(199, 125, 255, 0.28)';
         ctx.beginPath();

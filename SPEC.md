@@ -114,7 +114,8 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
 ### 5.2 Ennemis, Élites & Niveau de menace ([enemyConfig.ts](src/game/enemyConfig.ts))
 - L'ensemble des paramètres de configuration et d'équilibrage des ennemis (avec unités explicites) est isolé dans [`src/game/enemyConfig.ts`](src/game/enemyConfig.ts) :
   - `ENEMY_ORDER`, `ENEMY_SPECS` et `ELITE_AFFIXES` : caractéristiques individuelles de chaque classe (PV, rayon, propulsion, vitesse max, distance d'engagement, dégâts de collision et de tir, cadence, portée, récompenses XP/score/débris) ;
-  - `ENEMY_BALANCE` : paramètres globaux regroupés par domaine (`limits`, `elites`, `scaling`, `spawning`, `aggro`, `combat`, `navigation`, `dodge`).
+  - `ENEMY_BALANCE` : paramètres globaux regroupés par domaine (`limits`, `elites`, `scaling`, `spawning`, `detection`, `aggro`, `combat`, `navigation`, `dodge`).
+- **Apparition progressive par résolution capteur (`sensorClarity`)** : tout ennemi apparaît initialement sous forme d'une **tache radar floue neutre** (halos concentriques ambre-orangé proportionnels à sa taille ; une flottille serrée de chasseurs fusionne ainsi naturellement en une grosse signature diffuse). Sa netteté (`sensorClarity` dans `[0, 1]`) progresse d'autant plus vite qu'il s'approche du joueur (très rapidement sous `sharpDistance = 1 250 u`, plus lentement jusqu'à `maxScanDistance = 3 200 u`). Tant qu'il n'est pas identifié, sa coque, sa couleur réelle, sa barre de PV, son aura d'élite, son laser de sniper et ses chevrons de bord d'écran restent masqués. Toutes les portées d'armes ennemies (`<= 680 u`) et le radar local (`1 100 u`) sont inférieurs à `sharpDistance`.
 - **6 classes d'ennemis** (`EnemyType`) :
   1. **Essaimeur** (`swarmer`) — assaut rapide en nuée qui poursuit et encercle le joueur avec des tirs légers (faible cadence `3.2 s`, faibles dégâts `3 PV`, portée `340 u`) ;
   2. **Intercepteur** (`interceptor`) — chasseur maniable ;
@@ -237,7 +238,7 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
 
 ## 10. Interface, Minimap, Secousses & Textes flottants
 
-- **Minimap interactive** (`.minimap-card`, haut-droite) : bascule entre mode **Radar** local et vue **Galaxie** complète, avec possibilité de placer ou effacer un **Waypoint personnalisé** (`CustomWaypoint`) directement au clic sur le canvas de la minimap.
+- **Minimap interactive** (`.minimap-card`, haut-droite) : bascule entre mode **Radar** local (`1 100 u`, inférieur à la distance de netteté capteur `1 250 u`, affichant un écho diffus neutre pour tout contact encore non résolu) et vue **Galaxie** complète, avec possibilité de placer ou effacer un **Waypoint personnalisé** (`CustomWaypoint`) directement au clic sur le canvas de la minimap.
 - **Textes flottants en monde** (`.floating-text-layer` / `.floating-world-text`) : retours visuels immédiats pour les dégâts, collectes de débris, frondes gravitationnelles, contrats et bonus.
 - **Secousse caméra** (`pendingShake`) : déclenchée lors des explosions, tirs lourds, impacts, supernovas et sauts Hyperdrive.
 - **Fond stellaire & parallaxe adaptative au zoom** (`StarfieldController`, [starfield.ts](src/render/starfield.ts)) :

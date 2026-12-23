@@ -313,6 +313,26 @@ export const ENEMY_BALANCE = {
     bossMinionLaunchSpeed: 65,
   },
 
+  /** Résolution progressive des capteurs (tache radar floue -> vaisseau net) */
+  detection: {
+    /** Distance en dessous de laquelle l'ennemi devient net très rapidement (u ; > portée armes et > radar local). */
+    sharpDistance: 1_250,
+    /** Distance à partir de laquelle la résolution atteint sa vitesse minimale (u). */
+    farDistance: 2_600,
+    /** Distance maximale à laquelle les capteurs commencent à analyser un contact (u). */
+    maxScanDistance: 3_200,
+    /** Vitesse de résolution capteur à/sous sharpDistance (s⁻¹ ; ~0.45 s de 0 à 1). */
+    nearResolveRate: 2.2,
+    /** Vitesse minimale de résolution capteur à longue distance (s⁻¹ ; ~11 s de 0 à 1). */
+    farResolveRate: 0.09,
+    /** Seuil de netteté à partir duquel la silhouette réelle du vaisseau commence à apparaître ([0..1]). */
+    hullRevealThreshold: 0.35,
+    /** Seuil de netteté à partir duquel les détails tactiques (PV, affixe élite, laser, chevrons) apparaissent ([0..1]). */
+    detailRevealThreshold: 0.65,
+    /** Couleur neutre de la signature radar floue avant identification (0xRRGGBB). */
+    neutralSignatureColor: 0xff8c42,
+  },
+
   /** Détection, poursuite et désengagement (aggro) */
   aggro: {
     /** Rayon d'alerte par défaut d'un ennemi (u). */

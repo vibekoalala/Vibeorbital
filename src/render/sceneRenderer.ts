@@ -1,5 +1,5 @@
 import { Container, Graphics, type Application } from 'pixi.js';
-import { SNIPER_CHARGE_DURATION } from '../game/enemies';
+import { ENEMY_BALANCE, SNIPER_CHARGE_DURATION } from '../game/enemies';
 import type { Enemy, GameState, PlayerShip, Station } from '../game/types';
 import type { CelestialBody } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
@@ -1110,12 +1110,16 @@ export class SceneRenderer {
     alpha: number,
   ): void {
     const strokeW = Math.max(1.2 / zoom, 1.0);
+    const det = ENEMY_BALANCE.detection;
 
     for (let i = 0; i < game.enemies.length; i++) {
       const e = game.enemies[i];
       const x = lerp(e.prevPosition.x, e.position.x, alpha);
       const y = lerp(e.prevPosition.y, e.position.y, alpha);
-      const cullMargin = e.type === 'boss' ? 200 : e.type === 'sniper' ? 140 : 60;
+      const cullMargin = Math.max(
+        e.type === 'boss' ? 220 : e.type === 'sniper' ? 160 : 90,
+        e.radius * 5.5,
+      );
       if (
         x < bounds.minX - cullMargin ||
         x > bounds.maxX + cullMargin ||
@@ -1126,6 +1130,37 @@ export class SceneRenderer {
       }
 
       const r = Math.max(e.radius, 4.0 / zoom);
+      const clarity = clamp(e.sensorClarity, 0, 1);
+      const blur = 1 - clarity;
+
+      // Progressive neutral radar blur: overlapping blobs from a tight flotilla
+      // naturally merge into a single large amorphous signature before resolving.
+      if (blur > 0.02) {
+        const pulse = 1 + 0.05 * Math.sin(this.animTime * 4.2 + i * 1.7);
+        const blobR = r * (1.25 + 3.4 * blur) * pulse;
+        const sigColor = det.neutralSignatureColor;
+        g.circle(x, y, blobR).fill({ color: sigColor, alpha: 0.05 * blur });
+        g.circle(x, y, blobR * 0.78).fill({ color: sigColor, alpha: 0.08 * blur });
+        g.circle(x, y, blobR * 0.56).fill({ color: sigColor, alpha: 0.12 * blur });
+        g.circle(x, y, blobR * 0.36).fill({ color: sigColor, alpha: 0.17 * blur });
+        g.circle(x, y, blobR * 0.19).fill({ color: sigColor, alpha: 0.24 * blur });
+      }
+
+      const hullAlpha = clamp(
+        (clarity - det.hullRevealThreshold) / (1 - det.hullRevealThreshold),
+        0,
+        1,
+      );
+      if (hullAlpha <= 0.01) {
+        continue;
+      }
+
+      const detailAlpha = clamp(
+        (clarity - det.detailRevealThreshold) / (1 - det.detailRevealThreshold),
+        0,
+        1,
+      );
+
       const c = Math.cos(e.angle);
       const s = Math.sin(e.angle);
       const fill = e.hitFlashTimer > 0 ? 0xffffff : e.color;
@@ -1135,11 +1170,11 @@ export class SceneRenderer {
         y + (lx * s + ly * c) * r,
       ];
 
-      if (e.type === 'sniper' && e.sniperChargeTimer > 0) {
+      if (e.type === 'sniper' && e.sniperChargeTimer > 0 && detailAlpha > 0.01) {
         const nose = toWorld(1.55, 0);
         const chargeProgress = clamp(1 - e.sniperChargeTimer / SNIPER_CHARGE_DURATION, 0, 1);
         const flicker = 0.7 + 0.3 * Math.sin(this.animTime * 28);
-        const sightAlpha = (0.18 + 0.75 * chargeProgress) * flicker;
+        const sightAlpha = (0.18 + 0.75 * chargeProgress) * flicker * detailAlpha;
         const endX = nose[0] + Math.cos(e.sniperAimAngle) * 680;
         const endY = nose[1] + Math.sin(e.sniperAimAngle) * 680;
         g.moveTo(nose[0], nose[1]).lineTo(endX, endY).stroke({
@@ -1159,8 +1194,8 @@ export class SceneRenderer {
           .lineTo(p2[0], p2[1])
           .lineTo(p3[0], p3[1])
           .closePath()
-          .fill({ color: fill })
-          .stroke({ width: strokeW * 0.7, color: 0xffffff, alpha: 0.45 });
+          .fill({ color: fill, alpha: hullAlpha })
+          .stroke({ width: strokeW * 0.7, color: 0xffffff, alpha: 0.45 * hullAlpha });
       } else if (e.type === 'interceptor') {
         const p0 = toWorld(1.3, 0);
         const p1 = toWorld(0.1, 0.95);
@@ -1175,8 +1210,8 @@ export class SceneRenderer {
           .lineTo(p4[0], p4[1])
           .lineTo(p5[0], p5[1])
           .closePath()
-          .fill({ color: fill })
-          .stroke({ width: strokeW * 0.8, color: 0xffe5b4, alpha: 0.65 });
+          .fill({ color: fill, alpha: hullAlpha })
+          .stroke({ width: strokeW * 0.8, color: 0xffe5b4, alpha: 0.65 * hullAlpha });
       } else if (e.type === 'sniper') {
         // Magenta needle-wing interceptor
         const pts: Array<[number, number]> = [
@@ -1192,10 +1227,10 @@ export class SceneRenderer {
         g.moveTo(pts[0][0], pts[0][1]);
         for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0], pts[k][1]);
         g.closePath()
-          .fill({ color: fill })
-          .stroke({ width: strokeW * 0.9, color: 0xff85c0, alpha: 0.85 });
+          .fill({ color: fill, alpha: hullAlpha })
+          .stroke({ width: strokeW * 0.9, color: 0xff85c0, alpha: 0.85 * hullAlpha });
         const core = toWorld(0.15, 0);
-        g.circle(core[0], core[1], r * 0.24).fill({ color: 0xff2a85, alpha: 0.95 });
+        g.circle(core[0], core[1], r * 0.24).fill({ color: 0xff2a85, alpha: 0.95 * hullAlpha });
       } else if (e.type === 'gunship') {
         const sides = 6;
         for (let k = 0; k < sides; k++) {
@@ -1205,10 +1240,10 @@ export class SceneRenderer {
           else g.lineTo(pt[0], pt[1]);
         }
         g.closePath()
-          .fill({ color: fill })
-          .stroke({ width: strokeW, color: 0x1a1a2e, alpha: 0.85 });
+          .fill({ color: fill, alpha: hullAlpha })
+          .stroke({ width: strokeW, color: 0x1a1a2e, alpha: 0.85 * hullAlpha });
         const core = toWorld(0.35, 0);
-        g.circle(core[0], core[1], r * 0.35).fill({ color: 0xff4d6d, alpha: 0.9 });
+        g.circle(core[0], core[1], r * 0.35).fill({ color: 0xff4d6d, alpha: 0.9 * hullAlpha });
       } else if (e.type === 'boss') {
         // Large multi-wing capital dreadnought with glowing violet/gold reactor cores and outer crest
         const crestPts: Array<[number, number]> = [
@@ -1229,17 +1264,23 @@ export class SceneRenderer {
         g.moveTo(crestPts[0][0], crestPts[0][1]);
         for (let k = 1; k < crestPts.length; k++) g.lineTo(crestPts[k][0], crestPts[k][1]);
         g.closePath()
-          .fill({ color: fill })
-          .stroke({ width: strokeW * 1.5, color: 0xffd166, alpha: 0.9 });
+          .fill({ color: fill, alpha: hullAlpha })
+          .stroke({ width: strokeW * 1.5, color: 0xffd166, alpha: 0.9 * hullAlpha });
 
         const coreMain = toWorld(0.2, 0);
         const coreWingL = toWorld(-0.32, -0.72);
         const coreWingR = toWorld(-0.32, 0.72);
         g.circle(coreMain[0], coreMain[1], r * 0.34)
-          .fill({ color: 0x9d4edd, alpha: 0.95 })
-          .stroke({ width: strokeW, color: 0xffd166, alpha: 0.9 });
-        g.circle(coreWingL[0], coreWingL[1], r * 0.2).fill({ color: 0xffd166, alpha: 0.92 });
-        g.circle(coreWingR[0], coreWingR[1], r * 0.2).fill({ color: 0xffd166, alpha: 0.92 });
+          .fill({ color: 0x9d4edd, alpha: 0.95 * hullAlpha })
+          .stroke({ width: strokeW, color: 0xffd166, alpha: 0.9 * hullAlpha });
+        g.circle(coreWingL[0], coreWingL[1], r * 0.2).fill({
+          color: 0xffd166,
+          alpha: 0.92 * hullAlpha,
+        });
+        g.circle(coreWingR[0], coreWingR[1], r * 0.2).fill({
+          color: 0xffd166,
+          alpha: 0.92 * hullAlpha,
+        });
       } else {
         // Dreadnought capital hull
         const pts: Array<[number, number]> = [
@@ -1255,10 +1296,14 @@ export class SceneRenderer {
         g.moveTo(pts[0][0], pts[0][1]);
         for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0], pts[k][1]);
         g.closePath()
-          .fill({ color: fill })
-          .stroke({ width: strokeW * 1.2, color: 0xffd166, alpha: 0.78 });
+          .fill({ color: fill, alpha: hullAlpha })
+          .stroke({ width: strokeW * 1.2, color: 0xffd166, alpha: 0.78 * hullAlpha });
         const bridge = toWorld(0.2, 0);
-        g.circle(bridge[0], bridge[1], r * 0.32).fill({ color: 0x240014, alpha: 0.9 });
+        g.circle(bridge[0], bridge[1], r * 0.32).fill({ color: 0x240014, alpha: 0.9 * hullAlpha });
+      }
+
+      if (detailAlpha <= 0.01) {
+        continue;
       }
 
       if (e.eliteAffix === 'berserk') {
@@ -1267,7 +1312,7 @@ export class SceneRenderer {
         g.circle(x, y, ringR).stroke({
           width: strokeW * 1.35,
           color: 0xff2a54,
-          alpha: 0.85,
+          alpha: 0.85 * detailAlpha,
         });
         const rot = this.animTime * 2.2 + i;
         for (let k = 0; k < 4; k++) {
@@ -1275,25 +1320,25 @@ export class SceneRenderer {
           g.moveTo(x + Math.cos(a) * ringR * 0.95, y + Math.sin(a) * ringR * 0.95)
             .lineTo(x + Math.cos(a) * ringR * 1.28, y + Math.sin(a) * ringR * 1.28);
         }
-        g.stroke({ width: strokeW * 1.2, color: 0xff2a54, alpha: 0.9 });
+        g.stroke({ width: strokeW * 1.2, color: 0xff2a54, alpha: 0.9 * detailAlpha });
       } else if (e.eliteAffix === 'shielded') {
         const pulse = 1.42 + Math.sin(this.animTime * 5 + i) * 0.05;
         g.circle(x, y, r * pulse).stroke({
           width: strokeW * 1.25,
           color: 0xffd166,
-          alpha: 0.85,
+          alpha: 0.85 * detailAlpha,
         });
         g.circle(x, y, r * (pulse + 0.18)).stroke({
           width: strokeW * 0.95,
           color: 0x56cfe1,
-          alpha: 0.72,
+          alpha: 0.72 * detailAlpha,
         });
       } else if (e.eliteAffix === 'splitter') {
         const pulse = 1.44 + Math.sin(this.animTime * 7 + i) * 0.07;
         g.circle(x, y, r * pulse).stroke({
           width: strokeW * 1.25,
           color: 0x80ff72,
-          alpha: 0.85,
+          alpha: 0.85 * detailAlpha,
         });
       }
 
@@ -1302,7 +1347,7 @@ export class SceneRenderer {
         g.circle(x, y, r * frostPulse).stroke({
           width: strokeW * 1.15,
           color: 0x90e0ef,
-          alpha: 0.82,
+          alpha: 0.82 * detailAlpha,
         });
       }
 
@@ -1311,7 +1356,7 @@ export class SceneRenderer {
         g.circle(x, y, r * stunPulse).stroke({
           width: strokeW * 1.25,
           color: 0x00f5d4,
-          alpha: 0.85,
+          alpha: 0.85 * detailAlpha,
         });
       }
 
@@ -1323,10 +1368,10 @@ export class SceneRenderer {
         const by = y - r - 6 / zoom - bh;
         const ratio = clamp(e.hp / e.maxHp, 0, 1);
 
-        g.rect(bx, by, bw, bh).fill({ color: 0x090d1a, alpha: 0.8 });
+        g.rect(bx, by, bw, bh).fill({ color: 0x090d1a, alpha: 0.8 * detailAlpha });
         g.rect(bx, by, bw * ratio, bh).fill({
           color: ratio > 0.5 ? 0x80ff72 : ratio > 0.25 ? 0xffbe55 : 0xff4d4d,
-          alpha: 0.95,
+          alpha: 0.95 * detailAlpha,
         });
       }
     }
@@ -1836,6 +1881,7 @@ export class SceneRenderer {
     slots.length = 0;
     for (let i = 0; i < game.enemies.length; i++) {
       const e = game.enemies[i];
+      if (e.sensorClarity < ENEMY_BALANCE.detection.detailRevealThreshold) continue;
       const dx = e.position.x - p.position.x;
       const dy = e.position.y - p.position.y;
       const dSq = dx * dx + dy * dy;

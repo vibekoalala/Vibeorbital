@@ -381,6 +381,8 @@ export interface Enemy {
   isContractTarget?: boolean;
   eliteAffix?: EliteAffix;
   slowTimer: number;
+  /** Progression de résolution capteur [0..1] (0 = tache radar floue neutre, 1 = vaisseau net). */
+  sensorClarity: number;
   alerted: boolean;
   alertRadius: number;
   evadeBodyId: string | null;

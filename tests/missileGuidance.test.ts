@@ -55,6 +55,7 @@ function makeEnemy(overrides: Partial<Enemy> = {}): Enemy {
     sniperAimAngle: 0,
     minionSpawnCooldown: 0,
     slowTimer: 0,
+    sensorClarity: 1,
     alerted: true,
     alertRadius: 400,
     evadeBodyId: null,
