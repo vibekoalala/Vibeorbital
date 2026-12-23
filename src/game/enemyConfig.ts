@@ -223,8 +223,6 @@ export const ENEMY_BALANCE = {
     pursuerDespawnDist: 4_500,
     /** Distance au joueur au-delà de laquelle un poursuivant désengagé despawn (u). */
     disengagedPursuerDespawnDist: 2_800,
-    /** Rayon de vérification d'autres poursuivants avant d'afficher « Patrouille semée » (u). */
-    disengagedAlertCheckRadius: 2_000,
   },
 
   /** Multiplicateurs et comportements des ennemis Élites */

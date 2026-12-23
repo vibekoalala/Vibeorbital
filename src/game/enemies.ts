@@ -27,7 +27,6 @@ import {
   computeProjectileDodge,
   hasClearLineOfFire,
 } from './enemyNavigation';
-import { pushAlert } from './feedback';
 import { enforceProjectileCap } from './projectileUtils';
 import { applyDamageToPlayer } from './ship';
 import type { Enemy, GameState, Projectile } from './types';
@@ -105,7 +104,6 @@ export function stepEnemies(
 
   const enemies = state.enemies;
   const initialCount = enemies.length;
-  let anyPursuerDisengaged = false;
 
   for (let i = 0; i < initialCount; i++) {
     const e = enemies[i];
@@ -209,7 +207,6 @@ export function stepEnemies(
           if (e.fleeTimer >= aggroCfg.pursuerFleeDuration) {
             e.alerted = false;
             e.fleeTimer = 0;
-            anyPursuerDisengaged = true;
           }
         } else {
           e.fleeTimer = Math.max(0, (e.fleeTimer ?? 0) - dt * aggroCfg.fleeTimerDecayRate);
@@ -605,21 +602,4 @@ export function stepEnemies(
     }
   }
   enemies.length = writeIdx;
-
-  if (anyPursuerDisengaged) {
-    let stillPursued = false;
-    for (let i = 0; i < enemies.length; i++) {
-      const other = enemies[i];
-      if (other.role === 'pursuer' && other.alerted) {
-        const d = Math.hypot(player.position.x - other.position.x, player.position.y - other.position.y);
-        if (d < ENEMY_BALANCE.limits.disengagedAlertCheckRadius) {
-          stillPursued = true;
-          break;
-        }
-      }
-    }
-    if (!stillPursued) {
-      pushAlert(state, 'Patrouille semée !', 'info', 3.5);
-    }
-  }
 }
