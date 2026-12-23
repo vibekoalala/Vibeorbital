@@ -176,6 +176,38 @@ test('CameraState frameGalaxy, toggleGalaxyView, recenterOnShip, and snapToShip 
   assertClose(cam.zoom, 1.4);
 });
 
+test('CameraState zoomByFactor clamps zoom bounds, clears galaxy view, and ignores invalid factors', () => {
+  const cam = new CameraState();
+  cam.frameGalaxy(1200, 900);
+  assert.equal(cam.isInGalaxyView(), true);
+  cam.zoom = 1.0;
+
+  cam.zoomByFactor(1.5);
+  assertClose(cam.zoom, 1.5);
+  assert.equal(cam.isInGalaxyView(), false);
+
+  cam.zoomByFactor(0.5);
+  assertClose(cam.zoom, 0.75);
+
+  // Clamp bounds
+  cam.zoomByFactor(100);
+  assert.equal(cam.zoom, MAX_ZOOM);
+
+  cam.zoomByFactor(0.0001);
+  assert.equal(cam.zoom, MIN_ZOOM);
+
+  // Invalid factors are no-ops
+  cam.zoom = 1.2;
+  cam.zoomByFactor(0);
+  assertClose(cam.zoom, 1.2);
+  cam.zoomByFactor(-2);
+  assertClose(cam.zoom, 1.2);
+  cam.zoomByFactor(Number.NaN);
+  assertClose(cam.zoom, 1.2);
+  cam.zoomByFactor(Number.POSITIVE_INFINITY);
+  assertClose(cam.zoom, 1.2);
+});
+
 test('CameraState addShake and update produce deterministic shake offsets and exponential decay', () => {
   const camA = new CameraState(createSeededRng(777));
   const camB = new CameraState(createSeededRng(777));

@@ -505,11 +505,15 @@ export function stepPlayerShip(
   player.prevPosition.x = player.position.x;
   player.prevPosition.y = player.position.y;
 
-  // Orient ship toward cursor first so thrusters act relative to current heading.
-  const aimDx = controls.aimWorldX - player.position.x;
-  const aimDy = controls.aimWorldY - player.position.y;
-  if (aimDx * aimDx + aimDy * aimDy > 1e-6) {
-    player.angle = Math.atan2(aimDy, aimDx);
+  // Orient ship toward direct aim angle (e.g. touch aim stick) or cursor world position.
+  if (typeof controls.aimAngle === 'number' && Number.isFinite(controls.aimAngle)) {
+    player.angle = controls.aimAngle;
+  } else {
+    const aimDx = controls.aimWorldX - player.position.x;
+    const aimDy = controls.aimWorldY - player.position.y;
+    if (aimDx * aimDx + aimDy * aimDy > 1e-6) {
+      player.angle = Math.atan2(aimDy, aimDx);
+    }
   }
 
   const fwdX = Math.cos(player.angle);
@@ -517,20 +521,43 @@ export function stepPlayerShip(
   const rightX = -fwdY;
   const rightY = fwdX;
 
-  const localFwd = (controls.up ? 1 : 0) - (controls.down ? 1 : 0);
-  const localRight = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
+  const rawMoveWorldX = controls.moveWorldX;
+  const rawMoveWorldY = controls.moveWorldY;
+  const mwX =
+    typeof rawMoveWorldX === 'number' && Number.isFinite(rawMoveWorldX) ? rawMoveWorldX : 0;
+  const mwY =
+    typeof rawMoveWorldY === 'number' && Number.isFinite(rawMoveWorldY) ? rawMoveWorldY : 0;
+  const mwMag = Math.hypot(mwX, mwY);
 
-  let nf = localFwd;
-  let nr = localRight;
-  const hasThrust = nf !== 0 || nr !== 0;
-  if (hasThrust) {
-    const len = Math.hypot(nf, nr);
-    nf /= len;
-    nr /= len;
+  let nf = 0;
+  let nr = 0;
+  let tx = 0;
+  let ty = 0;
+  let hasThrust = false;
+
+  if (mwMag > 0) {
+    const scale = mwMag > 1 ? 1 / mwMag : 1;
+    tx = mwX * scale;
+    ty = mwY * scale;
+    nf = tx * fwdX + ty * fwdY;
+    nr = tx * rightX + ty * rightY;
+    hasThrust = true;
+  } else {
+    const localFwd = (controls.up ? 1 : 0) - (controls.down ? 1 : 0);
+    const localRight = (controls.right ? 1 : 0) - (controls.left ? 1 : 0);
+
+    nf = localFwd;
+    nr = localRight;
+    hasThrust = nf !== 0 || nr !== 0;
+    if (hasThrust) {
+      const len = Math.hypot(nf, nr);
+      nf /= len;
+      nr /= len;
+    }
+
+    tx = fwdX * nf + rightX * nr;
+    ty = fwdY * nf + rightY * nr;
   }
-
-  const tx = fwdX * nf + rightX * nr;
-  const ty = fwdY * nf + rightY * nr;
 
   const canBoost = player.invincible || player.overdriveTimer > 0 || player.energy > 4;
   const actuallyBoosting = hasThrust && controls.boost && canBoost;

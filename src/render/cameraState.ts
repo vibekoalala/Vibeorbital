@@ -88,6 +88,14 @@ export class CameraState {
     this.shakeIntensity = Math.min(28, this.shakeIntensity + Math.max(0, amount));
   }
 
+  public zoomByFactor(factor: number): void {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    const newZoom = clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    if (Math.abs(newZoom - this.zoom) < 1e-7) return;
+    this.isGalaxyView = false;
+    this.zoom = newZoom;
+  }
+
   public zoomAtScreenPoint(
     screenX: number,
     screenY: number,

@@ -600,7 +600,56 @@
   color: #ffb899;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-height: 520px) {
+  .shop-backdrop {
+    padding: max(6px, var(--safe-top)) max(6px, var(--safe-right)) max(6px, var(--safe-bottom)) max(6px, var(--safe-left));
+  }
+
+  .shop-card {
+    width: calc(100vw - 12px - var(--safe-left) - var(--safe-right));
+    height: calc(100dvh - 12px - var(--safe-top) - var(--safe-bottom));
+    max-height: 100dvh;
+    padding: 12px 14px;
+    gap: 10px;
+    border-radius: 12px;
+  }
+
+  .shop-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+
+  .shop-title {
+    font-size: 16px;
+  }
+
+  .shop-header-right {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .shop-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 8px;
+    scrollbar-width: none;
+  }
+
+  .shop-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shop-tab-btn {
+    flex: 0 0 auto;
+    min-height: 40px;
+    white-space: nowrap;
+  }
+
+  .shop-tab-panel {
+    -webkit-overflow-scrolling: touch;
+  }
+
   .contracts-layout {
     grid-template-columns: 1fr;
     overflow-y: auto;
@@ -613,11 +662,27 @@
   .shop-galaxy-col {
     order: -1;
     justify-self: center;
+    width: 100%;
+    max-width: 280px;
   }
-}
 
-@media (max-width: 860px) {
+  .shop-galaxy-canvas {
+    max-width: 100%;
+    width: min(210px, 56vw);
+    height: auto;
+  }
+
   .shop-grid {
     grid-template-columns: 1fr;
+  }
+
+  .market-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .shop-btn,
+  .shop-undock-btn,
+  .shop-extract-btn {
+    min-height: 38px;
   }
 }

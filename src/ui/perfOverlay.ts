@@ -140,9 +140,9 @@ export class PerfOverlayController {
           <span>Tirs <strong data-role="ent-proj">0</strong></span>
           <span>Débris/Ast. <strong data-role="ent-debris">0</strong></span>
         </div>
-        <div class="perf-row perf-ram-row" data-role="ram-row" hidden>
+        <div class="perf-row perf-ram-row" data-role="ram-row">
           <span class="perf-label">RAM</span>
-          <span class="perf-value" data-role="ram-val">0 Mo</span>
+          <span class="perf-value" data-role="ram-val">N/A (non supporté)</span>
         </div>
       </div>
     `;
@@ -243,11 +243,13 @@ export class PerfOverlayController {
     this.entitiesProjEl.textContent = `${snapshot.entities.projectiles}`;
     this.entitiesDebrisEl.textContent = `${snapshot.entities.debris}/${snapshot.entities.asteroids}`;
 
+    this.ramRowEl.hidden = false;
     if (snapshot.memoryUsedMb !== null) {
-      this.ramRowEl.hidden = false;
       this.ramValEl.textContent = `${snapshot.memoryUsedMb.toFixed(0)} Mo`;
+      this.ramValEl.style.opacity = '';
     } else {
-      this.ramRowEl.hidden = true;
+      this.ramValEl.textContent = 'N/A (non supporté)';
+      this.ramValEl.style.opacity = '0.6';
     }
 
     this.drawSparkline(

@@ -6,7 +6,9 @@ import { SoundEngine } from './audio/soundEngine';
 import type { VisualEffectEvent } from './core/effects';
 import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/abilities';
 import {
+  getEmpStats,
   getTrajectoryPredictionDuration,
+  getWarpStats,
   hasSolarTrajectoryPrediction,
   WEAPON_ORDER,
 } from './game/catalog';
@@ -64,10 +66,12 @@ import { GameOverModalController } from './ui/gameOverModal';
 import { HomeModalController } from './ui/homeModal';
 import { HudController } from './ui/hud';
 import { MinimapController } from './ui/minimap';
-import { PerfMonitor } from './perf/perfMonitor';
+import { PerfMonitor, readMemoryUsedMb } from './perf/perfMonitor';
 import { PerfOverlayController } from './ui/perfOverlay';
 import { PerkModalController } from './ui/perkModal';
 import { ShopModalController } from './ui/shopModal';
+import { isTouchDevice, TouchControlsController } from './ui/touchControls';
+import { evaluateDocking } from './game/stations';
 
 const FIXED_DT = 1 / 120;
 const PHYSICS_TIME_SCALE = 0.35;
@@ -77,16 +81,6 @@ const RESPAWN_DELAY_SECONDS = 4.0;
 const HUD_STATS_INTERVAL_SEC = 0.2;
 const PERF_OVERLAY_INTERVAL_SEC = 0.2;
 
-function readMemoryUsedMb(): number | null {
-  const perfWithMemory = performance as Performance & {
-    memory?: { usedJSHeapSize: number };
-  };
-  const usedBytes = perfWithMemory.memory?.usedJSHeapSize;
-  return typeof usedBytes === 'number' && Number.isFinite(usedBytes)
-    ? usedBytes / (1024 * 1024)
-    : null;
-}
-
 function rollNextSystemMargin(): number {
   return 8 + Math.floor(Math.random() * 4);
 }
@@ -95,12 +89,13 @@ async function main(): Promise<void> {
   const container = document.getElementById('app');
   if (!container) return;
 
+  const touchDevice = isTouchDevice();
   const app = new Application();
   await app.init({
     background: '#04060d',
     resizeTo: window,
     antialias: true,
-    resolution: Math.min(window.devicePixelRatio || 1, 2),
+    resolution: Math.min(window.devicePixelRatio || 1, touchDevice ? 1.5 : 2),
     autoDensity: true,
   });
   container.appendChild(app.canvas);
@@ -143,6 +138,7 @@ async function main(): Promise<void> {
   let homeModal: HomeModalController;
   let perkModal: PerkModalController;
   let input: InputController;
+  let touchControls: TouchControlsController;
   const perfMonitor = new PerfMonitor();
   const perfOverlay = new PerfOverlayController();
 
@@ -494,6 +490,35 @@ async function main(): Promise<void> {
 
   // Unlock Web Audio on first user interaction
   window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
+  window.addEventListener('touchstart', () => sound.unlock(), { passive: true });
+
+  touchControls = new TouchControlsController({
+    onWarpDash: handleWarpDash,
+    onEmpNova: handleEmpNova,
+    onDockClick: tryDockOrUndock,
+    onZoomIn: () => camera.zoomByFactor(1.25),
+    onZoomOut: () => camera.zoomByFactor(0.8),
+    onToggleGalaxyView: () =>
+      camera.toggleGalaxyView(app.screen.width, app.screen.height, gameState.player.position),
+  });
+  const syncTouchMode = (): void => {
+    const active = touchControls.isActive();
+    camera.setTouchMode(active);
+    document.body.classList.toggle('has-touch-controls', active);
+  };
+  syncTouchMode();
+
+  // Auto-pause and clear inputs when the app goes to background on mobile
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      input.clearAllInputs();
+      touchControls.clear();
+      if (!inHomeScreen && !paused && !gameState.player.gameOver) {
+        paused = true;
+        hud.setPaused(true);
+      }
+    }
+  });
 
   input = new InputController({
     onAnyKey: () => sound.unlock(),
@@ -533,7 +558,10 @@ async function main(): Promise<void> {
         }
       }
     },
-    onClearInputs: () => camera.clearInputs(),
+    onClearInputs: () => {
+      camera.clearInputs();
+      touchControls.clear();
+    },
     isHomeScreen: () => inHomeScreen,
     isPerkDraftOpen: () =>
       gameState.perkModalOpen && gameState.player.pendingPerkChoices.length > 0,
@@ -566,12 +594,15 @@ async function main(): Promise<void> {
       gameState.perkModalOpen ||
       paused ||
       gameState.player.gameOver;
+    const touchSnap = touchControls.getSnapshot();
     if (controlsDisabled) {
+      touchControls.clear();
       input.syncControls({
         disabled: true,
         firing: false,
         aimWorldX: 0,
         aimWorldY: 0,
+        touch: null,
       });
     } else {
       const aim = camera.getAimWorldPos(app.screen.width, app.screen.height);
@@ -580,6 +611,7 @@ async function main(): Promise<void> {
         firing: camera.isFiring,
         aimWorldX: aim.x,
         aimWorldY: aim.y,
+        touch: touchSnap,
       });
     }
     if (!inHomeScreen) {
@@ -753,6 +785,32 @@ async function main(): Promise<void> {
 
       const hudStartMs = perfEnabled ? performance.now() : 0;
       hud.updateGameHud(gameState, bodies);
+
+      syncTouchMode();
+      const player = gameState.player;
+      const abilitiesFree = player.invincible || player.overdriveTimer > 0;
+      const warpStats = getWarpStats(player);
+      const empStats = getEmpStats(player);
+      const dockStatus = player.dockedStationId ? null : evaluateDocking(player, gameState.stations);
+      touchControls.update({
+        visible:
+          !inHomeScreen &&
+          !gameState.shopOpen &&
+          !gameState.perkModalOpen &&
+          !paused &&
+          !player.gameOver,
+        warpReady: warpStats.unlocked && player.warpCooldown <= 0 && (abilitiesFree || player.energy >= warpStats.energyCost),
+        warpLocked: !warpStats.unlocked,
+        warpCooldownText: player.warpCooldown > 0 ? `${player.warpCooldown.toFixed(1)}s` : '',
+        warpLowEnergy: warpStats.unlocked && player.warpCooldown <= 0 && !abilitiesFree && player.energy < warpStats.energyCost,
+        empReady: empStats.unlocked && player.empCooldown <= 0 && (abilitiesFree || player.energy >= empStats.energyCost),
+        empLocked: !empStats.unlocked,
+        empCooldownText: player.empCooldown > 0 ? `${player.empCooldown.toFixed(1)}s` : '',
+        empLowEnergy: empStats.unlocked && player.empCooldown <= 0 && !abilitiesFree && player.energy < empStats.energyCost,
+        canDock: Boolean(dockStatus?.canDock),
+        docked: Boolean(player.dockedStationId),
+        isGalaxyView: camera.isInGalaxyView(),
+      });
 
       hudStatsElapsed += realDt;
       if (hudStatsElapsed >= HUD_STATS_INTERVAL_SEC) {

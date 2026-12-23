@@ -745,3 +745,156 @@
   pointer-events: none;
   z-index: 9;
 }
+
+.hud-collapse-btn {
+  display: none;
+}
+
+/* Hide desktop ability bar only when touch controls are active */
+body.has-touch-controls .ability-bar {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 900px), (max-height: 520px) {
+  .controls-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 900px), (max-height: 520px) {
+  .control-panel {
+    top: max(8px, var(--safe-top));
+    left: max(8px, var(--safe-left));
+    width: min(260px, calc(100vw - 168px - var(--safe-left) - var(--safe-right)));
+    min-width: 196px;
+    max-height: calc(100dvh - 84px - var(--safe-top) - var(--safe-bottom));
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .hud-collapse-btn {
+    display: inline-flex;
+  }
+
+  .hud-subtitle {
+    display: none;
+  }
+
+  .hud-title {
+    font-size: 12.5px;
+  }
+
+  .hud-header-actions {
+    gap: 4px;
+  }
+
+  .hud-header-actions .mute-btn {
+    min-width: 30px;
+    min-height: 28px;
+    padding: 3px 6px;
+    font-size: 12px;
+  }
+
+  .control-panel.is-collapsed .mode-badge,
+  .control-panel.is-collapsed .currency-banner,
+  .control-panel.is-collapsed .score-banner,
+  .control-panel.is-collapsed .xp-banner,
+  .control-panel.is-collapsed .perks-strip,
+  .control-panel.is-collapsed .hud-stats,
+  .control-panel.is-collapsed .hud-controls,
+  .control-panel.is-collapsed .contract-hud-card {
+    display: none;
+  }
+
+  .control-panel.is-collapsed .vital-bars {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .control-panel.is-collapsed .vital-row {
+    gap: 2px;
+  }
+
+  .control-panel.is-collapsed .vital-label-row {
+    font-size: 9px;
+  }
+
+  .control-panel.is-collapsed .vital-name {
+    display: none;
+  }
+
+  .control-panel.is-collapsed .vital-value {
+    font-size: 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .control-panel.is-collapsed .vital-track {
+    height: 5px;
+  }
+
+  .ability-bar {
+    bottom: calc(52px + var(--safe-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    gap: 5px;
+  }
+
+  .ability-btn {
+    padding: 5px 8px;
+    font-size: 10px;
+  }
+
+  .weapon-hotbar {
+    bottom: max(8px, var(--safe-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 210px - var(--safe-left) - var(--safe-right));
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 4px;
+    padding: 2px;
+  }
+
+  .weapon-hotbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hotbar-slot {
+    padding: 4px 6px;
+    font-size: 9.5px;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .slot-key {
+    display: none;
+  }
+
+  .dock-panel {
+    bottom: calc(56px + var(--safe-bottom));
+    min-width: min(260px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    padding: 8px 12px;
+    gap: 4px;
+  }
+
+  .dock-action-btn {
+    min-height: 36px;
+    padding: 6px 14px;
+  }
+
+  .boss-banner {
+    top: max(54px, calc(var(--safe-top) + 46px));
+    width: min(280px, calc(100vw - 32px));
+    min-width: 180px;
+    padding: 6px 10px;
+  }
+
+  .alert-stack {
+    top: max(8px, var(--safe-top));
+    max-width: calc(100vw - 20px);
+  }
+}

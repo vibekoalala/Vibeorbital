@@ -324,6 +324,12 @@ export interface PlayerControlsState {
   firing: boolean;
   aimWorldX: number;
   aimWorldY: number;
+  /** Optional analog world/screen X thrust (-1..1). */
+  moveWorldX?: number;
+  /** Optional analog world/screen Y thrust (-1..1). */
+  moveWorldY?: number;
+  /** Optional direct aim angle in radians. */
+  aimAngle?: number | null;
 }
 
 export interface Projectile {

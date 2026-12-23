@@ -248,3 +248,26 @@ body.in-home-screen .perf-overlay.is-visible {
   background: rgba(74, 222, 128, 0.16);
   box-shadow: 0 0 10px rgba(74, 222, 128, 0.22);
 }
+
+@media (max-width: 900px), (max-height: 520px) {
+  .perf-overlay {
+    top: calc(max(8px, var(--safe-top)) + 68px);
+    left: max(8px, var(--safe-left));
+    right: auto;
+    width: min(224px, calc(100vw - 24px));
+    max-height: calc(100dvh - 156px - var(--safe-top) - var(--safe-bottom));
+    overflow-y: auto;
+    padding: 8px 10px;
+    gap: 5px;
+    font-size: 9.5px;
+  }
+
+  .perf-fps-value {
+    font-size: 19px;
+  }
+
+  .perf-breakdown {
+    gap: 2px;
+    padding: 4px 0;
+  }
+}

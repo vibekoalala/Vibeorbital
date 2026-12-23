@@ -64,6 +64,21 @@ function clampDeltaMs(value: number): number {
   return Number.isFinite(value) && value > MIN_DELTA_MS ? value : MIN_DELTA_MS;
 }
 
+export function normalizeMemoryUsedMb(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export function readMemoryUsedMb(perf: Performance = performance): number | null {
+  const perfWithMemory = perf as Performance & {
+    memory?: { usedJSHeapSize?: number };
+  };
+  const usedBytes = perfWithMemory?.memory?.usedJSHeapSize;
+  if (typeof usedBytes !== 'number' || !Number.isFinite(usedBytes) || usedBytes <= 0) {
+    return null;
+  }
+  return usedBytes / (1024 * 1024);
+}
+
 function emptyEntities(): PerfEntityCounts {
   return {
     bodies: 0,
@@ -177,6 +192,7 @@ export class PerfMonitor {
   }
 
   getSnapshot(memoryUsedMb: number | null = null): PerfSnapshot {
+    const normalizedMemoryMb = normalizeMemoryUsedMb(memoryUsedMb);
     if (this.count === 0) {
       return {
         sampleCount: 0,
@@ -202,7 +218,7 @@ export class PerfMonitor {
         historyBudgetMs: [],
         historyDurationSec: this.historyDurationSec,
         historyMaxPoints: this.historyCapacity,
-        memoryUsedMb,
+        memoryUsedMb: normalizedMemoryMb,
       };
     }
 
@@ -303,7 +319,7 @@ export class PerfMonitor {
       historyBudgetMs,
       historyDurationSec: this.historyDurationSec,
       historyMaxPoints: this.historyCapacity,
-      memoryUsedMb,
+      memoryUsedMb: normalizedMemoryMb,
     };
   }
 }

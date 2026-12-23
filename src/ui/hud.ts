@@ -43,6 +43,7 @@ export class HudController {
   private readonly modeBadgeBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly perfBtn: HTMLButtonElement;
+  private readonly collapseBtn: HTMLButtonElement;
 
   private readonly debrisValEl: HTMLSpanElement;
   private readonly scoreValEl: HTMLSpanElement;
@@ -90,6 +91,7 @@ export class HudController {
           <button id="btn-mode-badge" class="mode-badge" type="button">SURVIE [I]</button>
           <button id="btn-perf" class="mute-btn perf-toggle-btn" type="button" title="Performances [F3]" aria-pressed="false">📊</button>
           <button id="btn-mute" class="mute-btn" type="button" title="Audio [M]">🔊</button>
+          <button id="btn-hud-collapse" class="mute-btn hud-collapse-btn" type="button" title="Afficher / Masquer les détails" aria-expanded="true">▾</button>
         </div>
       </div>
 
@@ -205,6 +207,7 @@ export class HudController {
     this.modeBadgeBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mode-badge');
     this.perfBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-perf');
     this.muteBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mute');
+    this.collapseBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-hud-collapse');
     this.debrisValEl = queryRequired<HTMLSpanElement>(this.panelEl, '#hud-debris');
     this.scoreValEl = queryRequired<HTMLSpanElement>(this.panelEl, '#hud-score');
     this.comboPillEl = queryRequired<HTMLSpanElement>(this.panelEl, '#hud-combo');
@@ -267,6 +270,16 @@ export class HudController {
       this.setMuted(muted);
       this.muteBtn.blur();
     });
+    this.collapseBtn.addEventListener('click', () => {
+      this.setCollapsed(!this.panelEl.classList.contains('is-collapsed'));
+      this.collapseBtn.blur();
+    });
+
+    const isCompactViewport =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(max-width: 900px), (max-height: 520px)').matches;
+    this.setCollapsed(isCompactViewport);
 
     homeBtn.addEventListener('click', () => {
       callbacks.onOpenHome();
@@ -310,6 +323,12 @@ export class HudController {
   public setPerfVisible(visible: boolean): void {
     this.perfBtn.classList.toggle('is-active', visible);
     this.perfBtn.setAttribute('aria-pressed', visible ? 'true' : 'false');
+  }
+
+  public setCollapsed(collapsed: boolean): void {
+    this.panelEl.classList.toggle('is-collapsed', collapsed);
+    this.collapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    setTextIfChanged(this.collapseBtn, collapsed ? '▸' : '▾');
   }
 
   public updateStats(stats: HudStats, _game?: GameState): void {

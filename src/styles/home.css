@@ -627,14 +627,104 @@
   white-space: nowrap;
 }
 
-@media (max-width: 860px) {
-  .ship-grid,
-  .difficulty-grid,
-  .meta-grid {
-    grid-template-columns: 1fr;
+.home-portrait-hint {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  color: #ffe69a;
+  background: rgba(255, 190, 85, 0.14);
+  border: 1px solid rgba(255, 190, 85, 0.42);
+}
+
+@media (max-width: 900px) and (orientation: portrait) {
+  .home-portrait-hint {
+    display: flex;
+  }
+}
+
+@media (max-width: 900px), (max-height: 520px) {
+  .home-backdrop {
+    padding: max(8px, var(--safe-top)) max(8px, var(--safe-right)) max(8px, var(--safe-bottom)) max(8px, var(--safe-left));
   }
 
   .home-card {
-    padding: 16px;
+    max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom));
+    padding: 14px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  .home-header {
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+
+  .home-title {
+    font-size: clamp(20px, 5vw, 26px);
+  }
+
+  .home-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 8px;
+    scrollbar-width: none;
+  }
+
+  .home-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .home-tab-btn {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 8px 14px;
+    white-space: nowrap;
+  }
+
+  .home-body {
+    gap: 12px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ship-grid,
+  .difficulty-grid,
+  .meta-grid,
+  .archives-grid,
+  .archives-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ship-action-btn,
+  .meta-buy-btn,
+  .home-refund-btn,
+  .home-launch-btn {
+    min-height: 44px;
+  }
+
+  .home-launch-row {
+    gap: 8px;
+    padding-top: 10px;
+  }
+
+  .home-launch-btn {
+    flex: 1 1 200px;
+    text-align: center;
+  }
+}
+
+@media (max-width: 600px) {
+  .ship-grid,
+  .difficulty-grid,
+  .meta-grid,
+  .archives-grid,
+  .archives-stats-grid {
+    grid-template-columns: 1fr;
   }
 }

@@ -405,18 +405,77 @@
   border-color: rgba(255, 209, 102, 0.48);
 }
 
-@media (max-width: 860px) {
-  .perk-modal-card {
-    padding: 16px;
+@media (max-width: 900px), (max-height: 520px) {
+  .perk-backdrop,
+  .gameover-backdrop {
+    padding: max(8px, var(--safe-top)) max(8px, var(--safe-right)) max(8px, var(--safe-bottom)) max(8px, var(--safe-left));
   }
-}
 
-@media (max-width: 720px) {
+  .perk-modal-card {
+    max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom));
+    padding: 14px 16px;
+    gap: 12px;
+    border-radius: 14px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .perk-modal-title {
+    font-size: 19px;
+  }
+
   .perk-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 
   .perk-card {
     min-height: 0;
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .perk-icon {
+    width: 42px;
+    height: 42px;
+    font-size: 20px;
+  }
+
+  .perk-select-cta {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .gameover-card {
+    max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom));
+    overflow-y: auto;
+    padding: 16px 18px;
+    gap: 12px;
+    border-radius: 14px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .gameover-title {
+    font-size: 22px;
+  }
+
+  .gameover-actions {
+    flex-wrap: wrap;
+  }
+
+  .gameover-btn {
+    min-height: 44px;
+    flex: 1 1 140px;
+  }
+}
+
+@media (max-width: 560px) {
+  .perk-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .gameover-stats {
+    grid-template-columns: 1fr;
   }
 }

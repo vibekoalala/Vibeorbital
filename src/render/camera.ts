@@ -1,7 +1,6 @@
 import type { Rng } from '../core/context';
-import { clamp } from '../core/math';
 import type { Vec2 } from '../simulation/body';
-import { CameraState, MAX_ZOOM, MIN_ZOOM } from './cameraState';
+import { CameraState } from './cameraState';
 
 export { CameraState, DEFAULT_FLIGHT_ZOOM, MAX_ZOOM, MIN_ZOOM } from './cameraState';
 
@@ -18,6 +17,7 @@ export class CameraController extends CameraState {
   public pointerY = 0;
   public isFiring = false;
   public pointerOverCanvas = false;
+  public touchMode = false;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly callbacks: CameraCallbacks;
@@ -26,6 +26,8 @@ export class CameraController extends CameraState {
   private lastPanX = 0;
   private lastPanY = 0;
   private cachedRect: DOMRect | null = null;
+  private readonly activeTouchPointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDistance: number | null = null;
 
   private readonly onPointerDownBound: (e: PointerEvent) => void;
   private readonly onPointerMoveBound: (e: PointerEvent) => void;
@@ -52,6 +54,8 @@ export class CameraController extends CameraState {
     this.onBlurBound = () => {
       this.isFiring = false;
       this.activePanPointerId = null;
+      this.activeTouchPointers.clear();
+      this.lastPinchDistance = null;
     };
     this.onInvalidateRectBound = () => {
       this.cachedRect = null;
@@ -83,9 +87,15 @@ export class CameraController extends CameraState {
     this.cachedRect = null;
   }
 
+  public setTouchMode(enabled: boolean): void {
+    this.touchMode = enabled;
+  }
+
   public clearInputs(): void {
     this.isFiring = false;
     this.activePanPointerId = null;
+    this.activeTouchPointers.clear();
+    this.lastPinchDistance = null;
   }
 
   public getAimWorldPos(screenW: number, screenH: number): Vec2 {
@@ -102,11 +112,36 @@ export class CameraController extends CameraState {
     };
   }
 
+  private getPinchDistance(): number | null {
+    if (this.activeTouchPointers.size < 2) return null;
+    const iter = this.activeTouchPointers.values();
+    const a = iter.next().value;
+    const b = iter.next().value;
+    if (!a || !b) return null;
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  }
+
   private handlePointerDown(e: PointerEvent): void {
     const pos = this.getCanvasLocalPos(e);
     this.pointerX = pos.x;
     this.pointerY = pos.y;
     this.pointerOverCanvas = true;
+
+    if (e.pointerType === 'touch') {
+      this.activeTouchPointers.set(e.pointerId, { x: pos.x, y: pos.y });
+      if (this.activeTouchPointers.size === 2) {
+        this.lastPinchDistance = this.getPinchDistance();
+        this.isFiring = false;
+        return;
+      }
+      if (this.touchMode) {
+        return;
+      }
+      if (e.button === 0) {
+        this.isFiring = true;
+      }
+      return;
+    }
 
     if (e.button === 0) {
       this.isFiring = true;
@@ -127,6 +162,19 @@ export class CameraController extends CameraState {
     this.pointerY = pos.y;
     this.pointerOverCanvas = e.target === this.canvas;
 
+    if (e.pointerType === 'touch' && this.activeTouchPointers.has(e.pointerId)) {
+      this.activeTouchPointers.set(e.pointerId, { x: pos.x, y: pos.y });
+      if (this.activeTouchPointers.size === 2) {
+        const dist = this.getPinchDistance();
+        if (this.lastPinchDistance !== null && this.lastPinchDistance > 1 && dist !== null && dist > 1) {
+          this.zoomByFactor(dist / this.lastPinchDistance);
+        }
+        this.lastPinchDistance = dist;
+        this.isFiring = false;
+        return;
+      }
+    }
+
     if (e.pointerId === this.activePanPointerId) {
       const dx = pos.x - this.lastPanX;
       const dy = pos.y - this.lastPanY;
@@ -137,7 +185,13 @@ export class CameraController extends CameraState {
   }
 
   private handlePointerUp(e: PointerEvent): void {
-    if (e.button === 0) {
+    if (this.activeTouchPointers.has(e.pointerId)) {
+      this.activeTouchPointers.delete(e.pointerId);
+      if (this.activeTouchPointers.size < 2) {
+        this.lastPinchDistance = null;
+      }
+    }
+    if (e.button === 0 && (e.pointerType !== 'touch' || !this.touchMode)) {
       this.isFiring = false;
     }
     if (e.pointerId === this.activePanPointerId) {
@@ -150,10 +204,7 @@ export class CameraController extends CameraState {
     const factor = Math.exp(-e.deltaY * 0.0012);
 
     if (this.followShip) {
-      const newZoom = clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
-      if (Math.abs(newZoom - this.zoom) < 1e-7) return;
-      this.isGalaxyView = false;
-      this.zoom = newZoom;
+      this.zoomByFactor(factor);
     } else {
       const { width, height } = this.callbacks.getScreenSize();
       const pos = this.getCanvasLocalPos(e);

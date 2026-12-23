@@ -20,11 +20,23 @@ export interface InputControllerCallbacks {
   isPerkDraftOpen: () => boolean;
 }
 
+export interface TouchInputSnapshot {
+  active: boolean;
+  moveWorldX: number;
+  moveWorldY: number;
+  aimDirX: number;
+  aimDirY: number;
+  firing: boolean;
+  boost: boolean;
+  brake: boolean;
+}
+
 export interface SyncControlsOptions {
   disabled: boolean;
   firing: boolean;
   aimWorldX: number;
   aimWorldY: number;
+  touch?: TouchInputSnapshot | null;
 }
 
 const PREVENT_DEFAULT_CODES = new Set([
@@ -53,8 +65,12 @@ export class InputController {
     firing: false,
     aimWorldX: 0,
     aimWorldY: 0,
+    moveWorldX: 0,
+    moveWorldY: 0,
+    aimAngle: null,
   };
 
+  private touchInput: TouchInputSnapshot | null = null;
   private readonly callbacks: InputControllerCallbacks;
   private readonly target: Window;
   private readonly onKeyDownBound: (e: KeyboardEvent) => void;
@@ -84,8 +100,20 @@ export class InputController {
     this.target.removeEventListener('blur', this.onBlurBound);
   }
 
+  public setTouchInput(snapshot: TouchInputSnapshot | null): void {
+    this.touchInput = snapshot;
+  }
+
+  public clearTouchInput(): void {
+    this.touchInput = null;
+    this.controls.moveWorldX = 0;
+    this.controls.moveWorldY = 0;
+    this.controls.aimAngle = null;
+  }
+
   public clearAllInputs(): void {
     this.pressedKeys.clear();
+    this.touchInput = null;
     this.controls.up = false;
     this.controls.down = false;
     this.controls.left = false;
@@ -93,6 +121,9 @@ export class InputController {
     this.controls.boost = false;
     this.controls.brake = false;
     this.controls.firing = false;
+    this.controls.moveWorldX = 0;
+    this.controls.moveWorldY = 0;
+    this.controls.aimAngle = null;
     this.callbacks.onClearInputs?.();
   }
 
@@ -105,19 +136,48 @@ export class InputController {
       this.controls.boost = false;
       this.controls.brake = false;
       this.controls.firing = false;
+      this.controls.moveWorldX = 0;
+      this.controls.moveWorldY = 0;
+      this.controls.aimAngle = null;
       return;
+    }
+
+    const touch = opts.touch !== undefined ? opts.touch : this.touchInput;
+    const touchActive = Boolean(touch && touch.active);
+
+    const mwX =
+      touchActive && touch && Number.isFinite(touch.moveWorldX) ? touch.moveWorldX : 0;
+    const mwY =
+      touchActive && touch && Number.isFinite(touch.moveWorldY) ? touch.moveWorldY : 0;
+    const hasTouchMove = Math.hypot(mwX, mwY) > 0;
+
+    let aimAngle: number | null = null;
+    if (
+      touchActive &&
+      touch &&
+      Number.isFinite(touch.aimDirX) &&
+      Number.isFinite(touch.aimDirY) &&
+      Math.hypot(touch.aimDirX, touch.aimDirY) > 0.01
+    ) {
+      aimAngle = Math.atan2(touch.aimDirY, touch.aimDirX);
     }
 
     this.controls.up = this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp');
     this.controls.down = this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown');
     this.controls.left = this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft');
     this.controls.right = this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight');
-    this.controls.boost = this.pressedKeys.has('Space');
+    this.controls.boost =
+      this.pressedKeys.has('Space') || (touchActive && Boolean(touch?.boost));
     this.controls.brake =
-      this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight');
-    this.controls.firing = opts.firing;
+      this.pressedKeys.has('ShiftLeft') ||
+      this.pressedKeys.has('ShiftRight') ||
+      (touchActive && Boolean(touch?.brake));
+    this.controls.firing = opts.firing || (touchActive && Boolean(touch?.firing));
     this.controls.aimWorldX = opts.aimWorldX;
     this.controls.aimWorldY = opts.aimWorldY;
+    this.controls.moveWorldX = hasTouchMove ? mwX : 0;
+    this.controls.moveWorldY = hasTouchMove ? mwY : 0;
+    this.controls.aimAngle = aimAngle;
   }
 
   private handleKeyDown(e: KeyboardEvent): void {

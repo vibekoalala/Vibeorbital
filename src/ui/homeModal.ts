@@ -64,6 +64,8 @@ export class HomeModalController {
           </div>
         </div>
 
+        <div class="home-portrait-hint" role="status">📱 Conseil : passez en mode paysage pour une meilleure expérience de vol.</div>
+
         <div class="home-tabs" role="tablist" aria-label="Sections du Hangar">
           <button class="home-tab-btn is-active" data-tab="deploy" type="button" role="tab" aria-selected="true">Déploiement</button>
           <button class="home-tab-btn" data-tab="meta" type="button" role="tab" aria-selected="false">Atelier Méta</button>

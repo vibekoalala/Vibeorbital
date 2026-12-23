@@ -109,8 +109,11 @@ export class SoundEngine implements AudioSink {
         this.masterGain.connect(this.ctx.destination);
         this.createNoiseBuffer();
       }
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+      const state = this.ctx.state as AudioContextState | 'interrupted';
+      if (state === 'suspended' || state === 'interrupted') {
+        void this.ctx.resume().catch(() => {
+          // Ignore resume rejections (e.g. autoplay policy or iOS interrupted state).
+        });
       }
     } catch {
       // Ignore Web Audio initialization failures.
