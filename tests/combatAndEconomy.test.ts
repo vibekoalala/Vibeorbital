@@ -599,3 +599,70 @@ test('alerted swarmer pursuing the player fires a low-damage projectile', () => 
   assert.equal(state.projectiles[0].owner, 'enemy');
   assert.equal(state.projectiles[0].damage, 3);
 });
+
+test('offered relay contracts expose their neighboring mission relay in Hyperdrive and generic relay skips adjacent station', () => {
+  const state = makeState();
+  const origin = makeStation('origin', '', 0, 0);
+  origin.discovered = true;
+  const adjacent = makeStation('adj', 'Veum-41', 1_500, 0);
+  adjacent.discovered = false;
+  const mid = makeStation('mid', 'Lyra-12', 14_000, 0);
+  mid.discovered = false;
+  const missionRelay = makeStation('mrel', 'Cygni-9', 26_000, 12_000);
+  missionRelay.discovered = false;
+  const target = makeStation('tgt', 'Siria-43', 28_000, 14_000);
+  target.discovered = false;
+
+  origin.contracts = [
+    {
+      id: 'ct-rel',
+      type: 'delivery',
+      title: 'Courrier Siria',
+      description: 'Livraison',
+      reward: 350,
+      originStationId: origin.id,
+      targetStationId: target.id,
+      targetStationName: target.name,
+      targetSystemName: 'Siria-43',
+      distanceTier: 'relay',
+      effectiveTravelDist: 2_828,
+      recommendedRelayStationId: missionRelay.id,
+      scanProgress: 0,
+      scanRequired: 0,
+      completed: false,
+    },
+  ];
+  state.stations = [origin, adjacent, mid, missionRelay, target];
+
+  const targets = getHyperdriveTargets(state, origin);
+  const exposedMissionRelay = targets.find((t) => t.station.id === missionRelay.id);
+  assert.ok(exposedMissionRelay, 'Expected recommended mission relay to appear before accepting contract');
+  assert.equal(exposedMissionRelay.kind, 'mission_relay');
+  assert.equal(exposedMissionRelay.relayForSystem, 'Siria-43');
+  assert.equal(exposedMissionRelay.blockedReason, null);
+
+  const genericRelay = targets.find((t) => t.kind === 'relay');
+  assert.ok(genericRelay, 'Expected a generic long-range relay');
+  assert.notEqual(
+    genericRelay.station.id,
+    adjacent.id,
+    'Long-range relay should skip adjacent station (< 5 000 u) when farther stations exist',
+  );
+  assert.ok(genericRelay.distance >= 5_000);
+});
+
+test('generated near contracts pick closer targets than deep contracts in a full galaxy', () => {
+  const bodies = createGalaxy({ targetObjectCount: 160, physics: DEFAULT_PHYSICS_CONFIG });
+  const { stations } = spawnStationsForGalaxy(bodies, DEFAULT_PHYSICS_CONFIG);
+  const origin = stations.find((s) => s.systemName === '') ?? stations[0];
+  let seq = 1;
+  const contracts = generateContractsForStation(origin, stations, bodies, () => `ct-${seq++}`);
+  const near = contracts.find((c) => c.distanceTier === 'near');
+  const deep = contracts.find((c) => c.distanceTier === 'deep');
+  if (near && deep && near.effectiveTravelDist !== undefined && deep.effectiveTravelDist !== undefined) {
+    assert.ok(
+      near.effectiveTravelDist <= deep.effectiveTravelDist,
+      `Expected near (${near.effectiveTravelDist}) <= deep (${deep.effectiveTravelDist})`,
+    );
+  }
+});

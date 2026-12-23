@@ -421,6 +421,7 @@ export interface HyperdriveTarget {
   distance: number;
   kind: 'discovered' | 'relay' | 'mission_relay';
   blockedReason: string | null;
+  relayForSystem?: string;
 }
 
 export interface DockingStatus {

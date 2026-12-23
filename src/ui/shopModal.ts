@@ -677,7 +677,9 @@ export class ShopModalController {
         : '';
       const legLabel =
         active.effectiveTravelDist && active.effectiveTravelDist > 0
-          ? `<span>Trajet : ~${formatUnits(active.effectiveTravelDist)} u</span>`
+          ? active.distanceTier === 'relay'
+            ? `<span>Vol depuis relais : ~${formatUnits(active.effectiveTravelDist)} u</span>`
+            : `<span>Trajet : ~${formatUnits(active.effectiveTravelDist)} u</span>`
           : '';
       activeCard.innerHTML = `
         <div class="shop-item-head">
@@ -725,7 +727,9 @@ export class ShopModalController {
           : '';
         const legLabel =
           contract.effectiveTravelDist && contract.effectiveTravelDist > 0
-            ? `<span>Trajet : ~${formatUnits(contract.effectiveTravelDist)} u</span>`
+            ? contract.distanceTier === 'relay'
+              ? `<span>Vol depuis relais : ~${formatUnits(contract.effectiveTravelDist)} u</span>`
+              : `<span>Trajet : ~${formatUnits(contract.effectiveTravelDist)} u</span>`
             : '';
 
         const card = document.createElement('div');
@@ -795,7 +799,7 @@ export class ShopModalController {
         entry.kind === 'relay'
           ? '<span class="shop-item-tag">Relais longue portée</span>'
           : entry.kind === 'mission_relay'
-            ? '<span class="tier-badge is-relay">Relais proche mission</span>'
+            ? `<span class="tier-badge is-relay">${entry.relayForSystem ? `Relais · ${entry.relayForSystem}` : 'Relais proche mission'}</span>`
             : '';
       const blockedHtml = entry.blockedReason
         ? `<div class="hyperdrive-blocked-reason">${entry.blockedReason}</div>`
@@ -953,40 +957,58 @@ export class ShopModalController {
       const color = hover.kind === 'contract' ? '#ffd166' : '#c77dff';
 
       ctx.save();
-      ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(hx, hy);
-      ctx.stroke();
-
       if (hover.kind === 'contract' && hover.relayPos) {
         const rx = toX(hover.relayPos.x);
         const ry = toY(hover.relayPos.y);
-        ctx.setLineDash([2, 2]);
+
+        // Hyperdrive jump leg: player -> neighboring relay (cyan dashed)
+        ctx.setLineDash([4, 3]);
         ctx.strokeStyle = '#56cfe1';
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(rx, ry);
+        ctx.stroke();
+
+        // Manual flight leg: relay -> target (gold dotted)
+        ctx.setLineDash([2, 3]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(rx, ry);
         ctx.lineTo(hx, hy);
         ctx.stroke();
 
         ctx.setLineDash([]);
+        ctx.strokeStyle = '#56cfe1';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 5.2, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.fillStyle = '#56cfe1';
         ctx.beginPath();
-        ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+        ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
         ctx.fill();
-      } else if (hover.kind === 'hyperdrive' && activeTarget) {
-        const ax = toX(activeTarget.x);
-        const ay = toY(activeTarget.y);
-        ctx.setLineDash([2, 3]);
-        ctx.strokeStyle = 'rgba(255, 209, 102, 0.72)';
-        ctx.lineWidth = 1.2;
+      } else {
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(hx, hy);
-        ctx.lineTo(ax, ay);
+        ctx.moveTo(px, py);
+        ctx.lineTo(hx, hy);
         ctx.stroke();
+
+        if (hover.kind === 'hyperdrive' && activeTarget) {
+          const ax = toX(activeTarget.x);
+          const ay = toY(activeTarget.y);
+          ctx.setLineDash([2, 3]);
+          ctx.strokeStyle = 'rgba(255, 209, 102, 0.72)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(hx, hy);
+          ctx.lineTo(ax, ay);
+          ctx.stroke();
+        }
       }
       ctx.restore();
 
@@ -1008,7 +1030,12 @@ export class ShopModalController {
       const labelY = Math.max(12, Math.min(GALAXY_MAP_SIZE - 8, hy + 3));
       ctx.fillText(hover.systemName, labelX, labelY);
 
-      this.galaxyCaptionEl.textContent = `${hover.systemName} · ${formatUnits(hover.distance)} u`;
+      if (hover.kind === 'contract' && hover.relayPos) {
+        const legDist = Math.hypot(hover.x - hover.relayPos.x, hover.y - hover.relayPos.y);
+        this.galaxyCaptionEl.textContent = `${hover.systemName} · Relais ${hover.relayPos.name} (+${formatUnits(legDist)} u)`;
+      } else {
+        this.galaxyCaptionEl.textContent = `${hover.systemName} · ${formatUnits(hover.distance)} u`;
+      }
       this.galaxyCaptionEl.style.color = color;
     } else {
       const originLabel = currentStation.systemName || 'Bordure';

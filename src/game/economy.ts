@@ -310,6 +310,8 @@ function selectContractTargetByTier<T>(
     // Closest relay station in a DIFFERENT system than the target (and not origin or target itself)
     let bestRelay: Station | null = null;
     let bestRelayDist = Infinity;
+    let bestFarRelay: Station | null = null;
+    let bestFarRelayDist = Infinity;
     // Closest reachable station (origin or discovered) outside target system for "deep" metric
     let closestAnchorDist = directDist;
 
@@ -329,15 +331,29 @@ function selectContractTargetByTier<T>(
         bestRelayDist = d;
         bestRelay = s;
       }
+      if (distBetween(s.position.x, s.position.y, station.position.x, station.position.y) >= 4_000 && d < bestFarRelayDist) {
+        bestFarRelayDist = d;
+        bestFarRelay = s;
+      }
     }
 
-    return { target, directDist, bestRelay, bestRelayDist, closestAnchorDist };
+    const chosenRelay = bestFarRelay ?? bestRelay;
+    const chosenRelayDist = bestFarRelay ? bestFarRelayDist : bestRelayDist;
+
+    return {
+      target,
+      directDist,
+      bestRelay: chosenRelay,
+      bestRelayDist: chosenRelayDist,
+      closestAnchorDist,
+    };
   });
 
   if (tier === 'near') {
     const sorted = [...scored].sort((a, b) => a.directDist - b.directDist);
-    const poolSize = Math.max(1, Math.ceil(sorted.length * 0.35));
-    const pick = sorted[Math.floor(Math.random() * Math.min(poolSize, sorted.length))];
+    const nearby = sorted.filter((x) => x.directDist <= 12_000);
+    const pool = nearby.length > 0 ? nearby.slice(0, 5) : sorted.slice(0, 3);
+    const pick = pool[Math.floor(Math.random() * pool.length)];
     return {
       target: pick.target,
       tier: 'near',
@@ -348,10 +364,10 @@ function selectContractTargetByTier<T>(
 
   if (tier === 'relay') {
     const sortedByDist = [...scored].sort((a, b) => a.directDist - b.directDist);
-    const outerStart = Math.floor(sortedByDist.length * 0.35);
+    const outerStart = Math.floor(sortedByDist.length * 0.5);
     const outerPool = sortedByDist.slice(outerStart).filter((x) => x.bestRelay !== null);
-    const closeRelayPool = outerPool.filter(
-      (x) => x.directDist > 7_500 && x.bestRelayDist <= 9_500,
+    const closeRelayPool = scored.filter(
+      (x) => x.directDist >= 12_000 && x.bestRelay !== null && x.bestRelayDist <= 9_500,
     );
     const fallbackRelayPool = scored.filter((x) => x.bestRelay !== null);
     const pool =
@@ -375,7 +391,9 @@ function selectContractTargetByTier<T>(
   }
 
   // 'deep' (or fallback when no relay exists)
-  const sortedDeep = [...scored].sort((a, b) => b.closestAnchorDist - a.closestAnchorDist);
+  const deepCandidates = scored.filter((x) => x.directDist >= 15_000);
+  const deepPool = deepCandidates.length > 0 ? deepCandidates : scored;
+  const sortedDeep = [...deepPool].sort((a, b) => b.closestAnchorDist - a.closestAnchorDist);
   const pick = sortedDeep[Math.floor(Math.random() * Math.min(4, sortedDeep.length))];
   return {
     target: pick.target,
@@ -731,40 +749,46 @@ export function getHyperdriveTargets(
 
   const otherSystemStations = state.stations.filter(isDifferentSystem);
 
+  // Collect recommended relays from both the active contract and offered contracts at this station
+  const missionRelayByStationId = new Map<string, string>();
+  if (state.activeContract?.recommendedRelayStationId) {
+    missionRelayByStationId.set(
+      state.activeContract.recommendedRelayStationId,
+      state.activeContract.targetSystemName ??
+        state.activeContract.targetBodyName ??
+        state.activeContract.targetStationName ??
+        '',
+    );
+  }
+  for (let i = 0; i < currentStation.contracts.length; i++) {
+    const c = currentStation.contracts[i];
+    if (c.recommendedRelayStationId && !missionRelayByStationId.has(c.recommendedRelayStationId)) {
+      missionRelayByStationId.set(
+        c.recommendedRelayStationId,
+        c.targetSystemName ?? c.targetBodyName ?? c.targetStationName ?? '',
+      );
+    }
+  }
+
   // 1. Discovered stations outside the current station's system
   for (let i = 0; i < otherSystemStations.length; i++) {
     const s = otherSystemStations[i];
     if (!s.discovered) continue;
+    const blockedReason = blockedReasonFor(s);
+    const relayForSystem = !blockedReason ? missionRelayByStationId.get(s.id) : undefined;
     addedIds.add(s.id);
     targets.push({
       station: s,
       distance: distOf(s),
-      kind: 'discovered',
-      blockedReason: blockedReasonFor(s),
+      kind: relayForSystem !== undefined ? 'mission_relay' : 'discovered',
+      blockedReason,
+      ...(relayForSystem ? { relayForSystem } : {}),
     });
   }
 
-  // 2. Nearest undiscovered relay outside current system (prefer one not blocked by active contract)
-  const undiscovered = otherSystemStations.filter((s) => !s.discovered);
-  const unblockedUndiscovered = undiscovered.filter(
-    (s) => !isStationInContractTargetSystem(s, state.activeContract),
-  );
-  const relayCandidates = unblockedUndiscovered.length > 0 ? unblockedUndiscovered : undiscovered;
-  relayCandidates.sort((a, b) => distOf(a) - distOf(b));
-  if (relayCandidates.length > 0 && !addedIds.has(relayCandidates[0].id)) {
-    const relay = relayCandidates[0];
-    addedIds.add(relay.id);
-    targets.push({
-      station: relay,
-      distance: distOf(relay),
-      kind: 'relay',
-      blockedReason: blockedReasonFor(relay),
-    });
-  }
-
-  // 3. Recommended mission relay (neighboring system, never the exact target system)
-  const recRelayId = state.activeContract?.recommendedRelayStationId;
-  if (recRelayId && !addedIds.has(recRelayId)) {
+  // 2. Recommended mission relays (neighboring systems, never the active contract's exact target system)
+  for (const [recRelayId, relayForSystem] of missionRelayByStationId.entries()) {
+    if (addedIds.has(recRelayId)) continue;
     const recRelay = otherSystemStations.find((s) => s.id === recRelayId);
     if (recRelay && !isStationInContractTargetSystem(recRelay, state.activeContract)) {
       addedIds.add(recRelay.id);
@@ -773,8 +797,34 @@ export function getHyperdriveTargets(
         distance: distOf(recRelay),
         kind: 'mission_relay',
         blockedReason: null,
+        ...(relayForSystem ? { relayForSystem } : {}),
       });
     }
+  }
+
+  // 3. Generic undiscovered long-range relay outside current system (prefer >= 5 000 u away)
+  const undiscovered = otherSystemStations.filter((s) => !s.discovered && !addedIds.has(s.id));
+  const unblockedUndiscovered = undiscovered.filter(
+    (s) => !isStationInContractTargetSystem(s, state.activeContract),
+  );
+  const relayCandidates = unblockedUndiscovered.length > 0 ? unblockedUndiscovered : undiscovered;
+  if (relayCandidates.length > 0) {
+    const farCandidates = relayCandidates.filter((s) => distOf(s) >= 5_000);
+    let chosen: Station;
+    if (farCandidates.length > 0) {
+      farCandidates.sort((a, b) => distOf(a) - distOf(b));
+      chosen = farCandidates[0];
+    } else {
+      relayCandidates.sort((a, b) => distOf(b) - distOf(a));
+      chosen = relayCandidates[0];
+    }
+    addedIds.add(chosen.id);
+    targets.push({
+      station: chosen,
+      distance: distOf(chosen),
+      kind: 'relay',
+      blockedReason: blockedReasonFor(chosen),
+    });
   }
 
   targets.sort((a, b) => a.distance - b.distance);
