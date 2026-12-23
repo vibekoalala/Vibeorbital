@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createStepContext } from '../src/core/context';
 import type { VisualEffectEvent } from '../src/core/effects';
 import { damageAsteroid } from '../src/game/asteroids';
 import { awardEnemyKillRewards } from '../src/game/enemyRewards';
@@ -11,23 +12,21 @@ import {
   UPGRADE_ORDER,
   WEAPON_ORDER,
 } from '../src/game/catalog';
-import { MAX_ACTIVE_DEBRIS, spawnDebrisBurst } from '../src/game/debris';
 import {
   abandonActiveContract,
-  executeHyperdriveJump,
   generateContractsForStation,
-  getHyperdriveTargets,
-  SPECIALTY_ORDER,
-  STATION_SPECIALTIES,
   stepContracts,
-} from '../src/game/economy';
-import { createEnemy, spawnBountyBoss, stepEnemies } from '../src/game/enemies';
+} from '../src/game/contracts';
+import { MAX_ACTIVE_DEBRIS, spawnDebrisBurst } from '../src/game/debris';
+import { createEnemy, stepEnemies } from '../src/game/enemies';
+import { spawnBountyBoss } from '../src/game/enemySpawning';
 import {
   buyOrEquipWeapon,
   buyUpgrade,
   dockAtNearestStation,
   undockFromStation,
 } from '../src/game/gameWorld';
+import { executeHyperdriveJump, getHyperdriveTargets } from '../src/game/hyperdrive';
 import { getComboMultiplier } from '../src/game/progression';
 import {
   createPlayerShip,
@@ -36,6 +35,7 @@ import {
   tryTriggerWarpDash,
 } from '../src/game/ship';
 import { spawnStationsForGalaxy, stepStations } from '../src/game/stations';
+import { SPECIALTY_ORDER, STATION_SPECIALTIES } from '../src/game/trade';
 import { MAX_PROJECTILES } from '../src/game/weapons';
 import { createTrailBuffer, type CelestialBody } from '../src/simulation/body';
 import { resolveCollisionsAndEscapes } from '../src/simulation/collisions';
@@ -78,7 +78,7 @@ test('reactive_emp triggered during stepEnemies does not corrupt surviving enemi
   state.enemies = [rammer, survivorA, survivorB];
 
   const effects: VisualEffectEvent[] = [];
-  stepEnemies(state, [], DT, DT, PHYSICS, effects, noopSound);
+  stepEnemies(state, [], DT, DT, createStepContext(PHYSICS, noopSound, effects));
 
   const ids = state.enemies.map((e) => e.id);
   assert.deepEqual(ids, ['surv-a', 'surv-b']);
@@ -119,7 +119,7 @@ test('stepEnemies does not run newly spawned boss minions in the same tick and c
 
   state.enemies = [boss];
   const effects: VisualEffectEvent[] = [];
-  stepEnemies(state, [], 0.05, 0.05, PHYSICS, effects, noopSound);
+  stepEnemies(state, [], 0.05, 0.05, createStepContext(PHYSICS, noopSound, effects));
 
   assert.equal(state.enemies.length, 3);
   const minion = state.enemies[1];
@@ -200,8 +200,9 @@ test('bounty contract cancels if boss crashes, completes with XP if killed, and 
     mergeCount: 0,
     createdAt: 0,
   };
-  stepEnemies(state, [sun], DT, DT, PHYSICS, [], noopSound);
-  stepContracts(state, [sun], DT, noopSound);
+  const ctx = createStepContext(PHYSICS, noopSound);
+  stepEnemies(state, [sun], DT, DT, ctx);
+  stepContracts(state, [sun], DT, ctx);
   assert.equal(state.activeContract, null);
   assert.equal(state.player.contractsCompleted, 0);
   assert.equal(state.player.debris, 100);
@@ -227,7 +228,7 @@ test('bounty contract cancels if boss crashes, completes with XP if killed, and 
   boss2.hp = 0;
   awardEnemyKillRewards(state, boss2, [], noopSound);
   assert.equal(state.activeContract.targetDefeated, true);
-  stepContracts(state, [], DT, noopSound);
+  stepContracts(state, [], DT, createStepContext(PHYSICS, noopSound));
   assert.equal(state.activeContract, null);
   assert.equal(state.player.contractsCompleted, 1);
   assert.equal(state.player.debris, 300);
@@ -628,7 +629,7 @@ test('alerted swarmer pursuing the player fires a low-damage projectile', () => 
   swarmer.fireCooldown = 0.01;
   state.enemies = [swarmer];
 
-  stepEnemies(state, [], 0.05, 0.05, PHYSICS, [], noopSound);
+  stepEnemies(state, [], 0.05, 0.05, createStepContext(PHYSICS, noopSound));
 
   assert.equal(state.projectiles.length, 1);
   assert.equal(state.projectiles[0].owner, 'enemy');

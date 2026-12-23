@@ -1,13 +1,13 @@
 import type {
-  CommodityId,
   PlayerShip,
   UpgradeId,
   UpgradeSpec,
   WeaponId,
 } from './types';
+import { COMMODITY_ORDER, getCargoCapacity, getCargoUsed } from './trade';
 import { WEAPON_BALANCE, WEAPON_ORDER, WEAPONS } from './weaponConfig';
 
-export { WEAPON_BALANCE, WEAPON_ORDER, WEAPONS };
+export { COMMODITY_ORDER, getCargoCapacity, getCargoUsed, WEAPON_BALANCE, WEAPON_ORDER, WEAPONS };
 
 export const UPGRADE_ORDER: UpgradeId[] = [
   'thrusters',
@@ -117,8 +117,6 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
   },
 };
 
-export const COMMODITY_ORDER: CommodityId[] = ['iridium', 'he3', 'quantum', 'relic'];
-
 export function getUpgradeCost(id: UpgradeId, currentLevel: number, discountMul = 1.0): number {
   const spec = UPGRADES[id];
   const raw = spec.baseCost * Math.pow(1.65, currentLevel) * discountMul;
@@ -196,18 +194,6 @@ export function getMaxEnergy(player: PlayerShip): number {
 
 export function getEnergyRegenRate(player: PlayerShip): number {
   return 24 * (1 + player.upgrades.reactor * 0.32) * player.bonuses.energyMul;
-}
-
-export function getCargoCapacity(player: PlayerShip): number {
-  return 12 + player.upgrades.stabilizer * 4;
-}
-
-export function getCargoUsed(player: PlayerShip): number {
-  let total = 0;
-  for (let i = 0; i < COMMODITY_ORDER.length; i++) {
-    total += player.cargo[COMMODITY_ORDER[i]] ?? 0;
-  }
-  return total;
 }
 
 export function hasWarpDrive(player: PlayerShip): boolean {

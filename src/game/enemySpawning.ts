@@ -1,0 +1,518 @@
+import type { CelestialBody, Vec2 } from '../simulation/body';
+import { circularSpeed, type PhysicsConfig } from '../simulation/physics';
+import { ENEMY_BALANCE, ENEMY_SPECS } from './enemyConfig';
+import { configureSpawnedEnemy, createEnemy } from './enemyFactory';
+import { pushAlert } from './feedback';
+import { DIFFICULTIES } from './roguelite';
+import type { DifficultyId, Enemy, EnemyType, GameState, Station } from './types';
+
+export const MAX_ACTIVE_PURSUERS = ENEMY_BALANCE.limits.maxActivePursuers;
+export const MAX_TOTAL_ENEMIES = ENEMY_BALANCE.limits.maxTotalEnemies;
+
+export function spawnOrbitingGuardian(
+  enemies: Enemy[],
+  body: CelestialBody,
+  type: EnemyType,
+  orbitRadius: number,
+  angle: number,
+  spin: number,
+  alertRadius: number,
+  physics: PhysicsConfig,
+  nextId: () => string,
+  difficulty: DifficultyId = 'standard',
+  threatLevel = 1,
+): void {
+  const speed = circularSpeed(orbitRadius, body.mass, physics);
+  const x = body.position.x + Math.cos(angle) * orbitRadius;
+  const y = body.position.y + Math.sin(angle) * orbitRadius;
+  const vx = body.velocity.x - Math.sin(angle) * speed * spin;
+  const vy = body.velocity.y + Math.cos(angle) * speed * spin;
+  enemies.push(
+    configureSpawnedEnemy(
+      createEnemy(
+        nextId(),
+        type,
+        'guardian',
+        x,
+        y,
+        vx,
+        vy,
+        body.id,
+        orbitRadius,
+        angle,
+        spin,
+        alertRadius,
+      ),
+      difficulty,
+      threatLevel,
+      false,
+    ),
+  );
+}
+
+export function spawnGuardiansForSystemBodies(
+  systemBodies: CelestialBody[],
+  stations: Station[],
+  starterPlanetId: string | null,
+  physics: PhysicsConfig,
+  nextId: () => string,
+  targetEnemies: Enemy[],
+  difficulty: DifficultyId = 'standard',
+  threatLevel = 1,
+): void {
+  const stationPlanets = new Set<string>();
+  for (let i = 0; i < stations.length; i++) {
+    stationPlanets.add(stations[i].hostPlanetId);
+  }
+
+  let starterSystemName: string | null = null;
+  if (starterPlanetId) {
+    const starterBody = systemBodies.find((b) => b.id === starterPlanetId);
+    starterSystemName = starterBody?.systemName ?? null;
+  }
+
+  for (let i = 0; i < systemBodies.length; i++) {
+    if (targetEnemies.length >= MAX_TOTAL_ENEMIES) break;
+    const b = systemBodies[i];
+
+    if (b.type === 'sun') {
+      if (b.systemName !== starterSystemName && Math.random() < ENEMY_BALANCE.spawning.guardianSunBossChance) {
+        const orbitR = Math.max(b.radius * 4.5, b.radius + 145);
+        const angle = Math.random() * Math.PI * 2;
+        const spin = Math.random() < 0.5 ? 1 : -1;
+        const speed = circularSpeed(orbitR, b.mass, physics);
+        const bx = b.position.x + Math.cos(angle) * orbitR;
+        const by = b.position.y + Math.sin(angle) * orbitR;
+        const bvx = b.velocity.x - Math.sin(angle) * speed * spin;
+        const bvy = b.velocity.y + Math.cos(angle) * speed * spin;
+        const boss = configureSpawnedEnemy(
+          createEnemy(
+            nextId(),
+            'boss',
+            'guardian',
+            bx,
+            by,
+            bvx,
+            bvy,
+            b.id,
+            orbitR,
+            angle,
+            spin,
+            780,
+          ),
+          difficulty,
+          threatLevel,
+          false,
+        );
+        boss.name = `Léviathan de ${b.name}`;
+        targetEnemies.push(boss);
+
+        for (let e = 0; e < 2 && targetEnemies.length < MAX_TOTAL_ENEMIES; e++) {
+          spawnOrbitingGuardian(
+            targetEnemies,
+            b,
+            'interceptor',
+            orbitR + 30,
+            angle + (e === 0 ? 0.45 : -0.45),
+            spin,
+            780,
+            physics,
+            nextId,
+            difficulty,
+            threatLevel,
+          );
+        }
+        continue;
+      }
+
+      if (Math.random() < ENEMY_BALANCE.spawning.guardianSunPatrolChance) {
+        const isDread = Math.random() < ENEMY_BALANCE.spawning.guardianSunDreadnoughtChance;
+        const baseR = Math.max(b.radius * 4.2, b.radius + 115) + Math.random() * 45;
+        const angle = Math.random() * Math.PI * 2;
+        const spin = Math.random() < 0.5 ? 1 : -1;
+        spawnOrbitingGuardian(
+          targetEnemies,
+          b,
+          isDread ? 'dreadnought' : 'gunship',
+          baseR,
+          angle,
+          spin,
+          720,
+          physics,
+          nextId,
+          difficulty,
+          threatLevel,
+        );
+        if (isDread) {
+          for (let e = 0; e < 2 && targetEnemies.length < MAX_TOTAL_ENEMIES; e++) {
+            spawnOrbitingGuardian(
+              targetEnemies,
+              b,
+              'swarmer',
+              baseR + 28,
+              angle + (e === 0 ? 0.35 : -0.35),
+              spin,
+              720,
+              physics,
+              nextId,
+              difficulty,
+              threatLevel,
+            );
+          }
+        }
+      }
+      continue;
+    }
+
+    if (b.type === 'planet') {
+      if (b.id === starterPlanetId) continue;
+      const chance = stationPlanets.has(b.id)
+        ? ENEMY_BALANCE.spawning.guardianStationPlanetChance
+        : ENEMY_BALANCE.spawning.guardianPlanetChance;
+      if (Math.random() < chance) {
+        const roll = Math.random();
+        const spin = Math.random() < 0.5 ? 1 : -1;
+        const baseAngle = Math.random() * Math.PI * 2;
+        const baseR = b.radius + 38 + Math.random() * 18;
+
+        if (roll < 0.38) {
+          for (let s = 0; s < 3 && targetEnemies.length < MAX_TOTAL_ENEMIES; s++) {
+            spawnOrbitingGuardian(
+              targetEnemies,
+              b,
+              'swarmer',
+              baseR,
+              baseAngle + (s * Math.PI * 2) / 3,
+              spin,
+              500,
+              physics,
+              nextId,
+              difficulty,
+              threatLevel,
+            );
+          }
+        } else if (roll < 0.78) {
+          const count = Math.random() < 0.45 ? 2 : 1;
+          for (let s = 0; s < count && targetEnemies.length < MAX_TOTAL_ENEMIES; s++) {
+            spawnOrbitingGuardian(
+              targetEnemies,
+              b,
+              'interceptor',
+              baseR,
+              baseAngle + s * Math.PI,
+              spin,
+              500,
+              physics,
+              nextId,
+              difficulty,
+              threatLevel,
+            );
+          }
+        } else {
+          spawnOrbitingGuardian(
+            targetEnemies,
+            b,
+            'gunship',
+            baseR + 8,
+            baseAngle,
+            spin,
+            520,
+            physics,
+            nextId,
+            difficulty,
+            threatLevel,
+          );
+        }
+      }
+    }
+  }
+}
+
+export function spawnGuardiansForGalaxy(
+  bodies: CelestialBody[],
+  stations: Station[],
+  starterPlanetId: string | null,
+  physics: PhysicsConfig,
+  nextId: () => string,
+  difficulty: DifficultyId = 'standard',
+  threatLevel = 1,
+): Enemy[] {
+  const enemies: Enemy[] = [];
+  spawnGuardiansForSystemBodies(
+    bodies,
+    stations,
+    starterPlanetId,
+    physics,
+    nextId,
+    enemies,
+    difficulty,
+    threatLevel,
+  );
+  return enemies;
+}
+
+export function spawnBountyBoss(
+  enemies: Enemy[],
+  anchor: CelestialBody,
+  bossName: string,
+  physics: PhysicsConfig,
+  nextId: () => string,
+  difficulty: DifficultyId = 'standard',
+  threatLevel = 1,
+): Enemy {
+  const orbitR =
+    anchor.type === 'sun'
+      ? Math.max(anchor.radius * 4.2, anchor.radius + 140)
+      : anchor.radius + 78;
+  const angle = Math.random() * Math.PI * 2;
+  const speed = circularSpeed(orbitR, anchor.mass, physics);
+  const x = anchor.position.x + Math.cos(angle) * orbitR;
+  const y = anchor.position.y + Math.sin(angle) * orbitR;
+  const vx = anchor.velocity.x - Math.sin(angle) * speed;
+  const vy = anchor.velocity.y + Math.cos(angle) * speed;
+
+  const boss = configureSpawnedEnemy(
+    createEnemy(
+      nextId(),
+      'boss',
+      'guardian',
+      x,
+      y,
+      vx,
+      vy,
+      anchor.id,
+      orbitR,
+      angle,
+      1,
+      1_050,
+    ),
+    difficulty,
+    threatLevel,
+    false,
+  );
+  boss.name = bossName;
+  boss.isContractTarget = true;
+  enemies.push(boss);
+
+  // Two interceptor escorts
+  for (let i = 0; i < 2 && enemies.length < MAX_TOTAL_ENEMIES; i++) {
+    const a = angle + (i === 0 ? 0.45 : -0.45);
+    const escortR = orbitR + 28;
+    const eSpd = circularSpeed(escortR, anchor.mass, physics);
+    enemies.push(
+      configureSpawnedEnemy(
+        createEnemy(
+          nextId(),
+          'interceptor',
+          'guardian',
+          anchor.position.x + Math.cos(a) * escortR,
+          anchor.position.y + Math.sin(a) * escortR,
+          anchor.velocity.x - Math.sin(a) * eSpd,
+          anchor.velocity.y + Math.cos(a) * eSpd,
+          anchor.id,
+          escortR,
+          a,
+          1,
+          950,
+        ),
+        difficulty,
+        threatLevel,
+        false,
+      ),
+    );
+  }
+  return boss;
+}
+
+export function pickClearSpawnPointNearPlayer(
+  px: number,
+  py: number,
+  bodies: CelestialBody[],
+): Vec2 {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist =
+      ENEMY_BALANCE.spawning.squadSpawnDistMin +
+      Math.random() * ENEMY_BALANCE.spawning.squadSpawnDistRange;
+    const cx = px + Math.cos(angle) * dist;
+    const cy = py + Math.sin(angle) * dist;
+
+    let clear = true;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      const safeR =
+        b.radius + (b.type === 'black_hole' ? 180 : b.type === 'sun' ? 120 : b.type === 'planet' ? 48 : 30);
+      const dx = cx - b.position.x;
+      const dy = cy - b.position.y;
+      if (dx * dx + dy * dy < safeR * safeR) {
+        clear = false;
+        break;
+      }
+    }
+    if (clear) return { x: cx, y: cy };
+  }
+  const fallbackA = Math.random() * Math.PI * 2;
+  const fallbackDist = ENEMY_BALANCE.spawning.squadSpawnFallbackDist;
+  return { x: px + Math.cos(fallbackA) * fallbackDist, y: py + Math.sin(fallbackA) * fallbackDist };
+}
+
+export function spawnElitePursuerSquad(
+  state: GameState,
+  bodies: CelestialBody[],
+  count: number,
+): void {
+  const player = state.player;
+  const basePt = pickClearSpawnPointNearPlayer(player.position.x, player.position.y, bodies);
+  const spawnCfg = ENEMY_BALANCE.spawning;
+  const baseApproachAngle = Math.atan2(player.position.y - basePt.y, player.position.x - basePt.x);
+  const approachAngle = baseApproachAngle + (Math.random() - 0.5) * spawnCfg.squadApproachJitter;
+  const closingVx = Math.cos(approachAngle) * spawnCfg.squadClosingSpeed;
+  const closingVy = Math.sin(approachAngle) * spawnCfg.squadClosingSpeed;
+  const elitePool: EnemyType[] = ['interceptor', 'gunship', 'sniper'];
+
+  for (let i = 0; i < count; i++) {
+    if (state.enemies.length >= MAX_TOTAL_ENEMIES) break;
+    const type = elitePool[Math.floor(Math.random() * elitePool.length)];
+    const ox = (Math.random() - 0.5) * spawnCfg.squadSpawnJitter;
+    const oy = (Math.random() - 0.5) * spawnCfg.squadSpawnJitter;
+    const enemy = configureSpawnedEnemy(
+      createEnemy(
+        `en-${state.nextEntityId++}`,
+        type,
+        'pursuer',
+        basePt.x + ox,
+        basePt.y + oy,
+        player.velocity.x + closingVx,
+        player.velocity.y + closingVy,
+      ),
+      state.difficulty,
+      state.threatLevel,
+      true,
+    );
+    state.enemies.push(enemy);
+  }
+}
+
+export function stepEnemySpawner(
+  state: GameState,
+  bodies: CelestialBody[],
+  dt: number,
+): void {
+  if (state.player.dockedStationId || state.player.gameOver) return;
+
+  state.nextWaveTimer -= dt;
+  if (state.nextWaveTimer > 0) return;
+
+  const spawnCfg = ENEMY_BALANCE.spawning;
+  const diff = DIFFICULTIES[state.difficulty];
+  state.nextWaveTimer =
+    (spawnCfg.waveBaseInterval + Math.random() * spawnCfg.waveRandomInterval) * diff.waveIntervalMul;
+
+  let activePursuers = 0;
+  for (let i = 0; i < state.enemies.length; i++) {
+    if (state.enemies[i].role === 'pursuer') activePursuers++;
+  }
+  if (activePursuers >= MAX_ACTIVE_PURSUERS || state.enemies.length >= MAX_TOTAL_ENEMIES) {
+    return;
+  }
+
+  const player = state.player;
+  const basePt = pickClearSpawnPointNearPlayer(player.position.x, player.position.y, bodies);
+  const baseApproachAngle = Math.atan2(player.position.y - basePt.y, player.position.x - basePt.x);
+  const approachAngle = baseApproachAngle + (Math.random() - 0.5) * spawnCfg.squadApproachJitter;
+  const closingVx = Math.cos(approachAngle) * spawnCfg.squadClosingSpeed;
+  const closingVy = Math.sin(approachAngle) * spawnCfg.squadClosingSpeed;
+
+  state.waveCount++;
+
+  const isHorde = Math.random() < spawnCfg.hordeWaveChance;
+
+  if (isHorde) {
+    const swarmerCount =
+      spawnCfg.hordeBaseSwarmers + Math.floor(Math.random() * spawnCfg.hordeExtraSwarmersMax);
+    for (let i = 0; i < swarmerCount; i++) {
+      if (state.enemies.length >= MAX_TOTAL_ENEMIES || activePursuers >= MAX_ACTIVE_PURSUERS) break;
+      const ox = (Math.random() - 0.5) * spawnCfg.squadSpawnJitter;
+      const oy = (Math.random() - 0.5) * spawnCfg.squadSpawnJitter;
+      state.enemies.push(
+        configureSpawnedEnemy(
+          createEnemy(
+            `en-${state.nextEntityId++}`,
+            'swarmer',
+            'pursuer',
+            basePt.x + ox,
+            basePt.y + oy,
+            player.velocity.x + closingVx,
+            player.velocity.y + closingVy,
+          ),
+          state.difficulty,
+          state.threatLevel,
+        ),
+      );
+      activePursuers++;
+    }
+
+    if (
+      state.enemies.length < MAX_TOTAL_ENEMIES &&
+      activePursuers < MAX_ACTIVE_PURSUERS &&
+      Math.random() < spawnCfg.hordeLeaderChance
+    ) {
+      const leaderRoll = Math.random();
+      const leaderType: EnemyType =
+        player.totalKills >= spawnCfg.hordeLeaderGunshipMinKills && leaderRoll < 0.3
+          ? 'gunship'
+          : leaderRoll < 0.55
+            ? 'sniper'
+            : 'interceptor';
+      state.enemies.push(
+        configureSpawnedEnemy(
+          createEnemy(
+            `en-${state.nextEntityId++}`,
+            leaderType,
+            'pursuer',
+            basePt.x,
+            basePt.y,
+            player.velocity.x + closingVx,
+            player.velocity.y + closingVy,
+          ),
+          state.difficulty,
+          state.threatLevel,
+        ),
+      );
+    }
+
+    pushAlert(state, `Patrouille ennemie détectée au loin (${swarmerCount} chasseurs)`, 'danger', 4.8);
+  } else {
+    let type: EnemyType = 'interceptor';
+    const roll = Math.random();
+    if (player.totalKills >= spawnCfg.soloDreadnoughtMinKills && roll < 0.2) {
+      type = 'dreadnought';
+    } else if (roll < 0.44) {
+      type = 'sniper';
+    } else if (roll < 0.72) {
+      type = 'gunship';
+    }
+    state.enemies.push(
+      configureSpawnedEnemy(
+        createEnemy(
+          `en-${state.nextEntityId++}`,
+          type,
+          'pursuer',
+          basePt.x,
+          basePt.y,
+          player.velocity.x + closingVx,
+          player.velocity.y + closingVy,
+        ),
+        state.difficulty,
+        state.threatLevel,
+      ),
+    );
+    const label = ENEMY_SPECS[type].label;
+    pushAlert(
+      state,
+      `Patrouille détectée : ${label} en approche`,
+      type === 'dreadnought' || type === 'sniper' ? 'danger' : 'warning',
+      4.2,
+    );
+  }
+}

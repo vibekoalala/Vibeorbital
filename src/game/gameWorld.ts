@@ -25,18 +25,15 @@ import { stepPlayerDrones } from './drones';
 import {
   completeActiveContract,
   generateContractsForStation,
-  isUpgradeAvailableAtStation,
-  isWeaponAvailableAtStation,
-  STATION_SPECIALTIES,
   stepContracts,
-} from './economy';
+} from './contracts';
+import { stepEnemies } from './enemies';
 import {
   spawnElitePursuerSquad,
   spawnGuardiansForGalaxy,
   spawnGuardiansForSystemBodies,
-  stepEnemies,
   stepEnemySpawner,
-} from './enemies';
+} from './enemySpawning';
 import { pushAlert } from './feedback';
 import {
   discoverSystem,
@@ -52,6 +49,11 @@ import {
   spawnStationsForSystem,
   stepStations,
 } from './stations';
+import {
+  isUpgradeAvailableAtStation,
+  isWeaponAvailableAtStation,
+  STATION_SPECIALTIES,
+} from './trade';
 import type {
   DifficultyId,
   GameState,
@@ -249,7 +251,7 @@ export function stepGameWorld(
   tryFirePlayerWeapon(state, controls.firing, sound);
   stepPlayerDrones(state, dt, ctx);
   stepEnemySpawner(state, bodies, dt);
-  stepEnemies(state, bodies, dt, physDt, physics, effects, sound);
+  stepEnemies(state, bodies, dt, physDt, ctx);
   stepProjectiles(state, bodies, physDt, physics, effects, sound);
   stepPowerups(state, dt, physDt, ctx);
 
@@ -259,7 +261,7 @@ export function stepGameWorld(
     sound.playPickup(state.player.comboCount);
   }
 
-  stepContracts(state, bodies, dt, sound);
+  stepContracts(state, bodies, dt, ctx);
   stepProgression(state, bodies, dt, physics, effects, sound);
 
   state.dockingStatus = evaluateDocking(state.player, state.stations);

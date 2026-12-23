@@ -7,7 +7,7 @@ import {
   type PhysicsConfig,
 } from '../simulation/physics';
 import { getDockTolerances } from './catalog';
-import { createStationMarket, SPECIALTY_ORDER } from './economy';
+import { createStationMarket, SPECIALTY_ORDER } from './trade';
 import type { DockingStatus, PlayerShip, Station } from './types';
 
 const STATION_RADIUS = 11;

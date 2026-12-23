@@ -9,15 +9,14 @@ import {
   WEAPON_ORDER,
   WEAPONS,
 } from '../game/catalog';
+import { canExtractAtStation } from '../game/gameWorld';
+import { getHyperdriveJumpCost, getHyperdriveTargets } from '../game/hyperdrive';
 import {
   COMMODITIES,
   getAvailableUpgradesForStation,
   getAvailableWeaponsForStation,
-  getHyperdriveJumpCost,
-  getHyperdriveTargets,
   STATION_SPECIALTIES,
-} from '../game/economy';
-import { canExtractAtStation } from '../game/gameWorld';
+} from '../game/trade';
 import type {
   CommodityId,
   Contract,

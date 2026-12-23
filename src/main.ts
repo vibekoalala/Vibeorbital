@@ -6,13 +6,7 @@ import {
   hasSolarTrajectoryPrediction,
   WEAPON_ORDER,
 } from './game/catalog';
-import {
-  abandonActiveContract,
-  acceptContract,
-  buyCommodity,
-  executeHyperdriveJump,
-  sellCommodity,
-} from './game/economy';
+import { abandonActiveContract, acceptContract } from './game/contracts';
 import {
   buyOrEquipWeapon,
   buyUpgrade,
@@ -25,6 +19,7 @@ import {
   undockFromStation,
 } from './game/gameWorld';
 import { pushAlert } from './game/feedback';
+import { executeHyperdriveJump } from './game/hyperdrive';
 import {
   buyMetaUpgrade,
   computeRunShardBreakdown,
@@ -38,6 +33,7 @@ import {
   type ShardRewardBreakdown,
 } from './game/roguelite';
 import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/ship';
+import { buyCommodity, sellCommodity } from './game/trade';
 import type {
   CommodityId,
   Contract,

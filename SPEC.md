@@ -202,7 +202,7 @@ Formule de coût : `max(5, round((baseCost * 1.65^niveau * remise) / 5) * 5)`.
 
 ---
 
-## 9. Économie, spécialités de stations, contrats & Hyperdrive ([economy.ts](src/game/economy.ts))
+## 9. Économie, spécialités de stations, contrats & Hyperdrive ([trade.ts](src/game/trade.ts), [contracts.ts](src/game/contracts.ts), [hyperdrive.ts](src/game/hyperdrive.ts))
 
 ### 9.1 Spécialités des stations (`STATION_SPECIALTIES`)
 Chaque station orbitale possède une spécialité influençant son marché, ses tarifs et le **sous-ensemble cohérent d'armes et d'améliorations** proposé dans l'onglet *Arsenal & Vaisseau* (les armes déjà possédées restent toujours équipables depuis n'importe quelle station) :
@@ -271,10 +271,12 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
   - [`body.ts`](src/simulation/body.ts) — utilitaire `forEachTrailPoint` pour parcourir les tampons circulaires de traînée dans l'ordre chronologique ;
   - [`initialState.ts`](src/simulation/initialState.ts) — génération galactique déterministe via `rng` optionnel dans `CreateGalaxyOptions` (`createGalaxy`, `createStarSystemAt`, `spawnNewStarSystem`).
 - **Stabilité, découplage (`src/game/`) & cohérence** :
-  - Modules feuilles et séparation des responsabilités sans cycles d'importation : [`feedback.ts`](src/game/feedback.ts) (`pushAlert`, `pushFloatingText`), [`projectileUtils.ts`](src/game/projectileUtils.ts) (`MAX_PROJECTILES`, `enforceProjectileCap`), [`enemyFactory.ts`](src/game/enemyFactory.ts) (`createEnemy`, `configureSpawnedEnemy`, résolution capteur) et [`enemyRewards.ts`](src/game/enemyRewards.ts) (`awardEnemyKillRewards`) ;
+  - Modules feuilles et séparation des responsabilités sans cycles d'importation : [`feedback.ts`](src/game/feedback.ts) (`pushAlert`, `pushFloatingText`), [`projectileUtils.ts`](src/game/projectileUtils.ts) (`MAX_PROJECTILES`, `enforceProjectileCap`), [`enemyFactory.ts`](src/game/enemyFactory.ts) (`createEnemy`, `configureSpawnedEnemy`, résolution capteur), [`enemySpawning.ts`](src/game/enemySpawning.ts) (apparition des gardiens, boss de prime, escadrons élites et vagues), [`enemyNavigation.ts`](src/game/enemyNavigation.ts) (ligne de tir, détour tangentiel, évitement prédictif CPA / anti-puits, esquive de tirs et séparation boid) et [`enemyRewards.ts`](src/game/enemyRewards.ts) (`awardEnemyKillRewards`) ;
+  - Découpage de l'économie en trois modules dédiés : [`trade.ts`](src/game/trade.ts) (spécialités, marché et soute), [`contracts.ts`](src/game/contracts.ts) (contrats dynamiques et `stepContracts` via `StepContext`) et [`hyperdrive.ts`](src/game/hyperdrive.ts) (ciblage et saut Hyperdrive) ;
   - Découpage de l'ancien module d'anomalies en domaines dédiés adoptant `StepContext` : [`asteroids.ts`](src/game/asteroids.ts), [`wormholes.ts`](src/game/wormholes.ts), [`powerups.ts`](src/game/powerups.ts), [`drones.ts`](src/game/drones.ts) (compactage immédiat des ennemis abattus hors de `state.enemies`) et [`debris.ts`](src/game/debris.ts) (`stepDebris` déterministe via `ctx.rng()`) ;
+  - `stepEnemies` ([`enemies.ts`](src/game/enemies.ts)) adopte `StepContext` (`physics`, `effects`, `audio`, `rng`) ;
   - `spawnDebrisBurst` ([`debris.ts`](src/game/debris.ts)) centralise le largage de débris (ennemis et astéroïdes) avec application systématique du plafond `MAX_ACTIVE_DEBRIS` ;
-  - `spawnBountyBoss` ([`enemies.ts`](src/game/enemies.ts)) applique la mise à l'échelle `difficulty` / `threatLevel` du run en cours ;
+  - `spawnBountyBoss` ([`enemySpawning.ts`](src/game/enemySpawning.ts)) applique la mise à l'échelle `difficulty` / `threatLevel` du run en cours ;
   - `CameraController.worldToScreen` ([`camera.ts`](src/render/camera.ts)) inclut les décalages de secousse caméra pour rester cohérent avec `applyToContainer` ;
   - `ShopModalController.sync` ([`shopModal.ts`](src/ui/shopModal.ts)) conserve `lastBodies` lorsque `bodies` n'est pas fourni.
 
