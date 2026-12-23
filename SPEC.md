@@ -324,6 +324,16 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut dÃ©clencher un saut 
 ## Écran de debug / triche
 
 - Ouverture : double-clic sur le bouton ?? Performances (hors écran d'accueil). Panneau non bloquant (le jeu continue), refermable via ? ; fermé automatiquement à chaque nouvelle partie.
-- Actions : arrimage immédiat à la station la plus proche (sans conditions), +débris ?, +éclats ? (sauvegardés dans le profil), apparition d'ennemis (type au choix, quantité, option élite), suppression des ennemis, téléportation (stations, astres, origine ou coordonnées x/y), soin complet, invincibilité, toutes les armes, améliorations max, +500 XP (perks).
+- Actions : accès au Laboratoire d’équilibrage (DPS / TTK), arrimage immédiat à la station la plus proche (sans conditions), +débris ?, +éclats ? (sauvegardés dans le profil), apparition d'ennemis (type au choix, quantité, option élite), suppression des ennemis, téléportation (stations, astres, origine ou coordonnées x/y), soin complet, invincibilité, toutes les armes, améliorations max, +500 XP (perks).
 - Logique pure dans `src/game/debugTools.ts` (testée dans `tests/debugTools.test.ts`), UI dans `src/ui/debugModal.ts`.
+
+## Laboratoire d’équilibrage caché (DPS & TTK)
+
+- Accès caché : via l’URL avec le hash `#balance` / `#equilibrage` (ou `#/balance`), ou via le bouton `⚖ Laboratoire DPS / TTK` dans le panneau de debug (double-clic sur Performances). La simulation est mise en pause tant que la page est ouverte.
+- Calculs purs dans [`src/game/balanceStats.ts`](src/game/balanceStats.ts) (testés dans `tests/balanceStats.test.ts`), réutilisant directement `weaponConfig.ts`, `enemyConfig.ts`, `catalog.ts`, `rogueliteConfig.ts` et `PHYSICS_TIME_SCALE` (`0.35`, exporté par [`src/simulation/constants.ts`](src/simulation/constants.ts)) :
+  - **DPS des armes** : dégâts/projectile, salve, cadence, DPS direct monocible avec barre comparative, efficacité `DPS / 100 ◆`, et métriques spéciales (perforation, explosion de zone, guidage, et vortex continu + implosion de l’Orbe de Singularité convertis en temps réel).
+  - **Matrice de vitesse de destruction (TTK)** : `Arme × Ennemi` en heatmap (OS instantané à `t = 0`, nombre de salves, secondes réelles, `PV/s`, détection d’impossibilité face à la régénération de l’affixe `shielded`).
+  - **Fiche de référence des ennemis** : PV de base et effectifs, vitesse, stand-off, dégâts de collision/salve, DPS offensif ennemi et récompenses.
+  - **Scénario interactif** : classe de vaisseau, `caliber`, `overclock`, `meta_weapon`, `multishot`, `crit_lens`, `ricochet`, `solar_mastery`, `overdrive`, difficulté, rôle (`pursuer`/`guardian`), menace, élite, affixe bouclier, mode Singularité (`vortex_mid`/`vortex_center`/`direct`), tri et export **Markdown / JSON**.
+- Interface dans [`src/ui/balanceModal.ts`](src/ui/balanceModal.ts) et styles dans [`src/styles/balance.css`](src/styles/balance.css).
 

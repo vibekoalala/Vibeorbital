@@ -23,6 +23,7 @@ export interface DebugModalCallbacks {
   onMaxUpgrades: () => void;
   onAddXp: (amount: number) => void;
   onToggleInvincible: () => void;
+  onOpenBalance?: () => void;
   /** Called when the panel opens so the caller can supply fresh teleport targets. */
   getTeleportTargets: () => DebugTeleportTarget[];
 }
@@ -51,6 +52,10 @@ export class DebugModalController {
     ).join('');
     this.root.innerHTML = `
       <div class="debug-header"><strong>🛠 DEBUG / TRICHE</strong><button type="button" data-act="close">✕</button></div>
+      <section>
+        <h4>Équilibrage</h4>
+        <button type="button" data-act="balance">⚖ Laboratoire DPS / TTK (#balance)</button>
+      </section>
       <section>
         <h4>Station</h4>
         <button type="button" data-act="dock">⚓ Accoster à la station la plus proche</button>
@@ -143,6 +148,9 @@ export class DebugModalController {
     switch (btn.dataset.act) {
       case 'close':
         this.hide();
+        break;
+      case 'balance':
+        cb.onOpenBalance?.();
         break;
       case 'dock':
         cb.onDockNearest();

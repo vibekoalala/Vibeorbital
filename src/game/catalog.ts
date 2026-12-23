@@ -149,7 +149,9 @@ export function getDockTolerances(player: PlayerShip): {
   };
 }
 
-export function getFireRateMultiplier(player: PlayerShip): number {
+export function getFireRateMultiplier(
+  player: Pick<PlayerShip, 'upgrades' | 'bonuses'>,
+): number {
   return (
     (1 + player.upgrades.overclock * WEAPON_BALANCE.upgrades.overclockFireRatePerLevel) *
     player.bonuses.fireRateMul
@@ -165,7 +167,9 @@ export function getDamageMultiplier(
   );
 }
 
-export function getMuzzleSpeedMultiplier(player: PlayerShip): number {
+export function getMuzzleSpeedMultiplier(
+  player: Pick<PlayerShip, 'upgrades'>,
+): number {
   return 1 + player.upgrades.caliber * WEAPON_BALANCE.upgrades.caliberMuzzleSpeedPerLevel;
 }
 

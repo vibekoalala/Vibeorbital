@@ -54,6 +54,7 @@ import type {
 } from './game/types';
 import { pushTrailPoint, type CelestialBody } from './simulation/body';
 import { resolveCollisionsAndEscapes } from './simulation/collisions';
+import { PHYSICS_TIME_SCALE } from './simulation/constants';
 import {
   createGalaxy,
   DEFAULT_PHYSICS_CONFIG,
@@ -86,9 +87,10 @@ import {
   debugUnlockAllWeapons,
 } from './game/debugTools';
 import { DebugModalController } from './ui/debugModal';
+import { BalanceModalController } from './ui/balanceModal';
+import { isBalanceHash } from './game/balanceStats';
 
 const FIXED_DT = 1 / 120;
-const PHYSICS_TIME_SCALE = 0.35;
 const MAX_SUBSTEPS_PER_FRAME = 32;
 const TRAIL_SAMPLE_INTERVAL = 8;
 const RESPAWN_DELAY_SECONDS = 4.0;
@@ -156,6 +158,16 @@ async function main(): Promise<void> {
   const perfMonitor = new PerfMonitor();
   const perfOverlay = new PerfOverlayController();
   let debugModal: DebugModalController;
+  let balanceModal: BalanceModalController;
+
+  const syncBalanceWithHash = (): void => {
+    if (isBalanceHash(window.location.hash)) {
+      input?.clearAllInputs();
+      balanceModal.show();
+    } else if (balanceModal.isOpen()) {
+      balanceModal.hide();
+    }
+  };
 
   function setHomeScreenVisible(visible: boolean): void {
     inHomeScreen = visible;
@@ -525,7 +537,19 @@ async function main(): Promise<void> {
     hud.updateGameHud(gameState, bodies);
   }
 
+  balanceModal = new BalanceModalController({
+    onClose: () => {
+      if (isBalanceHash(window.location.hash)) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    },
+  });
+
   debugModal = new DebugModalController({
+    onOpenBalance: () => {
+      input.clearAllInputs();
+      balanceModal.toggle();
+    },
     onDockNearest: () => {
       const fx: VisualEffectEvent[] = [];
       if (debugDockNearest(gameState, bodies, fx, sound)) {
@@ -703,6 +727,8 @@ async function main(): Promise<void> {
   });
 
   resetSimulation(false, true);
+  syncBalanceWithHash();
+  window.addEventListener('hashchange', syncBalanceWithHash);
 
   window.addEventListener('resize', () => {
     if (inHomeScreen) {
@@ -723,8 +749,10 @@ async function main(): Promise<void> {
 
     const realDt = Math.min(ticker.deltaMS / 1000, 0.05);
 
+    const balanceOpen = balanceModal.isOpen();
     const controlsDisabled =
       inHomeScreen ||
+      balanceOpen ||
       gameState.shopOpen ||
       gameState.perkModalOpen ||
       paused ||
@@ -754,7 +782,11 @@ async function main(): Promise<void> {
     }
 
     const activeStepping =
-      !paused && !gameState.shopOpen && !gameState.perkModalOpen && !gameState.player.gameOver;
+      !paused &&
+      !balanceOpen &&
+      !gameState.shopOpen &&
+      !gameState.perkModalOpen &&
+      !gameState.player.gameOver;
     if (activeStepping) {
       const simStartMs = perfEnabled ? performance.now() : 0;
       accumulator += realDt;
