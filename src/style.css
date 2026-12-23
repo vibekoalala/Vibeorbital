@@ -2803,3 +2803,9 @@ body.in-home-screen .perf-overlay.is-visible {
   padding-top: 3px;
   border-top: 1px solid rgba(160, 195, 255, 0.1);
 }
+
+.perf-toggle-btn.is-active {
+  border-color: rgba(74, 222, 128, 0.55);
+  background: rgba(74, 222, 128, 0.16);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.22);
+}

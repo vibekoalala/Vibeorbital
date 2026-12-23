@@ -23,6 +23,7 @@ export interface HudCallbacks {
   onReset: () => void;
   onToggleInvincible: () => void;
   onToggleMute: () => boolean;
+  onTogglePerf: () => boolean;
   onTriggerWarp: () => void;
   onTriggerEmp: () => void;
   onAbandonContract: () => void;
@@ -39,6 +40,7 @@ export class HudController {
   private readonly toggleBtn: HTMLButtonElement;
   private readonly modeBadgeBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly perfBtn: HTMLButtonElement;
 
   private readonly debrisValEl: HTMLSpanElement;
   private readonly scoreValEl: HTMLSpanElement;
@@ -105,6 +107,7 @@ export class HudController {
         </div>
         <div class="hud-header-actions">
           <button id="btn-mode-badge" class="mode-badge" type="button">SURVIE [I]</button>
+          <button id="btn-perf" class="mute-btn perf-toggle-btn" type="button" title="Performances [F3]" aria-pressed="false">📊</button>
           <button id="btn-mute" class="mute-btn" type="button" title="Audio [M]">🔊</button>
         </div>
       </div>
@@ -285,11 +288,12 @@ export class HudController {
     const hint = document.createElement('div');
     hint.className = 'controls-hint';
     hint.textContent =
-      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–6 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · I: Mode · M: Son · F/G/P : Caméra/Pause';
+      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–6 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · I: Mode · M: Son · F3: Perf · F/G/P : Caméra/Pause';
     document.body.appendChild(hint);
 
     // Wire panel refs
     this.modeBadgeBtn = panel.querySelector<HTMLButtonElement>('#btn-mode-badge')!;
+    this.perfBtn = panel.querySelector<HTMLButtonElement>('#btn-perf')!;
     this.muteBtn = panel.querySelector<HTMLButtonElement>('#btn-mute')!;
     this.debrisValEl = panel.querySelector<HTMLSpanElement>('#hud-debris')!;
     this.scoreValEl = panel.querySelector<HTMLSpanElement>('#hud-score')!;
@@ -342,6 +346,11 @@ export class HudController {
     this.modeBadgeBtn.addEventListener('click', () => {
       callbacks.onToggleInvincible();
       this.modeBadgeBtn.blur();
+    });
+    this.perfBtn.addEventListener('click', () => {
+      const visible = callbacks.onTogglePerf();
+      this.setPerfVisible(visible);
+      this.perfBtn.blur();
     });
     this.muteBtn.addEventListener('click', () => {
       const muted = callbacks.onToggleMute();
@@ -406,6 +415,11 @@ export class HudController {
   public setMuted(muted: boolean): void {
     this.muteBtn.textContent = muted ? '🔇' : '🔊';
     this.muteBtn.classList.toggle('is-muted', muted);
+  }
+
+  public setPerfVisible(visible: boolean): void {
+    this.perfBtn.classList.toggle('is-active', visible);
+    this.perfBtn.setAttribute('aria-pressed', visible ? 'true' : 'false');
   }
 
   public updateStats(stats: HudStats, game: GameState): void {

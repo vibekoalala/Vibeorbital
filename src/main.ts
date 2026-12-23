@@ -586,6 +586,7 @@ async function main(): Promise<void> {
       },
       onToggleInvincible: handleToggleInvincible,
       onToggleMute: handleToggleMute,
+      onTogglePerf: handleTogglePerf,
       onTriggerWarp: handleWarpDash,
       onTriggerEmp: handleEmpNova,
       onAbandonContract: handleAbandonContract,
@@ -593,6 +594,17 @@ async function main(): Promise<void> {
       onDockClick: tryDockOrUndock,
     },
   );
+
+  function handleTogglePerf(): boolean {
+    const visible = perfOverlay.toggle();
+    perfMonitor.reset();
+    perfOverlayElapsed = 0;
+    hud.setPerfVisible(visible);
+    if (visible) {
+      perfOverlay.update(perfMonitor.getSnapshot(readMemoryUsedMb()));
+    }
+    return visible;
+  }
 
   // Unlock Web Audio on first user interaction
   window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
@@ -602,12 +614,7 @@ async function main(): Promise<void> {
     if (e.code === 'F3') {
       e.preventDefault();
       if (e.repeat) return;
-      const visible = perfOverlay.toggle();
-      perfMonitor.reset();
-      perfOverlayElapsed = 0;
-      if (visible) {
-        perfOverlay.update(perfMonitor.getSnapshot(readMemoryUsedMb()));
-      }
+      handleTogglePerf();
       return;
     }
 
