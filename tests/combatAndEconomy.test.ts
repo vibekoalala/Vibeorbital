@@ -35,12 +35,12 @@ import {
   tryTriggerEmpNova,
   tryTriggerWarpDash,
 } from '../src/game/ship';
-import { spawnStationsForGalaxy } from '../src/game/stations';
+import { spawnStationsForGalaxy, stepStations } from '../src/game/stations';
 import { MAX_PROJECTILES } from '../src/game/weapons';
 import { createTrailBuffer, type CelestialBody } from '../src/simulation/body';
 import type { VisualEffectEvent } from '../src/simulation/collisions';
 import { createGalaxy, DEFAULT_PHYSICS_CONFIG } from '../src/simulation/initialState';
-import type { PhysicsConfig } from '../src/simulation/physics';
+import { stepVelocityVerlet, type PhysicsConfig } from '../src/simulation/physics';
 import type { GameState, PlayerShip, Station } from '../src/game/types';
 
 const PHYSICS: PhysicsConfig = { G: 1000, softening: 1.2 };
@@ -580,6 +580,42 @@ test('frontier starter station and player ship spawn at the galaxy rim near an o
   assert.ok(
     nearestBodyDist >= 250,
     `Expected safe clearance from celestial bodies (nearestBodyDist=${nearestBodyDist.toFixed(0)})`,
+  );
+});
+
+test('frontier starter station stays bound to the galaxy over several minutes of simulation', () => {
+  const bodies = createGalaxy({ targetObjectCount: 90, physics: DEFAULT_PHYSICS_CONFIG });
+  const { stations, starterStation } = spawnStationsForGalaxy(bodies, DEFAULT_PHYSICS_CONFIG);
+  assert.ok(starterStation);
+
+  const bh = bodies.find((b) => b.type === 'black_hole')!;
+  const initialR = Math.hypot(
+    starterStation.position.x - bh.position.x,
+    starterStation.position.y - bh.position.y,
+  );
+
+  // Simulate 5 minutes (300 s) of N-body + station motion
+  const stepDt = 0.1;
+  const steps = 3000;
+  const destroyed = new Set<string>();
+  const effects: VisualEffectEvent[] = [];
+  for (let i = 0; i < steps; i++) {
+    stepVelocityVerlet(bodies, stepDt, DEFAULT_PHYSICS_CONFIG);
+    stepStations(stations, bodies, stepDt, DEFAULT_PHYSICS_CONFIG, destroyed, effects);
+  }
+
+  assert.ok(
+    stations.includes(starterStation),
+    'Starter station should survive 5 minutes of orbital motion',
+  );
+
+  const finalR = Math.hypot(
+    starterStation.position.x - bh.position.x,
+    starterStation.position.y - bh.position.y,
+  );
+  assert.ok(
+    finalR <= initialR + 8_000,
+    `Starter station escaped the galaxy (initialR=${initialR.toFixed(0)}, finalR=${finalR.toFixed(0)})`,
   );
 });
 

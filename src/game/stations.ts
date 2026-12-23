@@ -88,6 +88,7 @@ function createFrontierStarterStation(
   let bestX = bhX + 27_200;
   let bestY = bhY;
   let bestR = 27_200;
+  let anchorSun: CelestialBody | null = null;
 
   if (suns.length > 0) {
     const outerSuns = suns
@@ -99,7 +100,7 @@ function createFrontierStarterStation(
 
     const candidateCount = Math.min(3, outerSuns.length);
     const chosen = outerSuns[Math.floor(Math.random() * candidateCount)];
-    const anchorSun = chosen.sun;
+    anchorSun = chosen.sun;
     const anchorSunR = chosen.distFromBh;
     const outwardAngle = Math.atan2(anchorSun.position.y - bhY, anchorSun.position.x - bhX);
 
@@ -158,11 +159,27 @@ function createFrontierStarterStation(
     }
   }
 
-  computeGravitationalAccelerationInto(bestX, bestY, bodies, physics, gravityScratch);
-  const radX = (bestX - bhX) / bestR;
-  const radY = (bestY - bhY) / bestR;
-  const inwardAcc = Math.max(0, -(gravityScratch.x * radX + gravityScratch.y * radY));
-  const vTan = inwardAcc > 0 ? Math.sqrt(bestR * inwardAcc) : circularSpeed(bestR, bhMass, physics);
+  let vx: number;
+  let vy: number;
+  if (anchorSun) {
+    // Orbit the anchor outer sun directly: using the total live gravitational field at bestX/bestY
+    // in sqrt(bestR * inwardAcc) conflates the local sun's strong pull with the galactic center,
+    // which would exceed galactic escape velocity and eject the station from the galaxy.
+    const dx = bestX - anchorSun.position.x;
+    const dy = bestY - anchorSun.position.y;
+    const sunDist = Math.hypot(dx, dy) || 1;
+    const sunCircV = circularSpeed(sunDist, anchorSun.mass, physics);
+    const ux = dx / sunDist;
+    const uy = dy / sunDist;
+    vx = anchorSun.velocity.x - uy * sunCircV;
+    vy = anchorSun.velocity.y + ux * sunCircV;
+  } else {
+    const radX = (bestX - bhX) / bestR;
+    const radY = (bestY - bhY) / bestR;
+    const vTan = circularSpeed(bestR, bhMass, physics);
+    vx = bhVx - radY * vTan;
+    vy = bhVy + radX * vTan;
+  }
 
   const specialty = 'tech' as const;
 
@@ -180,7 +197,7 @@ function createFrontierStarterStation(
     orbitSpin: 1,
     position: { x: bestX, y: bestY },
     prevPosition: { x: bestX, y: bestY },
-    velocity: { x: bhVx - radY * vTan, y: bhVy + radX * vTan },
+    velocity: { x: vx, y: vy },
     radius: STATION_RADIUS,
     rotation: Math.random() * Math.PI * 2,
   };
