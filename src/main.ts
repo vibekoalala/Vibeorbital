@@ -67,6 +67,8 @@ import { GameOverModalController } from './ui/gameOverModal';
 import { HomeModalController } from './ui/homeModal';
 import { HudController } from './ui/hud';
 import { MinimapController } from './ui/minimap';
+import { PerfMonitor } from './perf/perfMonitor';
+import { PerfOverlayController } from './ui/perfOverlay';
 import { PerkModalController } from './ui/perkModal';
 import { ShopModalController } from './ui/shopModal';
 
@@ -76,6 +78,17 @@ const MAX_SUBSTEPS_PER_FRAME = 32;
 const TRAIL_SAMPLE_INTERVAL = 8;
 const RESPAWN_DELAY_SECONDS = 4.0;
 const HUD_STATS_INTERVAL_SEC = 0.2;
+const PERF_OVERLAY_INTERVAL_SEC = 0.2;
+
+function readMemoryUsedMb(): number | null {
+  const perfWithMemory = performance as Performance & {
+    memory?: { usedJSHeapSize: number };
+  };
+  const usedBytes = perfWithMemory.memory?.usedJSHeapSize;
+  return typeof usedBytes === 'number' && Number.isFinite(usedBytes)
+    ? usedBytes / (1024 * 1024)
+    : null;
+}
 
 function rollNextSystemMargin(): number {
   return 8 + Math.floor(Math.random() * 4);
@@ -120,6 +133,7 @@ async function main(): Promise<void> {
   let respawnTimer = 0;
   let plannedNextSystemSize = rollNextSystemMargin();
   let hudStatsElapsed = 0;
+  let perfOverlayElapsed = 0;
   let cachedPrediction: TrajectoryPrediction | null = null;
   let isNewRecordThisRun = false;
   let wasGameOver = false;
@@ -238,6 +252,8 @@ async function main(): Promise<void> {
   let gameOverModal: GameOverModalController;
   let homeModal: HomeModalController;
   let perkModal: PerkModalController;
+  const perfMonitor = new PerfMonitor();
+  const perfOverlay = new PerfOverlayController();
 
   function setHomeScreenVisible(visible: boolean): void {
     inHomeScreen = visible;
@@ -583,6 +599,18 @@ async function main(): Promise<void> {
 
   // Keyboard flight & action controls (physical e.code supports both AZERTY ZQSD and QWERTY WASD).
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'F3') {
+      e.preventDefault();
+      if (e.repeat) return;
+      const visible = perfOverlay.toggle();
+      perfMonitor.reset();
+      perfOverlayElapsed = 0;
+      if (visible) {
+        perfOverlay.update(perfMonitor.getSnapshot(readMemoryUsedMb()));
+      }
+      return;
+    }
+
     sound.unlock();
 
     const target = e.target as HTMLElement | null;
@@ -703,6 +731,15 @@ async function main(): Promise<void> {
   });
 
   app.ticker.add((ticker) => {
+    const perfEnabled = perfOverlay.isVisible();
+    const frameStartMs = perfEnabled ? performance.now() : 0;
+    let simMs = 0;
+    let predictionMs = 0;
+    let renderMs = 0;
+    let hudMs = 0;
+    let substeps = 0;
+    let substepsClamped = false;
+
     const realDt = Math.min(ticker.deltaMS / 1000, 0.05);
 
     syncControls();
@@ -713,8 +750,8 @@ async function main(): Promise<void> {
     const activeStepping =
       !paused && !gameState.shopOpen && !gameState.perkModalOpen && !gameState.player.gameOver;
     if (activeStepping) {
+      const simStartMs = perfEnabled ? performance.now() : 0;
       accumulator += realDt;
-      let substeps = 0;
 
       const physDt = FIXED_DT * PHYSICS_TIME_SCALE;
 
@@ -806,7 +843,11 @@ async function main(): Promise<void> {
       }
 
       if (substeps >= MAX_SUBSTEPS_PER_FRAME && accumulator > FIXED_DT * 4) {
+        substepsClamped = true;
         accumulator = FIXED_DT;
+      }
+      if (perfEnabled) {
+        simMs = performance.now() - simStartMs;
       }
     }
 
@@ -818,51 +859,94 @@ async function main(): Promise<void> {
       camera.x = Math.cos(simTime * 0.08) * 1_600;
       camera.y = Math.sin(simTime * 0.06) * 1_100;
       cachedPrediction = null;
+      const renderStartMs = perfEnabled ? performance.now() : 0;
       renderer.render(realDt, bodies, gameState, camera, null, renderAlpha);
-      return;
-    }
-
-    if (gameState.player.gameOver && !wasGameOver) {
-      wasGameOver = true;
-      finalizeRunRewardsAndRecords();
-      gameOverModal.sync(gameState, metaProfile, lastShardBreakdown, isNewRecordThisRun);
-    }
-
-    perkModal.sync(gameState);
-
-    const interpShipPos = {
-      x:
-        gameState.player.prevPosition.x +
-        (gameState.player.position.x - gameState.player.prevPosition.x) * renderAlpha,
-      y:
-        gameState.player.prevPosition.y +
-        (gameState.player.position.y - gameState.player.prevPosition.y) * renderAlpha,
-    };
-    camera.update(realDt, interpShipPos);
-
-    // Always compute forward trajectory prediction for the player ship.
-    if (!gameState.player.dockedStationId && !gameState.player.gameOver) {
-      cachedPrediction = predictShipTrajectory(
-        gameState.player,
-        bodies,
-        getTrajectoryPredictionDuration(gameState.player),
-        physicsConfig,
-        PHYSICS_TIME_SCALE,
-        hasSolarTrajectoryPrediction(gameState.player),
-      );
+      if (perfEnabled) {
+        renderMs = performance.now() - renderStartMs;
+      }
     } else {
-      cachedPrediction = null;
+      if (gameState.player.gameOver && !wasGameOver) {
+        wasGameOver = true;
+        finalizeRunRewardsAndRecords();
+        gameOverModal.sync(gameState, metaProfile, lastShardBreakdown, isNewRecordThisRun);
+      }
+
+      perkModal.sync(gameState);
+
+      const interpShipPos = {
+        x:
+          gameState.player.prevPosition.x +
+          (gameState.player.position.x - gameState.player.prevPosition.x) * renderAlpha,
+        y:
+          gameState.player.prevPosition.y +
+          (gameState.player.position.y - gameState.player.prevPosition.y) * renderAlpha,
+      };
+      camera.update(realDt, interpShipPos);
+
+      // Always compute forward trajectory prediction for the player ship.
+      if (!gameState.player.dockedStationId && !gameState.player.gameOver) {
+        const predStartMs = perfEnabled ? performance.now() : 0;
+        cachedPrediction = predictShipTrajectory(
+          gameState.player,
+          bodies,
+          getTrajectoryPredictionDuration(gameState.player),
+          physicsConfig,
+          PHYSICS_TIME_SCALE,
+          hasSolarTrajectoryPrediction(gameState.player),
+        );
+        if (perfEnabled) {
+          predictionMs = performance.now() - predStartMs;
+        }
+      } else {
+        cachedPrediction = null;
+      }
+
+      const renderStartMs = perfEnabled ? performance.now() : 0;
+      renderer.render(realDt, bodies, gameState, camera, cachedPrediction, renderAlpha);
+      minimap.render(bodies, gameState);
+      if (perfEnabled) {
+        renderMs = performance.now() - renderStartMs;
+      }
+
+      const hudStartMs = perfEnabled ? performance.now() : 0;
+      hud.updateGameHud(gameState, bodies);
+
+      hudStatsElapsed += realDt;
+      if (hudStatsElapsed >= HUD_STATS_INTERVAL_SEC) {
+        hudStatsElapsed = 0;
+        checkMidRunRecords();
+        refreshStats();
+      }
+      if (perfEnabled) {
+        hudMs = performance.now() - hudStartMs;
+      }
     }
 
-    renderer.render(realDt, bodies, gameState, camera, cachedPrediction, renderAlpha);
-    minimap.render(bodies, gameState);
-    hud.updateGameHud(gameState, bodies);
+    if (perfEnabled) {
+      const workMs = performance.now() - frameStartMs;
+      perfMonitor.recordFrame({
+        deltaMs: ticker.deltaMS,
+        workMs,
+        simMs,
+        predictionMs,
+        renderMs,
+        hudMs,
+        substeps,
+        substepsClamped,
+        entities: {
+          bodies: bodies.length,
+          enemies: gameState.enemies.length,
+          projectiles: gameState.projectiles.length,
+          debris: gameState.debris.length,
+          asteroids: gameState.asteroids.length,
+        },
+      });
 
-    hudStatsElapsed += realDt;
-    if (hudStatsElapsed >= HUD_STATS_INTERVAL_SEC) {
-      hudStatsElapsed = 0;
-      checkMidRunRecords();
-      refreshStats();
+      perfOverlayElapsed += realDt;
+      if (perfOverlayElapsed >= PERF_OVERLAY_INTERVAL_SEC) {
+        perfOverlayElapsed = 0;
+        perfOverlay.update(perfMonitor.getSnapshot(readMemoryUsedMb()));
+      }
     }
   });
 }
