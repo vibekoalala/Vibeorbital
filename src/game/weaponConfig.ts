@@ -112,13 +112,13 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     description: 'Salve de 3 micro-missiles guidés vers les ennemis proches.',
     price: 195, // ◆
     damage: 1.9, // PV
-    fireRate: 1.25, // tirs/s
+    fireRate: 0.25, // tirs/s
     muzzleSpeed: 390, // u/s
     gravityScale: 0.7, // × gravité
     count: 3, // projectiles
     spread: 0.42, // rad
     radius: 2.4, // u
-    maxAge: 4.2, // s
+    maxAge: 2, // s
     pierce: 1, // cibles
     splashRadius: 0, // u
     color: 0x00f5d4, // 0xRRGGBB
