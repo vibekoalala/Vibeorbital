@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { clamp, lerp } from '../core/math';
 import type { CelestialBody } from '../simulation/body';
+import { drawBlackHoleVisual } from './blackHoleVisual';
 
 /**
  * Manages the PixiJS sprite/graphics container for celestial bodies
@@ -113,13 +114,7 @@ export class BodySpriteLayer {
     const r = body.radius;
 
     if (body.type === 'black_hole') {
-      g.circle(0, 0, r * 3.8).fill({ color: 0x3a1c71, alpha: 0.14 });
-      g.circle(0, 0, r * 2.75).fill({ color: 0xff6b35, alpha: 0.16 });
-      g.ellipse(0, 0, r * 2.55, r * 1.15).stroke({ width: r * 0.34, color: 0xff7b2f, alpha: 0.28 });
-      g.ellipse(0, 0, r * 1.95, r * 0.9).stroke({ width: r * 0.18, color: 0xffc875, alpha: 0.45 });
-      g.circle(0, 0, r * 1.48).fill({ color: 0xffb347, alpha: 0.26 });
-      g.circle(0, 0, r * 1.07).stroke({ width: Math.max(4, r * 0.12), color: 0xffdf91, alpha: 0.9 });
-      g.circle(0, 0, r).fill({ color: 0x030308 });
+      drawBlackHoleVisual(g, 0, 0, r, 0, 4);
       return;
     }
 

@@ -10,7 +10,11 @@ import { PERK_BALANCE } from '../src/game/rogueliteConfig';
 import { applyDamageToPlayer, computePlayerDamageSplit } from '../src/game/ship';
 import type { Projectile } from '../src/game/types';
 import { WEAPON_BALANCE } from '../src/game/weaponConfig';
-import { stepProjectiles, tryFirePlayerWeapon } from '../src/game/weapons';
+import {
+  computeSingularityVortexDps,
+  stepProjectiles,
+  tryFirePlayerWeapon,
+} from '../src/game/weapons';
 import { createTrailBuffer } from '../src/simulation/body';
 import type { PhysicsConfig } from '../src/simulation/physics';
 import { createTestBody, createTestState } from './helpers/fixtures';
@@ -353,18 +357,68 @@ test('stepProjectiles pulls enemies/debris/enemy bolts into singularity_cannon a
   });
   const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, []);
 
-  // Step 1: vortex pulls enemy, debris, and enemy bolt toward x=100
+  // Step 1: vortex pulls enemy, debris, and enemy bolt toward x=100 and deals continuous tidal damage
   stepProjectiles(state, [], 0.02, ctx);
   assert.ok(enemy.velocity.x < 0, 'Vortex should pull enemy toward orb');
+  assert.ok(enemy.hp < 100, 'Vortex should deal continuous tidal damage while pulling');
   assert.ok(state.debris[0].velocity.x < 0, 'Vortex should pull debris toward orb');
   assert.ok(enemyBolt.velocity.x < 0, 'Vortex should pull enemy projectile toward orb');
 
   // Step 2: age >= maxAge triggers singularity implosion splash damage
+  const hpBeforeImplosion = enemy.hp;
   stepProjectiles(state, [], 0.04, ctx);
   const expectedImplosionDmg = 10 * WEAPON_BALANCE.splash.singularityImplosionDamageMul;
-  assert.ok(enemy.hp < 100, 'Implosion should damage nearby enemy');
-  assert.ok(100 - enemy.hp <= expectedImplosionDmg + 0.01);
+  assert.ok(enemy.hp < hpBeforeImplosion, 'Implosion should damage nearby enemy');
+  assert.ok(hpBeforeImplosion - enemy.hp <= expectedImplosionDmg + 0.01);
   assert.ok(ctx.effects.some((e) => e.kind === 'singularity'));
+});
+
+test('computeSingularityVortexDps and vortex pull scale strongly toward the center', () => {
+  const pullR = 155;
+  const centerDps = computeSingularityVortexDps(8.5, 5, pullR);
+  const midDps = computeSingularityVortexDps(8.5, 75, pullR);
+  const edgeDps = computeSingularityVortexDps(8.5, 145, pullR);
+  const outsideDps = computeSingularityVortexDps(8.5, 160, pullR);
+
+  assert.equal(outsideDps, 0);
+  assert.ok(edgeDps > 0, 'Outer edge inside vortex should still deal light damage');
+  assert.ok(midDps > edgeDps, 'Mid-range DPS should exceed outer edge DPS');
+  assert.ok(centerDps > midDps * 2, 'Center DPS should be much higher than mid-range DPS');
+
+  const innerEnemy = createEnemy('e-inner', 'dreadnought', 'pursuer', 120, 0, 120, 0);
+  innerEnemy.hp = 100;
+  innerEnemy.maxHp = 100;
+  const outerEnemy = createEnemy('e-outer', 'dreadnought', 'pursuer', 240, 0, 120, 0);
+  outerEnemy.hp = 100;
+  outerEnemy.maxHp = 100;
+
+  const orb = makeProjectile({
+    id: 'sing-2',
+    weaponId: 'singularity_cannon',
+    position: { x: 100, y: 0 },
+    velocity: { x: 0, y: 0 },
+    damage: 8.5,
+    splashRadius: 95,
+    vortexPullRadius: 155,
+    age: 0,
+    maxAge: 3.5,
+  });
+
+  const state = createTestState({
+    projectiles: [orb],
+    enemies: [innerEnemy, outerEnemy],
+  });
+  const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, []);
+
+  stepProjectiles(state, [], 0.1, ctx);
+
+  const innerDmg = 100 - innerEnemy.hp;
+  const outerDmg = 100 - outerEnemy.hp;
+  assert.ok(innerDmg > outerDmg * 5, `Expected inner damage (${innerDmg}) >> outer damage (${outerDmg})`);
+  assert.ok(
+    innerEnemy.velocity.x < outerEnemy.velocity.x,
+    'Inner enemy should experience stronger inward pull & velocity capture than outer enemy',
+  );
 });
 
 test('stepProjectiles applies cryo_rounds slowTimer on hit', () => {

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Projectile } from '../src/game/types';
+import {
+  applySpaghettificationOffset,
+  computeSpaghettification,
+  createSpaghettificationState,
+} from '../src/render/blackHoleVisual.ts';
 import { computeEdgeChevronPose } from '../src/render/tacticalOverlayRenderer.ts';
+import { createTrailBuffer } from '../src/simulation/body';
+import { createTestBody } from './helpers/fixtures';
 
 test('computeEdgeChevronPose returns null when target is inside padded viewport bounds', () => {
   assert.equal(computeEdgeChevronPose(640, 360, 1280, 720, 26), null);
@@ -52,4 +60,82 @@ test('computeEdgeChevronPose clamps diagonal off-screen targets along ray from v
   assert.ok(Math.abs(pose.x - (w - margin)) < 1e-6);
   assert.ok(Math.abs(pose.y - 640) < 1e-6);
   assert.ok(Math.abs(pose.angle - Math.atan2(ty - h * 0.5, tx - w * 0.5)) < 1e-6);
+});
+
+test('computeSpaghettification ramps up near central black holes and singularity projectiles', () => {
+  const bh = createTestBody({
+    id: 'bh-0',
+    type: 'black_hole',
+    radius: 88,
+    position: { x: 0, y: 0 },
+  });
+  const singProj: Projectile = {
+    id: 'sing-1',
+    owner: 'player',
+    weaponId: 'singularity_cannon',
+    position: { x: 1000, y: 0 },
+    prevPosition: { x: 1000, y: 0 },
+    velocity: { x: 0, y: 0 },
+    radius: 5.5,
+    damage: 8.5,
+    gravityScale: 0.45,
+    age: 0.5,
+    maxAge: 3.5,
+    color: 0x9d4edd,
+    pierceLeft: 99,
+    splashRadius: 95,
+    homingTurnRate: 0,
+    vortexPullRadius: 155,
+    bouncesLeft: 0,
+    hitEnemyIds: new Set(),
+    trail: createTrailBuffer(4),
+  };
+
+  const out = createSpaghettificationState();
+
+  // Far from any black hole -> no spaghettification
+  computeSpaghettification(500, 500, [bh], [singProj], 1, out, true);
+  assert.equal(out.strength, 0);
+  assert.equal(out.stretch, 1);
+  assert.equal(out.squeeze, 1);
+
+  // Near central black hole -> stretched radially toward (0,0) and squeezed perpendicularly
+  computeSpaghettification(140, 0, [bh], [], 1, out, true);
+  assert.ok(out.strength > 0.5);
+  assert.ok(out.stretch > 2.0);
+  assert.ok(out.squeeze < 0.6);
+  assert.ok(Math.abs(out.dirX + 1) < 1e-6);
+  assert.ok(Math.abs(out.dirY) < 1e-6);
+
+  // Near singularity projectile -> stronger closer to center
+  computeSpaghettification(1080, 0, [bh], [singProj], 1, out, true);
+  const outerStrength = out.strength;
+  computeSpaghettification(1020, 0, [bh], [singProj], 1, out, true);
+  const innerStrength = out.strength;
+  assert.ok(outerStrength > 0);
+  assert.ok(innerStrength > outerStrength);
+
+  // Player mode (includeProjectiles = false) ignores singularity projectiles
+  computeSpaghettification(1020, 0, [bh], [singProj], 1, out, false);
+  assert.equal(out.strength, 0);
+});
+
+test('applySpaghettificationOffset stretches along pull axis and compresses perpendicularly', () => {
+  const spag = createSpaghettificationState();
+  spag.strength = 1;
+  spag.dirX = 1;
+  spag.dirY = 0;
+  spag.stretch = 3.0;
+  spag.squeeze = 0.4;
+
+  const out = { x: 0, y: 0 };
+  applySpaghettificationOffset(10, 5, spag, out);
+  assert.ok(Math.abs(out.x - 30) < 1e-6);
+  assert.ok(Math.abs(out.y - 2) < 1e-6);
+
+  // Identity when strength = 0
+  spag.strength = 0;
+  applySpaghettificationOffset(10, 5, spag, out);
+  assert.equal(out.x, 10);
+  assert.equal(out.y, 5);
 });

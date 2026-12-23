@@ -128,11 +128,11 @@ export const WEAPONS: Record<WeaponId, WeaponSpec> = {
     id: 'singularity_cannon',
     name: 'Orbe de Singularité',
     shortName: 'Singularité',
-    description: 'Vortex attirant ennemis, débris et tirs avant d’imploser.',
+    description: 'Mini trou noir attirant ennemis, débris et tirs en les broyant au centre avant d’imploser.',
     price: 340, // ◆
     damage: 8.5, // PV
     fireRate: 0.65, // tirs/s
-    muzzleSpeed: 300, // u/s
+    muzzleSpeed: 215, // u/s
     gravityScale: 0.45, // × gravité
     count: 1, // projectiles
     spread: 0, // rad
@@ -210,6 +210,8 @@ export const WEAPON_BALANCE = {
   splash: {
     /** Perte maximale de dégâts en bord de zone (ratio [0..1] ; 0.55 => 45% des dégâts au bord). */
     edgeFalloff: 0.55,
+    /** Perte maximale de dégâts en bord de zone pour l'implosion de Singularité (0.8 => 20% au bord, 100% au centre). */
+    singularityEdgeFalloff: 0.8,
     /** Multiplicateur des dégâts de zone appliqués aux astéroïdes (sans unité). */
     asteroidDamageMul: 0.85,
     /** Multiplicateur de dégâts de l'implosion finale de Singularité (sans unité). */
@@ -248,17 +250,27 @@ export const WEAPON_BALANCE = {
 
   /** Paramètres du champ d'attraction gravitationnelle (Orbe de Singularité) */
   vortex: {
-    /** Distance minimale au carré en dessous de laquelle l'attraction est ignorée (u²). */
+    /** Distance minimale au carré en dessous de laquelle l'accélération radiale est ignorée (u²). */
     minPullDistSq: 16,
-    /** Accélération d'attraction maximale exercée sur les ennemis (u/s²). */
-    enemyPullForce: 380,
-    /** Atténuation linéaire de l'attraction ennemie au bord du vortex (ratio [0..1]). */
-    enemyPullFalloff: 0.45,
+    /** Accélération d'attraction maximale au centre exercée sur les ennemis (u/s²). */
+    enemyPullForce: 1350,
+    /** Fraction de la force d'attraction conservée en bordure externe du vortex (ratio [0..1]). */
+    enemyPullEdgeRatio: 0.3,
+    /** Amortissement de vitesse relative vers la vitesse de l'orbe pour capturer les ennemis au centre (s⁻¹). */
+    enemyVelocityDamping: 3.4,
+    /** Multiplicateur de DPS continu au centre du vortex (par rapport aux dégâts de base, s⁻¹). */
+    centerDamageRateMul: 1.85,
+    /** Multiplicateur de DPS continu en bordure externe du vortex (par rapport aux dégâts de base, s⁻¹). */
+    edgeDamageRateMul: 0.12,
+    /** Exposant de concentration des dégâts vers le centre (2.0 = montée quadratique vers le cœur). */
+    damageFalloffExponent: 2.0,
+    /** Multiplicateur des dégâts continus du vortex appliqués aux astéroïdes (sans unité). */
+    asteroidDamageMul: 0.7,
     /** Accélération d'attraction exercée sur les débris (u/s²). */
-    debrisPullForce: 420,
+    debrisPullForce: 680,
     /** Accélération d'attraction exercée sur les projectiles ennemis (u/s²). */
-    enemyProjectilePullForce: 480,
+    enemyProjectilePullForce: 720,
     /** Rayon au cœur du vortex dans lequel les projectiles ennemis sont absorbés (u). */
-    consumeEnemyProjectileRadius: 22,
+    consumeEnemyProjectileRadius: 24,
   },
 } as const;

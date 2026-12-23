@@ -1,4 +1,5 @@
 import type { StepContext } from '../core/context';
+import { clamp } from '../core/math';
 import { createTrailBuffer, pushTrailPoint, type CelestialBody, type Vec2 } from '../simulation/body';
 import { minSegmentDistanceSq } from '../simulation/collisions';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
@@ -265,6 +266,7 @@ function triggerSplashDamage(
   }
 
   const rSq = splashRadius * splashRadius;
+  const edgeFalloff = isSingularity ? splashCfg.singularityEdgeFalloff : splashCfg.edgeFalloff;
   const enemyCount = state.enemies.length;
   for (let i = 0; i < enemyCount; i++) {
     const e = state.enemies[i];
@@ -274,7 +276,7 @@ function triggerSplashDamage(
     const distSq = dx * dx + dy * dy;
     if (distSq <= rSq) {
       const dist = Math.sqrt(distSq);
-      const falloff = 1 - splashCfg.edgeFalloff * (dist / splashRadius);
+      const falloff = 1 - edgeFalloff * (dist / splashRadius);
       e.hp -= damage * falloff;
       e.hitFlashTimer = 0.14;
       e.alerted = true;
@@ -296,30 +298,101 @@ function triggerSplashDamage(
   }
 }
 
+/**
+ * Computes the continuous tidal damage rate (HP/s) of a singularity vortex at a given distance.
+ * Deals much higher DPS near the event horizon (center) and light grazing damage near the outer edge.
+ */
+export function computeSingularityVortexDps(
+  baseDamage: number,
+  distance: number,
+  pullRadius: number,
+): number {
+  if (pullRadius <= 0 || distance >= pullRadius || baseDamage <= 0) {
+    return 0;
+  }
+  const vortexCfg = WEAPON_BALANCE.vortex;
+  const prox = clamp(1 - distance / pullRadius, 0, 1);
+  const rateMul =
+    vortexCfg.edgeDamageRateMul +
+    (vortexCfg.centerDamageRateMul - vortexCfg.edgeDamageRateMul) *
+      Math.pow(prox, vortexCfg.damageFalloffExponent);
+  return baseDamage * rateMul;
+}
+
 function applySingularityVortex(
   p: Projectile,
   state: GameState,
   physDt: number,
   consumedEnemyProjIds: Set<string>,
+  ctx: Pick<StepContext, 'effects' | 'audio'>,
 ): void {
   const vortexCfg = WEAPON_BALANCE.vortex;
   const pullRSq = p.vortexPullRadius * p.vortexPullRadius;
   const consumeRSq =
     vortexCfg.consumeEnemyProjectileRadius * vortexCfg.consumeEnemyProjectileRadius;
+  const cryoStacks = getPerkStacks(state.player, 'cryo_rounds');
+  const flashPulse = Math.floor(p.age * 8) !== Math.floor(Math.max(0, p.age - physDt) * 8);
 
-  for (let eIdx = 0; eIdx < state.enemies.length; eIdx++) {
+  const enemyCount = state.enemies.length;
+  for (let eIdx = 0; eIdx < enemyCount; eIdx++) {
     const e = state.enemies[eIdx];
     if (e.hp <= 0) continue;
     const dx = p.position.x - e.position.x;
     const dy = p.position.y - e.position.y;
     const dSq = dx * dx + dy * dy;
-    if (dSq < pullRSq && dSq > vortexCfg.minPullDistSq) {
+    if (dSq < pullRSq) {
       const d = Math.sqrt(dSq);
-      const f =
-        vortexCfg.enemyPullForce *
-        (1 - (d / p.vortexPullRadius) * vortexCfg.enemyPullFalloff);
-      e.velocity.x += (dx / d) * f * physDt;
-      e.velocity.y += (dy / d) * f * physDt;
+      const prox = clamp(1 - d / p.vortexPullRadius, 0, 1);
+
+      // Dampen relative velocity toward the singularity orb so targets are captured in the core.
+      const damp = Math.min(1, vortexCfg.enemyVelocityDamping * (0.25 + 0.75 * prox) * physDt);
+      e.velocity.x += (p.velocity.x - e.velocity.x) * damp;
+      e.velocity.y += (p.velocity.y - e.velocity.y) * damp;
+
+      if (dSq > vortexCfg.minPullDistSq) {
+        const pullFactor =
+          vortexCfg.enemyPullEdgeRatio + (1 - vortexCfg.enemyPullEdgeRatio) * prox * prox;
+        const f = vortexCfg.enemyPullForce * pullFactor;
+        e.velocity.x += (dx / d) * f * physDt;
+        e.velocity.y += (dy / d) * f * physDt;
+      }
+
+      // Continuous tidal damage: devastating near the center, light near the outer edge.
+      const dps = computeSingularityVortexDps(p.damage, d, p.vortexPullRadius);
+      if (dps > 0) {
+        e.hp -= dps * physDt;
+        e.alerted = true;
+        if (flashPulse) {
+          e.hitFlashTimer = Math.max(e.hitFlashTimer, 0.06);
+        }
+        if (cryoStacks > 0) {
+          e.slowTimer = Math.max(
+            e.slowTimer,
+            WEAPON_BALANCE.modifiers.cryoBaseDuration +
+              cryoStacks * WEAPON_BALANCE.modifiers.cryoDurationPerStack,
+          );
+        }
+        if (e.hp <= 0) {
+          e.hp = 0;
+          awardEnemyKillRewards(state, e, ctx.effects, ctx.audio);
+        }
+      }
+    }
+  }
+
+  for (let aIdx = 0; aIdx < state.asteroids.length; aIdx++) {
+    const a = state.asteroids[aIdx];
+    if (a.hp <= 0) continue;
+    const dx = p.position.x - a.position.x;
+    const dy = p.position.y - a.position.y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < pullRSq) {
+      const d = Math.sqrt(dSq);
+      const dps =
+        computeSingularityVortexDps(p.damage, d, p.vortexPullRadius) * vortexCfg.asteroidDamageMul;
+      if (dps > 0) {
+        damageAsteroid(state, a, dps * physDt, ctx.effects, ctx.audio);
+      }
     }
   }
 
@@ -330,8 +403,10 @@ function applySingularityVortex(
     const dSq = dx * dx + dy * dy;
     if (dSq < pullRSq && dSq > vortexCfg.minPullDistSq) {
       const d = Math.sqrt(dSq);
-      db.velocity.x += (dx / d) * vortexCfg.debrisPullForce * physDt;
-      db.velocity.y += (dy / d) * vortexCfg.debrisPullForce * physDt;
+      const prox = clamp(1 - d / p.vortexPullRadius, 0, 1);
+      const f = vortexCfg.debrisPullForce * (0.4 + 0.6 * prox);
+      db.velocity.x += (dx / d) * f * physDt;
+      db.velocity.y += (dy / d) * f * physDt;
     }
   }
 
@@ -345,8 +420,10 @@ function applySingularityVortex(
       consumedEnemyProjIds.add(ep.id);
     } else if (dSq < pullRSq && dSq > vortexCfg.minPullDistSq) {
       const d = Math.sqrt(dSq);
-      ep.velocity.x += (dx / d) * vortexCfg.enemyProjectilePullForce * physDt;
-      ep.velocity.y += (dy / d) * vortexCfg.enemyProjectilePullForce * physDt;
+      const prox = clamp(1 - d / p.vortexPullRadius, 0, 1);
+      const f = vortexCfg.enemyProjectilePullForce * (0.4 + 0.6 * prox);
+      ep.velocity.x += (dx / d) * f * physDt;
+      ep.velocity.y += (dy / d) * f * physDt;
     }
   }
 }
@@ -593,9 +670,9 @@ export function stepProjectiles(
       }
     }
 
-    // Singularity vortex attraction field
+    // Singularity vortex attraction field & continuous tidal damage
     if (p.vortexPullRadius > 0 && p.owner === 'player') {
-      applySingularityVortex(p, state, physDt, consumedEnemyProjIds);
+      applySingularityVortex(p, state, physDt, consumedEnemyProjIds, ctx);
     }
 
     // Gravity-following ballistic integration.

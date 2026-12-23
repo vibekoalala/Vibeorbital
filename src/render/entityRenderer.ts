@@ -2,7 +2,14 @@ import type { Graphics } from 'pixi.js';
 import { clamp, isInBounds, lerp, type ViewportBounds } from '../core/math';
 import { ENEMY_BALANCE, SNIPER_CHARGE_DURATION } from '../game/enemyConfig';
 import type { GameState, Station } from '../game/types';
-import { forEachTrailPoint, type CelestialBody } from '../simulation/body';
+import { forEachTrailPoint, type CelestialBody, type Vec2 } from '../simulation/body';
+import {
+  applySpaghettificationOffset,
+  computeSpaghettification,
+  createSpaghettificationState,
+  drawBlackHoleVisual,
+  type SpaghettificationState,
+} from './blackHoleVisual';
 
 const SWARMER_HULL = [1.25, 0, -0.9, 0.85, -0.45, 0, -0.9, -0.85] as const;
 const INTERCEPTOR_HULL = [
@@ -33,6 +40,7 @@ const PLAYER_HULL = [
 ] as const;
 
 const PROJECTILE_TRAIL_BANDS = 6;
+const spagOffsetScratch: Vec2 = { x: 0, y: 0 };
 
 function drawRotatedPoly(
   g: Graphics,
@@ -42,14 +50,23 @@ function drawRotatedPoly(
   sin: number,
   scale: number,
   flatCoords: readonly number[],
+  spag?: Readonly<SpaghettificationState>,
 ): void {
   const rc = cos * scale;
   const rs = sin * scale;
+  const hasSpag = spag !== undefined && spag.strength > 1e-4;
   for (let i = 0; i < flatCoords.length; i += 2) {
     const lx = flatCoords[i];
     const ly = flatCoords[i + 1];
-    const wx = cx + lx * rc - ly * rs;
-    const wy = cy + lx * rs + ly * rc;
+    let ox = lx * rc - ly * rs;
+    let oy = lx * rs + ly * rc;
+    if (hasSpag) {
+      applySpaghettificationOffset(ox, oy, spag, spagOffsetScratch);
+      ox = spagOffsetScratch.x;
+      oy = spagOffsetScratch.y;
+    }
+    const wx = cx + ox;
+    const wy = cy + oy;
     if (i === 0) g.moveTo(wx, wy);
     else g.lineTo(wx, wy);
   }
@@ -108,6 +125,7 @@ export class EntityRenderer {
   private trailBands = 1;
   private trailCurrentBand = 0;
   private trailNextBoundary = 1;
+  private readonly spagScratch: SpaghettificationState = createSpaghettificationState();
 
   private readonly onProjectileTrailPoint = (x: number, y: number, index: number): void => {
     const g = this.trailGraphics!;
@@ -151,8 +169,8 @@ export class EntityRenderer {
     this.drawPowerUps(g, gameState, bounds, zoom, animTime, renderAlpha);
     this.drawDebris(g, gameState, bounds, zoom, renderAlpha);
     this.drawProjectiles(g, gameState, zoom, animTime, renderAlpha);
-    this.drawEnemies(g, gameState, bounds, zoom, animTime, renderAlpha);
-    this.drawPlayer(g, gameState, zoom, animTime, renderAlpha);
+    this.drawEnemies(g, bodies, gameState, bounds, zoom, animTime, renderAlpha);
+    this.drawPlayer(g, bodies, gameState, zoom, animTime, renderAlpha);
   }
 
   private drawSolarStormCoronas(
@@ -543,11 +561,11 @@ export class EntityRenderer {
       const drawR = Math.max(p.radius, 1.8 / zoom);
       if (p.vortexPullRadius > 0) {
         g.circle(px, py, p.vortexPullRadius)
-          .fill({ color: 0x7b2cbf, alpha: 0.06 })
-          .stroke({ width: Math.max(minStroke, 1.3), color: 0x9d4edd, alpha: 0.36 });
+          .fill({ color: 0x3a1c71, alpha: 0.06 })
+          .stroke({ width: Math.max(minStroke, 1.2), color: 0x9d4edd, alpha: 0.34 });
 
-        const swirlSpin = animTime * 5.4 + p.age * 3.2;
-        const swirlR = Math.max(drawR * 2.8, p.vortexPullRadius * 0.34);
+        const swirlSpin = animTime * 5.2 + p.age * 3.0;
+        const swirlR = Math.max(drawR * 3.6, p.vortexPullRadius * 0.48);
         drawSwirlArcs(
           g,
           px,
@@ -555,16 +573,15 @@ export class EntityRenderer {
           swirlR,
           swirlSpin,
           3,
-          Math.PI * 0.45,
-          Math.max(minStroke * 1.15, 1.5),
+          Math.PI * 0.42,
+          Math.max(minStroke * 1.05, 1.3),
           0xc77dff,
-          0.75,
+          0.55,
         );
 
-        g.circle(px, py, drawR * 2.1).fill({ color: 0x9d4edd, alpha: 0.35 });
-        g.circle(px, py, drawR * 1.35)
-          .fill({ color: 0x10002b, alpha: 0.96 })
-          .stroke({ width: Math.max(minStroke, 1.2), color: 0xe0aaff, alpha: 0.92 });
+        const coreR = drawR * 1.65;
+        const bhSpin = animTime * 1.6 + p.age * 2.2;
+        drawBlackHoleVisual(g, px, py, coreR, bhSpin, Math.max(minStroke * 0.8, 0.9));
       } else {
         g.circle(px, py, drawR * 1.9).fill({ color: p.color, alpha: 0.28 });
         g.circle(px, py, drawR).fill({ color: 0xffffff, alpha: 0.95 });
@@ -576,6 +593,7 @@ export class EntityRenderer {
 
   private drawEnemies(
     g: Graphics,
+    bodies: readonly CelestialBody[],
     game: GameState,
     bounds: ViewportBounds,
     zoom: number,
@@ -634,6 +652,27 @@ export class EntityRenderer {
       const rc = c * r;
       const rs = s * r;
       const fill = e.hitFlashTimer > 0 ? 0xffffff : e.color;
+      const spag = computeSpaghettification(
+        x,
+        y,
+        bodies,
+        game.projectiles,
+        alpha,
+        this.spagScratch,
+        true,
+      );
+
+      // Tidal spaghettification filament pulling toward the black hole center.
+      if (spag.strength > 0.2) {
+        const pullLen = r * (1.2 + spag.strength * 2.6);
+        g.moveTo(x, y)
+          .lineTo(x + spag.dirX * pullLen, y + spag.dirY * pullLen)
+          .stroke({
+            width: Math.max(strokeW * 1.1, r * 0.28 * (1 - spag.strength * 0.45)),
+            color: 0xffc875,
+            alpha: 0.45 * spag.strength * hullAlpha,
+          });
+      }
 
       if (e.type === 'sniper' && e.sniperChargeTimer > 0 && detailAlpha > 0.01) {
         const noseX = x + 1.55 * rc;
@@ -651,68 +690,74 @@ export class EntityRenderer {
       }
 
       if (e.type === 'swarmer') {
-        drawRotatedPoly(g, x, y, c, s, r, SWARMER_HULL);
+        drawRotatedPoly(g, x, y, c, s, r, SWARMER_HULL, spag);
         g.fill({ color: fill, alpha: hullAlpha }).stroke({
           width: strokeW * 0.7,
           color: 0xffffff,
           alpha: 0.45 * hullAlpha,
         });
       } else if (e.type === 'interceptor') {
-        drawRotatedPoly(g, x, y, c, s, r, INTERCEPTOR_HULL);
+        drawRotatedPoly(g, x, y, c, s, r, INTERCEPTOR_HULL, spag);
         g.fill({ color: fill, alpha: hullAlpha }).stroke({
           width: strokeW * 0.8,
           color: 0xffe5b4,
           alpha: 0.65 * hullAlpha,
         });
       } else if (e.type === 'sniper') {
-        drawRotatedPoly(g, x, y, c, s, r, SNIPER_HULL);
+        drawRotatedPoly(g, x, y, c, s, r, SNIPER_HULL, spag);
         g.fill({ color: fill, alpha: hullAlpha }).stroke({
           width: strokeW * 0.9,
           color: 0xff85c0,
           alpha: 0.85 * hullAlpha,
         });
-        g.circle(x + 0.15 * rc, y + 0.15 * rs, r * 0.24).fill({
+        applySpaghettificationOffset(0.15 * rc, 0.15 * rs, spag, spagOffsetScratch);
+        g.circle(x + spagOffsetScratch.x, y + spagOffsetScratch.y, r * 0.24 * spag.squeeze).fill({
           color: 0xff2a85,
           alpha: 0.95 * hullAlpha,
         });
       } else if (e.type === 'gunship') {
-        drawRotatedPoly(g, x, y, c, s, r, GUNSHIP_HULL);
+        drawRotatedPoly(g, x, y, c, s, r, GUNSHIP_HULL, spag);
         g.fill({ color: fill, alpha: hullAlpha }).stroke({
           width: strokeW,
           color: 0x1a1a2e,
           alpha: 0.85 * hullAlpha,
         });
-        g.circle(x + 0.35 * rc, y + 0.35 * rs, r * 0.35).fill({
+        applySpaghettificationOffset(0.35 * rc, 0.35 * rs, spag, spagOffsetScratch);
+        g.circle(x + spagOffsetScratch.x, y + spagOffsetScratch.y, r * 0.35 * spag.squeeze).fill({
           color: 0xff4d6d,
           alpha: 0.9 * hullAlpha,
         });
       } else if (e.type === 'boss') {
-        drawRotatedPoly(g, x, y, c, s, r, BOSS_HULL);
+        drawRotatedPoly(g, x, y, c, s, r, BOSS_HULL, spag);
         g.fill({ color: fill, alpha: hullAlpha }).stroke({
           width: strokeW * 1.5,
           color: 0xffd166,
           alpha: 0.9 * hullAlpha,
         });
 
-        g.circle(x + 0.2 * rc, y + 0.2 * rs, r * 0.34)
+        applySpaghettificationOffset(0.2 * rc, 0.2 * rs, spag, spagOffsetScratch);
+        g.circle(x + spagOffsetScratch.x, y + spagOffsetScratch.y, r * 0.34 * spag.squeeze)
           .fill({ color: 0x9d4edd, alpha: 0.95 * hullAlpha })
           .stroke({ width: strokeW, color: 0xffd166, alpha: 0.9 * hullAlpha });
-        g.circle(x + -0.32 * rc - -0.72 * rs, y + -0.32 * rs + -0.72 * rc, r * 0.2).fill({
+        applySpaghettificationOffset(-0.32 * rc - -0.72 * rs, -0.32 * rs + -0.72 * rc, spag, spagOffsetScratch);
+        g.circle(x + spagOffsetScratch.x, y + spagOffsetScratch.y, r * 0.2 * spag.squeeze).fill({
           color: 0xffd166,
           alpha: 0.92 * hullAlpha,
         });
-        g.circle(x + -0.32 * rc - 0.72 * rs, y + -0.32 * rs + 0.72 * rc, r * 0.2).fill({
+        applySpaghettificationOffset(-0.32 * rc - 0.72 * rs, -0.32 * rs + 0.72 * rc, spag, spagOffsetScratch);
+        g.circle(x + spagOffsetScratch.x, y + spagOffsetScratch.y, r * 0.2 * spag.squeeze).fill({
           color: 0xffd166,
           alpha: 0.92 * hullAlpha,
         });
       } else {
-        drawRotatedPoly(g, x, y, c, s, r, DREADNOUGHT_HULL);
+        drawRotatedPoly(g, x, y, c, s, r, DREADNOUGHT_HULL, spag);
         g.fill({ color: fill, alpha: hullAlpha }).stroke({
           width: strokeW * 1.2,
           color: 0xffd166,
           alpha: 0.78 * hullAlpha,
         });
-        g.circle(x + 0.2 * rc, y + 0.2 * rs, r * 0.32).fill({
+        applySpaghettificationOffset(0.2 * rc, 0.2 * rs, spag, spagOffsetScratch);
+        g.circle(x + spagOffsetScratch.x, y + spagOffsetScratch.y, r * 0.32 * spag.squeeze).fill({
           color: 0x240014,
           alpha: 0.9 * hullAlpha,
         });
@@ -789,6 +834,7 @@ export class EntityRenderer {
 
   private drawPlayer(
     g: Graphics,
+    bodies: readonly CelestialBody[],
     game: GameState,
     zoom: number,
     animTime: number,
@@ -906,14 +952,38 @@ export class EntityRenderer {
         .stroke({ width: strokeW * 1.4, color: 0xffffff, alpha: flashAlpha });
     }
 
-    // Sleek player vector fighter hull.
+    // Sleek player vector fighter hull (with tidal spaghettification near central black hole).
     const hullColor = p.bonuses.hullColor;
     const accentColor = p.bonuses.accentColor;
+    const playerSpag = computeSpaghettification(
+      x,
+      y,
+      bodies,
+      game.projectiles,
+      alpha,
+      this.spagScratch,
+      false,
+    );
 
-    drawRotatedPoly(g, x, y, c, s, r, PLAYER_HULL);
+    if (playerSpag.strength > 0.2) {
+      const pullLen = r * (1.3 + playerSpag.strength * 2.8);
+      g.moveTo(x, y)
+        .lineTo(x + playerSpag.dirX * pullLen, y + playerSpag.dirY * pullLen)
+        .stroke({
+          width: Math.max(strokeW * 1.2, r * 0.26 * (1 - playerSpag.strength * 0.45)),
+          color: 0xffc875,
+          alpha: 0.48 * playerSpag.strength,
+        });
+    }
+
+    drawRotatedPoly(g, x, y, c, s, r, PLAYER_HULL, playerSpag);
     g.fill({ color: hullColor }).stroke({ width: strokeW, color: accentColor, alpha: 0.95 });
 
-    g.circle(x + 0.35 * rc, y + 0.35 * rs, r * 0.32).fill({ color: accentColor, alpha: 0.95 });
+    applySpaghettificationOffset(0.35 * rc, 0.35 * rs, playerSpag, spagOffsetScratch);
+    g.circle(x + spagOffsetScratch.x, y + spagOffsetScratch.y, r * 0.32 * playerSpag.squeeze).fill({
+      color: accentColor,
+      alpha: 0.95,
+    });
 
     // Orbiting defense drones + laser beams.
     const droneOrbitR = 24;

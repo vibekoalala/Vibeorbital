@@ -58,5 +58,13 @@ test('WEAPON_BALANCE homing, splash and vortex thresholds remain coherent', () =
   assert.ok(WEAPON_BALANCE.homing.maxTimeToGo > WEAPON_BALANCE.homing.minTimeToGo);
   assert.ok(WEAPON_BALANCE.homing.responseTau > 0);
   assert.ok(WEAPON_BALANCE.splash.edgeFalloff >= 0 && WEAPON_BALANCE.splash.edgeFalloff <= 1);
+  assert.ok(
+    WEAPON_BALANCE.splash.singularityEdgeFalloff >= 0 &&
+      WEAPON_BALANCE.splash.singularityEdgeFalloff <= 1,
+  );
   assert.ok(WEAPON_BALANCE.vortex.consumeEnemyProjectileRadius > 0);
+  assert.ok(WEAPON_BALANCE.vortex.enemyPullForce > 0);
+  assert.ok(WEAPON_BALANCE.vortex.enemyVelocityDamping > 0);
+  assert.ok(WEAPON_BALANCE.vortex.centerDamageRateMul > WEAPON_BALANCE.vortex.edgeDamageRateMul);
+  assert.ok(WEAPON_BALANCE.vortex.edgeDamageRateMul > 0);
 });
