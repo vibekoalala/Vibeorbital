@@ -14,6 +14,8 @@ import {
   getPlayerSkinPalette,
 } from '../src/render/playerShipRenderer.ts';
 import { computeEdgeChevronPose } from '../src/render/tacticalOverlayRenderer.ts';
+import { TrajectoryRenderer } from '../src/render/trajectoryRenderer.ts';
+import type { TrajectoryPrediction } from '../src/simulation/prediction';
 import { createTrailBuffer } from '../src/simulation/body';
 import { createTestBody, createTestState } from './helpers/fixtures';
 
@@ -238,4 +240,78 @@ test('drawPlayerHull and drawPlayerThrusters render all 5 skins across all 4 shi
       assert.equal(stats.nonFinite, 0, `Unexpected non-finite coord for ${skinId}/${shipClass}`);
     }
   }
+});
+
+test('TrajectoryRenderer.drawPrediction draws planetary orbital rings without planetary prediction arcs', () => {
+  const circles: Array<{ x: number; y: number; r: number }> = [];
+  const lineStrokes: Array<{ color: number; alpha: number }> = [];
+  const g = {
+    clear() {
+      circles.length = 0;
+      lineStrokes.length = 0;
+      return g;
+    },
+    circle(x: number, y: number, r: number) {
+      circles.push({ x, y, r });
+      return g;
+    },
+    moveTo() {
+      return g;
+    },
+    lineTo() {
+      return g;
+    },
+    stroke(style: { color: number; alpha: number }) {
+      lineStrokes.push(style);
+      return g;
+    },
+    fill() {
+      return g;
+    },
+  };
+
+  const planetColor = 0xffaa66;
+  const prediction: TrajectoryPrediction = {
+    points: [
+      { x: 0, y: 0, t: 0 },
+      { x: 100, y: 0, t: 1 },
+    ],
+    timeTicks: [],
+    collision: null,
+    systemRelative: {
+      referenceBodyId: 'sun-1',
+      referenceBodyName: 'Sol',
+      referenceBodyType: 'sun',
+      referenceOrigin: { x: 500, y: 200 },
+      influenceRadius: 1500,
+      points: [
+        { x: 0, y: 0, t: 0 },
+        { x: 80, y: 20, t: 1 },
+      ],
+      timeTicks: [],
+      collisionPoint: null,
+      bodyPaths: [
+        {
+          bodyId: 'planet-1',
+          bodyName: 'Sol I',
+          bodyType: 'planet',
+          color: planetColor,
+          orbitRadius: 240,
+        },
+      ],
+    },
+  };
+
+  const renderer = new TrajectoryRenderer();
+  renderer.drawPrediction(g as unknown as Graphics, prediction, 1.0, 0);
+
+  // Expect SOI circle (r=1500) + planet orbital ring (r=240), and no ghost endpoint circle.
+  assert.deepEqual(
+    circles.map((c) => c.r),
+    [1500, 240],
+  );
+  // Expect only 1 stroke using the planet color (the faint orbital ring, no predicted arc).
+  const planetStrokes = lineStrokes.filter((s) => s.color === planetColor);
+  assert.equal(planetStrokes.length, 1);
+  assert.equal(planetStrokes[0].alpha, 0.16);
 });

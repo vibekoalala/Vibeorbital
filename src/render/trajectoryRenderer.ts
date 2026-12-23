@@ -111,7 +111,7 @@ export class TrajectoryRenderer {
     // 1. Keep the classic galactic curve visible in low opacity for context.
     this.drawTrajectoryCurve(g, prediction.points, zoom, classicColor, 0.78, 0.22, 0.11, 0);
 
-    // 2. Solar system relative frame (sun SOI + planetary orbits & predicted arcs).
+    // 2. Solar system relative frame (sun SOI + planetary orbital rings).
     const sysColor = isCollision ? 0xff7b54 : 0x56cfe1;
 
     // Subtle SOI boundary around the reference star.
@@ -121,8 +121,8 @@ export class TrajectoryRenderer {
       alpha: 0.11,
     });
 
-    // Planetary orbital rings & predicted forward arcs around the reference star.
-    this.drawRelativeBodyPaths(g, sysRel, zoom, 0.16, 0.52);
+    // Planetary orbital rings around the reference star.
+    this.drawRelativeBodyRings(g, sysRel, zoom, 0.16);
 
     // Ship's system-relative orbital curve.
     this.drawTrajectoryCurve(g, sysRel.points, zoom, sysColor, 1.08, 0.95, 0.5, 0.18);
@@ -216,18 +216,15 @@ export class TrajectoryRenderer {
       .stroke({ width: cw, color: 0xffd166, alpha: 0.95 * alphaScale });
   }
 
-  private drawRelativeBodyPaths(
+  private drawRelativeBodyRings(
     g: Graphics,
     rel: RelativeTrajectory,
     zoom: number,
     ringAlpha: number,
-    arcAlpha: number,
   ): void {
     const ox = rel.referenceOrigin.x;
     const oy = rel.referenceOrigin.y;
     const ringWidth = clamp(1.1 / zoom, 0.7, 14);
-    const arcWidth = clamp(1.5 / zoom, 0.9, 16);
-    const ghostR = 3.0 / zoom;
 
     for (let i = 0; i < rel.bodyPaths.length; i++) {
       const bp = rel.bodyPaths[i];
@@ -236,21 +233,6 @@ export class TrajectoryRenderer {
           width: ringWidth,
           color: bp.color,
           alpha: ringAlpha,
-        });
-      }
-
-      if (bp.points.length >= 2) {
-        g.moveTo(bp.points[0].x, bp.points[0].y);
-        for (let k = 1; k < bp.points.length; k++) {
-          g.lineTo(bp.points[k].x, bp.points[k].y);
-        }
-        g.stroke({ width: arcWidth, color: bp.color, alpha: arcAlpha });
-
-        const end = bp.points[bp.points.length - 1];
-        g.circle(end.x, end.y, ghostR).stroke({
-          width: 1.1 / zoom,
-          color: bp.color,
-          alpha: Math.min(0.85, arcAlpha * 1.35),
         });
       }
     }

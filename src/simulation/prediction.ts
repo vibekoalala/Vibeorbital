@@ -23,7 +23,6 @@ export interface RelativeBodyPath {
   bodyType: BodyType;
   color: number;
   orbitRadius: number;
-  points: Vec2[];
 }
 
 export interface RelativeTrajectory {
@@ -247,21 +246,12 @@ function buildRelativeTrajectory(
     const idx = childBodyIndices[c];
     const body = subset[idx - 1];
     const orbitRadius = Math.hypot(histX[idx] - originX, histY[idx] - originY);
-    const pts: Vec2[] = new Array(sampleCount);
-    for (let s = 0; s < sampleCount; s++) {
-      const base = s * n;
-      pts[s] = {
-        x: originX + (histX[base + idx] - histX[base + refIdx]),
-        y: originY + (histY[base + idx] - histY[base + refIdx]),
-      };
-    }
     bodyPaths.push({
       bodyId: body.id,
       bodyName: body.name,
       bodyType: body.type,
       color: body.glowColor ?? body.color,
       orbitRadius,
-      points: pts,
     });
   }
 
@@ -283,7 +273,7 @@ function buildRelativeTrajectory(
  * over `horizonSeconds` using a fast shadow Velocity-Verlet rollout including the
  * black hole, all suns, and all nearby planets/moons.
  *
- * Also computes a sun-relative trajectory (sun SOI + planetary paths) when
+ * Also computes a sun-relative trajectory (sun SOI + planetary orbital rings) when
  * approaching or inside a solar system, with hysteresis on `previousSystemReferenceId`.
  */
 export function predictShipTrajectory(

@@ -166,15 +166,12 @@ test('predictShipTrajectory computes circular system-relative orbit and planet p
     `Expected inertial trajectory to drift away from sun(0), got dist ${inertialDriftFromSun0.toFixed(1)}`,
   );
 
-  // Planet relative path is included and remains near planetOrbitR around sun(0).
+  // Planet orbital ring metadata is included without a forward prediction curve.
   assert.equal(prediction.systemRelative.bodyPaths.length, 1);
   const plPath = prediction.systemRelative.bodyPaths[0];
   assert.equal(plPath.bodyId, planet.id);
   assert.ok(Math.abs(plPath.orbitRadius - planetOrbitR) < 1e-6);
-  for (const pt of plPath.points) {
-    const r = Math.hypot(pt.x - sun.position.x, pt.y - sun.position.y);
-    assert.ok(Math.abs(r - planetOrbitR) < 12, `Expected planet relative path near ${planetOrbitR}, got ${r.toFixed(2)}`);
-  }
+  assert.equal('points' in plPath, false);
 });
 
 test('predictShipTrajectory applies hysteresis to keep sun reference stable near SOI boundary and between two suns', () => {
