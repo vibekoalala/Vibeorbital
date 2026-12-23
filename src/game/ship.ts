@@ -5,6 +5,7 @@ import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../sim
 import { awardEnemyKillRewards } from './anomalies';
 import {
   getDamageMultiplier,
+  getEmpStats,
   getEnergyRegenRate,
   getMaxEnergy,
   getMaxHull,
@@ -12,6 +13,9 @@ import {
   getShieldRegenRate,
   getShipBrakeAccel,
   getShipThrust,
+  getWarpStats,
+  hasEmpNova,
+  hasWarpDrive,
 } from './catalog';
 import { pushFloatingText } from './progression';
 import { createDefaultShipRunBonuses, getPerkStacks } from './roguelite';
@@ -27,12 +31,6 @@ import type {
 const SHIP_RADIUS = 5.0;
 const MAX_REL_BH_SPEED = 3_500;
 const BOOST_MULTIPLIER = 1.75;
-const WARP_ENERGY_COST = 32;
-const WARP_COOLDOWN = 2.2;
-const WARP_MAX_DIST = 260;
-const EMP_ENERGY_COST = 40;
-const EMP_COOLDOWN = 5.5;
-const EMP_RADIUS = 265;
 
 const gravityScratch: Vec2 = { x: 0, y: 0 };
 
@@ -138,9 +136,9 @@ export function createPlayerShip(
     maxEnergy: 100,
     damageCooldown: 0,
     warpCooldown: 0,
-    warpMaxCooldown: WARP_COOLDOWN * runBonuses.warpCdMul,
+    warpMaxCooldown: 2.2 * runBonuses.warpCdMul,
     empCooldown: 0,
-    empMaxCooldown: EMP_COOLDOWN * runBonuses.empCdMul,
+    empMaxCooldown: 5.5 * runBonuses.empCdMul,
     overdriveTimer: 0,
     wormholeCooldown: 0,
     solarScoopActive: false,
@@ -171,6 +169,9 @@ export function createPlayerShip(
       shields: 0,
       reactor: 0,
       drones: 0,
+      warp_drive: runBonuses.startingWarpLevel,
+      emp_nova: runBonuses.startingEmpLevel,
+      trajectory_computer: 0,
     },
     fireCooldown: 0,
     shieldFlashTimer: 0,
@@ -188,6 +189,8 @@ export function createPlayerShip(
   ship.hull = ship.maxHull;
   ship.shield = ship.maxShield;
   ship.energy = ship.maxEnergy;
+  ship.warpMaxCooldown = getWarpStats(ship).cooldown;
+  ship.empMaxCooldown = getEmpStats(ship).cooldown;
 
   return ship;
 }
@@ -409,18 +412,22 @@ export function tryTriggerWarpDash(
 ): boolean {
   const player = state.player;
   if (player.gameOver || player.dockedStationId || player.warpCooldown > 0) return false;
+  if (!hasWarpDrive(player)) {
+    pushFloatingText(state, player.position.x, player.position.y - 16, 'Module Warp requis (Station)', '#ffbe55', 0.9);
+    return false;
+  }
+  const warpStats = getWarpStats(player);
   const free = player.invincible || player.overdriveTimer > 0;
-  if (!free && player.energy < WARP_ENERGY_COST) {
+  if (!free && player.energy < warpStats.energyCost) {
     pushFloatingText(state, player.position.x, player.position.y - 16, 'Énergie insuffisante', '#ffbe55', 0.9);
     return false;
   }
 
   if (!free) {
-    player.energy = Math.max(0, player.energy - WARP_ENERGY_COST);
+    player.energy = Math.max(0, player.energy - warpStats.energyCost);
   }
-  const warpCd = WARP_COOLDOWN * player.bonuses.warpCdMul;
-  player.warpCooldown = warpCd;
-  player.warpMaxCooldown = warpCd;
+  player.warpCooldown = warpStats.cooldown;
+  player.warpMaxCooldown = warpStats.cooldown;
   player.damageCooldown = Math.max(player.damageCooldown, 0.45);
 
   const dx = aimWorldX - player.position.x;
@@ -428,7 +435,7 @@ export function tryTriggerWarpDash(
   const rawDist = Math.hypot(dx, dy);
   const dirX = rawDist > 1e-3 ? dx / rawDist : Math.cos(player.angle);
   const dirY = rawDist > 1e-3 ? dy / rawDist : Math.sin(player.angle);
-  const jumpDist = rawDist > 40 ? Math.min(rawDist, WARP_MAX_DIST) : WARP_MAX_DIST;
+  const jumpDist = rawDist > 40 ? Math.min(rawDist, warpStats.maxDist) : warpStats.maxDist;
 
   const startX = player.position.x;
   const startY = player.position.y;
@@ -453,8 +460,8 @@ export function tryTriggerWarpDash(
   player.prevPosition.y = destY;
   player.position.x = destX;
   player.position.y = destY;
-  player.velocity.x += dirX * 135;
-  player.velocity.y += dirY * 135;
+  player.velocity.x += dirX * warpStats.impulse;
+  player.velocity.y += dirY * warpStats.impulse;
 
   effects.push(
     {
@@ -506,26 +513,30 @@ export function tryTriggerEmpNova(
 ): boolean {
   const player = state.player;
   if (player.gameOver || player.dockedStationId || player.empCooldown > 0) return false;
+  if (!hasEmpNova(player)) {
+    pushFloatingText(state, player.position.x, player.position.y - 16, 'Nova IEM requise (Station)', '#ffbe55', 0.9);
+    return false;
+  }
+  const empStats = getEmpStats(player);
   const free = player.invincible || player.overdriveTimer > 0;
-  if (!free && player.energy < EMP_ENERGY_COST) {
+  if (!free && player.energy < empStats.energyCost) {
     pushFloatingText(state, player.position.x, player.position.y - 16, 'Énergie insuffisante', '#ffbe55', 0.9);
     return false;
   }
 
   if (!free) {
-    player.energy = Math.max(0, player.energy - EMP_ENERGY_COST);
+    player.energy = Math.max(0, player.energy - empStats.energyCost);
   }
-  const empCd = EMP_COOLDOWN * player.bonuses.empCdMul;
-  player.empCooldown = empCd;
-  player.empMaxCooldown = empCd;
+  player.empCooldown = empStats.cooldown;
+  player.empMaxCooldown = empStats.cooldown;
 
   triggerEmpPulse(
     state,
     player.position.x,
     player.position.y,
-    EMP_RADIUS,
-    3.5 * getDamageMultiplier(player),
-    2.8,
+    empStats.radius,
+    empStats.damage,
+    empStats.stunDuration,
     220,
     true,
     effects,

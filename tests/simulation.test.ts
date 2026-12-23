@@ -253,3 +253,23 @@ test('predictShipTrajectory maps moving-sun collision point onto sun current sur
     `Expected relative collision point on sun surface (~${contactR}), got ${relDist.toFixed(2)}`,
   );
 });
+
+test('predictShipTrajectory respects includeRelativeFrames toggle using shared horizon', () => {
+  const sun = makeBody('sun-1', 'sun', 300, 0, 0, 40, 18_000, 25);
+  sun.systemName = 'Helios';
+  const ship = {
+    position: { x: 0, y: 0 },
+    velocity: { x: 0, y: 120 },
+    radius: 5,
+  };
+
+  const disabled = predictShipTrajectory(ship, [sun], 4.0, PHYSICS, 1.0, false);
+  assert.equal(disabled.systemRelative, null);
+  assert.equal(disabled.planetRelative, null);
+
+  const enabled = predictShipTrajectory(ship, [sun], 4.0, PHYSICS, 1.0, true);
+  assert.ok(enabled.systemRelative !== null);
+  const lastInertial = enabled.points[enabled.points.length - 1];
+  const lastRelative = enabled.systemRelative.points[enabled.systemRelative.points.length - 1];
+  assert.equal(lastRelative.t, lastInertial.t);
+});

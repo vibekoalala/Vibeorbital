@@ -18,6 +18,9 @@ export const UPGRADE_ORDER: UpgradeId[] = [
   'shields',
   'reactor',
   'drones',
+  'warp_drive',
+  'emp_nova',
+  'trajectory_computer',
 ];
 
 export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
@@ -84,6 +87,33 @@ export const UPGRADES: Record<UpgradeId, UpgradeSpec> = {
     baseCost: 65,
     maxLevel: 3,
     bonusLabel: '+1 drone laser orbital / niv.',
+  },
+  warp_drive: {
+    id: 'warp_drive',
+    name: 'Module Saut Warp',
+    description:
+      'Niv. 1 : débloque le Saut Warp [X]. Niv. 2–5 : réduit recharge/énergie et augmente la portée.',
+    baseCost: 50,
+    maxLevel: 5,
+    bonusLabel: 'Débloque Warp · +35 u, -12% rech. / niv.',
+  },
+  emp_nova: {
+    id: 'emp_nova',
+    name: 'Générateur Nova IEM',
+    description:
+      'Niv. 1 : débloque la Nova IEM [C]. Niv. 2–5 : augmente rayon, dégâts, étourdissement et réduit recharge/énergie.',
+    baseCost: 55,
+    maxLevel: 5,
+    bonusLabel: 'Débloque IEM · +35 u, +dégâts, -12% rech.',
+  },
+  trajectory_computer: {
+    id: 'trajectory_computer',
+    name: 'Calculateur de Trajectoire',
+    description:
+      'Étend la durée de prédiction orbitale (également appliquée au mode système solaire).',
+    baseCost: 25,
+    maxLevel: 5,
+    bonusLabel: '+2.0 s de prédiction / niv. (2 s → 12 s)',
   },
 };
 
@@ -178,4 +208,58 @@ export function getCargoUsed(player: PlayerShip): number {
     total += player.cargo[COMMODITY_ORDER[i]] ?? 0;
   }
   return total;
+}
+
+export function hasWarpDrive(player: PlayerShip): boolean {
+  return player.upgrades.warp_drive > 0;
+}
+
+export function hasEmpNova(player: PlayerShip): boolean {
+  return player.upgrades.emp_nova > 0;
+}
+
+export function getWarpStats(player: PlayerShip): {
+  unlocked: boolean;
+  cooldown: number;
+  energyCost: number;
+  maxDist: number;
+  impulse: number;
+} {
+  const lv = player.upgrades.warp_drive;
+  const extra = Math.max(0, lv - 1);
+  return {
+    unlocked: lv > 0,
+    cooldown: Math.max(0.75, 2.2 * Math.pow(0.88, extra) * player.bonuses.warpCdMul),
+    energyCost: Math.max(12, Math.round(32 - extra * 3)),
+    maxDist: Math.round(260 + extra * 35),
+    impulse: 135 + extra * 15,
+  };
+}
+
+export function getEmpStats(player: PlayerShip): {
+  unlocked: boolean;
+  cooldown: number;
+  energyCost: number;
+  radius: number;
+  damage: number;
+  stunDuration: number;
+} {
+  const lv = player.upgrades.emp_nova;
+  const extra = Math.max(0, lv - 1);
+  return {
+    unlocked: lv > 0,
+    cooldown: Math.max(1.8, 5.5 * Math.pow(0.88, extra) * player.bonuses.empCdMul),
+    energyCost: Math.max(16, Math.round(40 - extra * 4)),
+    radius: Math.round(265 + extra * 35),
+    damage: (3.5 + extra * 1.4) * getDamageMultiplier(player),
+    stunDuration: 2.8 + extra * 0.4,
+  };
+}
+
+export function getTrajectoryPredictionDuration(player: PlayerShip): number {
+  return 2.0 + player.upgrades.trajectory_computer * 2.0;
+}
+
+export function hasSolarTrajectoryPrediction(player: PlayerShip): boolean {
+  return (player.perks.orbital_computer ?? 0) > 0;
 }

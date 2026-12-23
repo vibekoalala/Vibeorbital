@@ -561,28 +561,41 @@ body,
   transition: border-color 120ms ease, background 120ms ease, color 120ms ease, opacity 120ms ease;
 }
 
-.ability-btn.ready {
+.ability-btn.ready,
+.ability-btn.is-ready {
   border-color: rgba(114, 239, 221, 0.65);
   background: rgba(18, 42, 62, 0.82);
   color: #dffcf8;
   box-shadow: 0 0 12px rgba(114, 239, 221, 0.22);
 }
 
-.ability-btn.ready:hover {
+.ability-btn.ready:hover,
+.ability-btn.is-ready:hover {
   background: rgba(28, 58, 84, 0.9);
 }
 
-.ability-btn.cooldown {
+.ability-btn.cooldown,
+.ability-btn.is-cooldown {
   border-color: rgba(255, 255, 255, 0.14);
   color: #8ea4c9;
   opacity: 0.72;
   cursor: default;
 }
 
-.ability-btn.low-energy {
+.ability-btn.low-energy,
+.ability-btn.is-low-energy {
   border-color: rgba(255, 138, 76, 0.48);
   color: #ffbe96;
   opacity: 0.78;
+}
+
+.ability-btn.is-locked {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(14, 18, 30, 0.66);
+  color: #6d7f9f;
+  opacity: 0.58;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 /* Weapon Hotbar */
@@ -871,7 +884,7 @@ body,
 
 .shop-card {
   width: min(1040px, 100%);
-  max-height: min(88vh, 790px);
+  height: min(88vh, 790px);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1003,8 +1016,116 @@ body,
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+  flex: 1;
   min-height: 0;
   padding-right: 4px;
+}
+
+.contracts-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px minmax(0, 1fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.contracts-scroll-col {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.shop-galaxy-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(12, 18, 36, 0.78);
+  border: 1px solid rgba(114, 239, 221, 0.22);
+  align-self: start;
+}
+
+.shop-galaxy-canvas {
+  display: block;
+  border-radius: 10px;
+  border: 1px solid rgba(130, 175, 255, 0.24);
+  background: rgba(5, 9, 20, 0.96);
+}
+
+.shop-galaxy-caption {
+  font-size: 11px;
+  color: #9cb2d6;
+  text-align: center;
+  min-height: 16px;
+}
+
+.shop-galaxy-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 10px;
+  font-size: 10px;
+  color: #9cb2d6;
+}
+
+.shop-galaxy-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shop-galaxy-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.tier-badge.is-near {
+  background: rgba(128, 237, 153, 0.16);
+  border-color: rgba(128, 237, 153, 0.5);
+  color: #a9f5be;
+}
+
+.tier-badge.is-relay {
+  background: rgba(86, 207, 225, 0.16);
+  border-color: rgba(86, 207, 225, 0.52);
+  color: #9eefff;
+}
+
+.tier-badge.is-deep {
+  background: rgba(199, 125, 255, 0.18);
+  border-color: rgba(199, 125, 255, 0.55);
+  color: #e4bdff;
+}
+
+@media (max-width: 900px) {
+  .contracts-layout {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+
+  .contracts-scroll-col {
+    overflow-y: visible;
+  }
+
+  .shop-galaxy-col {
+    order: -1;
+    justify-self: center;
+  }
 }
 
 .shop-grid {
@@ -1324,6 +1445,16 @@ body,
   border-radius: 10px;
   background: rgba(20, 29, 54, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hyperdrive-item.is-blocked {
+  border-color: rgba(255, 138, 76, 0.45);
+  background: rgba(42, 22, 28, 0.62);
+}
+
+.hyperdrive-blocked-reason {
+  font-size: 10.5px;
+  color: #ffb899;
 }
 
 /* Game Over Overlay */

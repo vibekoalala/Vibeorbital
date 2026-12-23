@@ -164,10 +164,6 @@ export class GameOverModalController {
       <div class="shards-breakdown-title">Bilan d'Éclats Quantiques (✦)</div>
       <div class="shards-breakdown-rows">
         <div class="shards-row">
-          <span>Temps de survie (${formatDuration(breakdown.survivalSec)})</span>
-          <span>+${formatInt(breakdown.timeShards)} ✦</span>
-        </div>
-        <div class="shards-row">
           <span>Éliminations (${formatInt(breakdown.totalKills)} · ${formatInt(breakdown.eliteKills)} él. · ${formatInt(breakdown.bossKills)} boss)</span>
           <span>+${formatInt(breakdown.killShards)} ✦</span>
         </div>

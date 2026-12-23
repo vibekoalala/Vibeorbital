@@ -13,10 +13,12 @@ import {
   stepWormholes,
 } from './anomalies';
 import {
+  getEmpStats,
   getMaxEnergy,
   getMaxHull,
   getMaxShield,
   getUpgradeCost,
+  getWarpStats,
   getWeaponPrice,
   UPGRADES,
   WEAPONS,
@@ -25,6 +27,8 @@ import { stepDebris } from './debris';
 import {
   completeActiveContract,
   generateContractsForStation,
+  isUpgradeAvailableAtStation,
+  isWeaponAvailableAtStation,
   STATION_SPECIALTIES,
   stepContracts,
 } from './economy';
@@ -175,7 +179,7 @@ export function createGameState(
   if (starterStation) {
     pushAlert(
       state,
-      `Bienvenue ! Approchez ${starterStation.name} (Shift frein · E arrimer · X warp · C IEM).`,
+      `Bienvenue ! Approchez ${starterStation.name} (Shift frein · E arrimer).`,
       'info',
       6.5,
     );
@@ -438,6 +442,13 @@ export function buyOrEquipWeapon(
     return true;
   }
 
+  const dockedStation = player.dockedStationId
+    ? state.stations.find((s) => s.id === player.dockedStationId)
+    : undefined;
+  if (!dockedStation || !isWeaponAvailableAtStation(dockedStation.specialty, weaponId)) {
+    return false;
+  }
+
   const { weaponDiscount } = getDockedStationDiscounts(state);
   const price = getWeaponPrice(weaponId, weaponDiscount);
   if (player.debris < price) {
@@ -462,6 +473,13 @@ export function buyUpgrade(
   const level = player.upgrades[upgradeId];
   if (level >= spec.maxLevel) return false;
 
+  const dockedStation = player.dockedStationId
+    ? state.stations.find((s) => s.id === player.dockedStationId)
+    : undefined;
+  if (!dockedStation || !isUpgradeAvailableAtStation(dockedStation.specialty, upgradeId)) {
+    return false;
+  }
+
   const { upgradeDiscount } = getDockedStationDiscounts(state);
   const cost = getUpgradeCost(upgradeId, level, upgradeDiscount);
   if (player.debris < cost) return false;
@@ -480,7 +498,17 @@ export function buyUpgrade(
   if (player.maxShield > prevMaxShield) player.shield += player.maxShield - prevMaxShield;
   if (player.maxEnergy > prevMaxEnergy) player.energy += player.maxEnergy - prevMaxEnergy;
 
+  if (upgradeId === 'warp_drive') {
+    player.warpMaxCooldown = getWarpStats(player).cooldown;
+  } else if (upgradeId === 'emp_nova') {
+    player.empMaxCooldown = getEmpStats(player).cooldown;
+  }
+
   sound.playBuy();
-  pushAlert(state, `${spec.name} niv. ${level + 1} installé !`, 'success', 3.2);
+  if ((upgradeId === 'warp_drive' || upgradeId === 'emp_nova') && level === 0) {
+    pushAlert(state, `${spec.name} débloqué !`, 'success', 3.4);
+  } else {
+    pushAlert(state, `${spec.name} niv. ${level + 1} installé !`, 'success', 3.2);
+  }
   return true;
 }

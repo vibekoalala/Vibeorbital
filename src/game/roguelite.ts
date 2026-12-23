@@ -17,6 +17,8 @@ export interface ShipClassSpec {
   unlockCost: number;
   startingWeapon: WeaponId;
   startingDrones: number;
+  startingWarpLevel: number;
+  startingEmpLevel: number;
   hullColor: number;
   accentColor: number;
   hullMul: number;
@@ -41,6 +43,8 @@ export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
     unlockCost: 0,
     startingWeapon: 'pulse_cannon',
     startingDrones: 0,
+    startingWarpLevel: 0,
+    startingEmpLevel: 0,
     hullColor: 0xe6f7ff,
     accentColor: 0x56cfe1,
     hullMul: 1.0,
@@ -61,6 +65,8 @@ export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
     unlockCost: 95,
     startingWeapon: 'rail_lance',
     startingDrones: 0,
+    startingWarpLevel: 1,
+    startingEmpLevel: 0,
     hullColor: 0xffe5ec,
     accentColor: 0xf72585,
     hullMul: 0.8,
@@ -72,7 +78,7 @@ export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
     warpCdMul: 0.8,
     empCdMul: 1.0,
     slingshotMul: 1.0,
-    statBadges: ['+22% Poussée', '+15% Cadence', '-20% Recharge Warp', '-20% Coque'],
+    statBadges: ['+22% Poussée', '+15% Cadence', 'Saut Warp intégré', '-20% Recharge Warp', '-20% Coque'],
   },
   bastion: {
     id: 'bastion',
@@ -81,6 +87,8 @@ export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
     unlockCost: 55,
     startingWeapon: 'scatter_flak',
     startingDrones: 1,
+    startingWarpLevel: 0,
+    startingEmpLevel: 0,
     hullColor: 0xe8f8f5,
     accentColor: 0x80ed99,
     hullMul: 1.4,
@@ -101,6 +109,8 @@ export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
     unlockCost: 130,
     startingWeapon: 'seeker_swarm',
     startingDrones: 0,
+    startingWarpLevel: 0,
+    startingEmpLevel: 1,
     hullColor: 0xf3e8ff,
     accentColor: 0xc77dff,
     hullMul: 1.0,
@@ -112,7 +122,7 @@ export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
     warpCdMul: 0.92,
     empCdMul: 0.78,
     slingshotMul: 1.45,
-    statBadges: ['+35% Énergie', '-22% Recharge IEM', '+45% Bonus Fronde'],
+    statBadges: ['+35% Énergie', 'Nova IEM intégrée', '-22% Recharge IEM', '+45% Bonus Fronde'],
   },
 };
 
@@ -277,6 +287,7 @@ export const PERK_ORDER: PerkId[] = [
   'solar_mastery',
   'chain_blast',
   'armor_plating',
+  'orbital_computer',
 ];
 
 export const PERKS: Record<PerkId, PerkSpec> = {
@@ -392,6 +403,15 @@ export const PERKS: Record<PerkId, PerkSpec> = {
     maxStacks: 3,
     description: '+35 coque max & actuelle, et -20% dégâts subis par niveau.',
   },
+  orbital_computer: {
+    id: 'orbital_computer',
+    name: 'Calculateur Orbital',
+    icon: '⟐',
+    color: '#72efdd',
+    maxStacks: 1,
+    description:
+      'Débloque la prédiction de trajectoire dans le référentiel solaire et planétaire (mutualisée avec votre durée de prédiction).',
+  },
 };
 
 export interface MetaProfile {
@@ -414,8 +434,6 @@ export interface MetaProfile {
 
 export interface ShardRewardBreakdown {
   sandboxZero: boolean;
-  survivalSec: number;
-  timeShards: number;
   totalKills: number;
   eliteKills: number;
   bossKills: number;
@@ -602,6 +620,8 @@ export function computeShipRunBonuses(profile: MetaProfile, shipId: ShipClassId)
     slingshotMul: ship.slingshotMul,
     startingDebris: (m.meta_starting_debris ?? 0) * 35,
     startingDrones: ship.startingDrones,
+    startingWarpLevel: ship.startingWarpLevel,
+    startingEmpLevel: ship.startingEmpLevel,
     startingWeapon: ship.startingWeapon,
     hullColor: ship.hullColor,
     accentColor: ship.accentColor,
@@ -624,6 +644,8 @@ export function createDefaultShipRunBonuses(shipId: ShipClassId = 'vanguard'): S
     slingshotMul: ship.slingshotMul,
     startingDebris: 0,
     startingDrones: ship.startingDrones,
+    startingWarpLevel: ship.startingWarpLevel,
+    startingEmpLevel: ship.startingEmpLevel,
     startingWeapon: ship.startingWeapon,
     hullColor: ship.hullColor,
     accentColor: ship.accentColor,
@@ -635,7 +657,12 @@ export function getPerkStacks(player: PlayerShip, id: PerkId): number {
 }
 
 export function rollPerkChoices(player: PlayerShip, count = 3): PerkId[] {
-  const pool = PERK_ORDER.filter((id) => getPerkStacks(player, id) < PERKS[id].maxStacks);
+  const pool = PERK_ORDER.filter((id) => {
+    if (getPerkStacks(player, id) >= PERKS[id].maxStacks) return false;
+    if (id === 'warp_shock' && player.upgrades.warp_drive <= 0) return false;
+    if (id === 'reactive_emp' && player.upgrades.emp_nova <= 0) return false;
+    return true;
+  });
   const picked: PerkId[] = [];
   while (picked.length < count && pool.length > 0) {
     const idx = Math.floor(Math.random() * pool.length);
@@ -710,8 +737,6 @@ export function computeRunShardBreakdown(
   if (player.usedInvincible || player.invincible) {
     return {
       sandboxZero: true,
-      survivalSec: player.survivalTimeSec,
-      timeShards: 0,
       totalKills: player.totalKills,
       eliteKills: player.eliteKills,
       bossKills: player.bossKills,
@@ -724,25 +749,20 @@ export function computeRunShardBreakdown(
     };
   }
 
-  const timeShards = Math.floor(player.survivalTimeSec * 0.45);
   const killShards = Math.floor(
     player.totalKills * 1.4 + player.eliteKills * 4 + player.bossKills * 18,
   );
   const objectiveShards = state.discoveredSystems.size * 4 + player.contractsCompleted * 10;
-  const raw = timeShards + killShards + objectiveShards;
+  const raw = killShards + objectiveShards;
   const difficultyMul = DIFFICULTIES[state.difficulty].shardMul;
   const metaMul = 1 + (profile.metaUpgrades.meta_shards ?? 0) * 0.15;
   const extractionMul = extracted ? 1.25 : 1.0;
 
   const totalShards =
-    raw > 0 || player.totalKills > 0 || player.survivalTimeSec >= 6
-      ? Math.max(1, Math.round(raw * difficultyMul * metaMul * extractionMul))
-      : 0;
+    raw > 0 ? Math.max(1, Math.round(raw * difficultyMul * metaMul * extractionMul)) : 0;
 
   return {
     sandboxZero: false,
-    survivalSec: player.survivalTimeSec,
-    timeShards,
     totalKills: player.totalKills,
     eliteKills: player.eliteKills,
     bossKills: player.bossKills,

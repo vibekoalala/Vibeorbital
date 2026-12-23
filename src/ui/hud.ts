@@ -1,4 +1,9 @@
-import { WEAPON_ORDER, WEAPONS } from '../game/catalog';
+import {
+  getEmpStats,
+  getWarpStats,
+  WEAPON_ORDER,
+  WEAPONS,
+} from '../game/catalog';
 import { getComboMultiplier } from '../game/progression';
 import { PERKS } from '../game/roguelite';
 import type { GameState, PerkId, WeaponId } from '../game/types';
@@ -34,7 +39,6 @@ export interface HudCallbacks {
   onTargetCountChange: (count: number) => void;
   onGravityChange: (G: number) => void;
   onBlackHoleMassScaleChange: (scale: number) => void;
-  onPredictionDurationChange: (seconds: number) => void;
   onTrailOpacityChange: (opacity: number) => void;
   onSelectWeapon: (id: WeaponId) => void;
   onDockClick: () => void;
@@ -46,7 +50,6 @@ export interface HudInitialValues {
   targetCount: number;
   G: number;
   blackHoleMassScale: number;
-  predictionDuration: number;
   trailOpacity: number;
   muted?: boolean;
 }
@@ -247,11 +250,6 @@ export class HudController {
         </label>
 
         <label class="hud-slider">
-          <span class="hud-slider-row"><span>Prédiction traj.</span><span id="val-pred">${initial.predictionDuration.toFixed(1)} s</span></span>
-          <input id="slider-pred" type="range" min="1" max="12" step="0.5" value="${initial.predictionDuration}" />
-        </label>
-
-        <label class="hud-slider">
           <span class="hud-slider-row"><span>Traînées</span><span id="val-trails">${Math.round(initial.trailOpacity * 100)}%</span></span>
           <input id="slider-trails" type="range" min="0" max="100" step="5" value="${Math.round(initial.trailOpacity * 100)}" />
         </label>
@@ -448,7 +446,6 @@ export class HudController {
     bindSlider('#slider-target', '#val-target', (v) => `${Math.round(v)}`, (v) => callbacks.onTargetCountChange(Math.round(v)));
     bindSlider('#slider-g', '#val-g', (v) => `${Math.round(v)}`, callbacks.onGravityChange);
     bindSlider('#slider-bh', '#val-bh', (v) => `${v.toFixed(1)}×`, callbacks.onBlackHoleMassScaleChange);
-    bindSlider('#slider-pred', '#val-pred', (v) => `${v.toFixed(1)} s`, callbacks.onPredictionDurationChange);
     bindSlider('#slider-trails', '#val-trails', (v) => `${Math.round(v)}%`, (v) => callbacks.onTrailOpacityChange(v / 100));
 
     this.modeBadgeBtn.addEventListener('click', () => {
@@ -616,17 +613,21 @@ export class HudController {
 
     // Abilities
     const abilitiesFree = player.invincible || player.overdriveTimer > 0;
+    const warpStats = getWarpStats(player);
+    const empStats = getEmpStats(player);
     this.updateAbilityButton(
       this.warpBtn,
       this.warpStatusEl,
+      warpStats.unlocked,
       player.warpCooldown,
-      !abilitiesFree && player.energy < 32,
+      !abilitiesFree && player.energy < warpStats.energyCost,
     );
     this.updateAbilityButton(
       this.empBtn,
       this.empStatusEl,
+      empStats.unlocked,
       player.empCooldown,
-      !abilitiesFree && player.energy < 40,
+      !abilitiesFree && player.energy < empStats.energyCost,
     );
 
     // Weapon hotbar
@@ -794,9 +795,22 @@ export class HudController {
   private updateAbilityButton(
     btn: HTMLButtonElement,
     statusEl: HTMLSpanElement,
+    unlocked: boolean,
     cooldown: number,
     lowEnergy: boolean,
   ): void {
+    if (!unlocked) {
+      statusEl.textContent = 'En station';
+      btn.disabled = true;
+      btn.title = 'Achetable en station orbitale';
+      btn.classList.add('is-locked');
+      btn.classList.remove('is-ready', 'is-cooldown', 'is-low-energy');
+      return;
+    }
+
+    btn.disabled = false;
+    btn.title = '';
+    btn.classList.remove('is-locked');
     if (cooldown > 0) {
       statusEl.textContent = `${cooldown.toFixed(1)} s`;
       btn.classList.add('is-cooldown');

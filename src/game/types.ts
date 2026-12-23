@@ -16,7 +16,10 @@ export type UpgradeId =
   | 'magnet'
   | 'shields'
   | 'reactor'
-  | 'drones';
+  | 'drones'
+  | 'warp_drive'
+  | 'emp_nova'
+  | 'trajectory_computer';
 
 export type EnemyType =
   | 'swarmer'
@@ -38,6 +41,8 @@ export type StationSpecialty =
   | 'observatory';
 
 export type ContractType = 'bounty' | 'delivery' | 'stellar_scan';
+
+export type ContractDistanceTier = 'near' | 'relay' | 'deep';
 
 export type PowerUpKind = 'repair' | 'overdrive' | 'shield_boost' | 'relic';
 
@@ -69,7 +74,8 @@ export type PerkId =
   | 'hyper_magnet'
   | 'solar_mastery'
   | 'chain_blast'
-  | 'armor_plating';
+  | 'armor_plating'
+  | 'orbital_computer';
 
 export type EliteAffix = 'berserk' | 'shielded' | 'splitter';
 
@@ -89,6 +95,8 @@ export interface ShipRunBonuses {
   slingshotMul: number;
   startingDebris: number;
   startingDrones: number;
+  startingWarpLevel: number;
+  startingEmpLevel: number;
   startingWeapon: WeaponId;
   hullColor: number;
   accentColor: number;
@@ -164,6 +172,10 @@ export interface Contract {
   targetStationName?: string;
   targetBodyId?: string;
   targetBodyName?: string;
+  targetSystemName?: string;
+  distanceTier?: ContractDistanceTier;
+  effectiveTravelDist?: number;
+  recommendedRelayStationId?: string;
   targetEnemyId?: string;
   targetDefeated?: boolean;
   bossName?: string;
@@ -402,6 +414,13 @@ export interface Station {
   velocity: Vec2;
   radius: number;
   rotation: number;
+}
+
+export interface HyperdriveTarget {
+  station: Station;
+  distance: number;
+  kind: 'discovered' | 'relay' | 'mission_relay';
+  blockedReason: string | null;
 }
 
 export interface DockingStatus {

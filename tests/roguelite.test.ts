@@ -2,13 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { SoundEngine } from '../src/audio/soundEngine';
+import { hasSolarTrajectoryPrediction } from '../src/game/catalog';
 import {
   computeRunShardBreakdown,
+  computeShipRunBonuses,
   createDefaultShipRunBonuses,
   grantPlayerXp,
+  loadMetaProfile,
   PERK_ORDER,
   PERKS,
+  rollPerkChoices,
   selectPerkChoice,
+  SHIP_CLASSES,
   type MetaProfile,
 } from '../src/game/roguelite';
 import type { GameState, PlayerShip } from '../src/game/types';
@@ -79,6 +84,9 @@ function makeState(): GameState {
       shields: 0,
       reactor: 0,
       drones: 0,
+      warp_drive: 0,
+      emp_nova: 0,
+      trajectory_computer: 0,
     },
     fireCooldown: 0,
     shieldFlashTimer: 0,
@@ -220,4 +228,85 @@ test('computeRunShardBreakdown returns zero for invincible runs and applies 1.25
   const sandbox = computeRunShardBreakdown(state, profile, true);
   assert.equal(sandbox.sandboxZero, true);
   assert.equal(sandbox.totalShards, 0);
+});
+
+test('computeRunShardBreakdown ignores survival time completely (anti-AFK)', () => {
+  const state = makeState();
+  const profile = makeProfile();
+  state.discoveredSystems = new Set();
+  state.player.totalKills = 0;
+  state.player.eliteKills = 0;
+  state.player.bossKills = 0;
+  state.player.contractsCompleted = 0;
+  state.player.survivalTimeSec = 3600;
+
+  const idle = computeRunShardBreakdown(state, profile, false);
+  assert.equal(idle.totalShards, 0);
+
+  state.player.totalKills = 10;
+  state.discoveredSystems = new Set(['Sol-1']);
+  state.player.survivalTimeSec = 5;
+  const shortRun = computeRunShardBreakdown(state, profile, false);
+  state.player.survivalTimeSec = 1800;
+  const longRun = computeRunShardBreakdown(state, profile, false);
+  assert.equal(shortRun.totalShards, longRun.totalShards);
+  assert.equal(shortRun.killShards, longRun.killShards);
+  assert.equal(shortRun.objectiveShards, longRun.objectiveShards);
+});
+
+test('ship starting abilities match specialization', () => {
+  assert.equal(SHIP_CLASSES.vanguard.startingWarpLevel, 0);
+  assert.equal(SHIP_CLASSES.vanguard.startingEmpLevel, 0);
+  assert.equal(SHIP_CLASSES.bastion.startingWarpLevel, 0);
+  assert.equal(SHIP_CLASSES.bastion.startingEmpLevel, 0);
+  assert.equal(SHIP_CLASSES.phantom.startingWarpLevel, 1);
+  assert.equal(SHIP_CLASSES.phantom.startingEmpLevel, 0);
+  assert.equal(SHIP_CLASSES.archon.startingWarpLevel, 0);
+  assert.equal(SHIP_CLASSES.archon.startingEmpLevel, 1);
+
+  const profile = makeProfile();
+  const phantomBonuses = computeShipRunBonuses(profile, 'phantom');
+  assert.equal(phantomBonuses.startingWarpLevel, 1);
+  assert.equal(phantomBonuses.startingEmpLevel, 0);
+
+  const archonBonuses = computeShipRunBonuses(profile, 'archon');
+  assert.equal(archonBonuses.startingWarpLevel, 0);
+  assert.equal(archonBonuses.startingEmpLevel, 1);
+  assert.ok(typeof loadMetaProfile === 'function');
+});
+
+test('ability perks are gated behind unlocked abilities and orbital_computer enables solar prediction', () => {
+  const state = makeState();
+  // Leave only warp_shock, reactive_emp, and orbital_computer unmaxed.
+  for (const id of PERK_ORDER) {
+    if (id !== 'warp_shock' && id !== 'reactive_emp' && id !== 'orbital_computer') {
+      state.player.perks[id] = PERKS[id].maxStacks;
+    }
+  }
+
+  // Without warp_drive or emp_nova, only orbital_computer should be rollable.
+  const lockedChoices = rollPerkChoices(state.player, 3);
+  assert.deepEqual(lockedChoices, ['orbital_computer']);
+
+  // Unlocking warp_drive adds warp_shock.
+  state.player.upgrades.warp_drive = 1;
+  const warpChoices = rollPerkChoices(state.player, 3);
+  assert.ok(warpChoices.includes('warp_shock'));
+  assert.ok(warpChoices.includes('orbital_computer'));
+  assert.equal(warpChoices.includes('reactive_emp'), false);
+
+  // Unlocking emp_nova adds reactive_emp.
+  state.player.upgrades.emp_nova = 1;
+  const allChoices = rollPerkChoices(state.player, 3);
+  assert.ok(allChoices.includes('warp_shock'));
+  assert.ok(allChoices.includes('reactive_emp'));
+  assert.ok(allChoices.includes('orbital_computer'));
+
+  // Selecting orbital_computer enables solar trajectory prediction.
+  assert.equal(hasSolarTrajectoryPrediction(state.player), false);
+  state.player.pendingPerkDrafts = 1;
+  state.player.pendingPerkChoices = ['orbital_computer'];
+  state.perkModalOpen = true;
+  assert.equal(selectPerkChoice(state, 'orbital_computer', noopSound), true);
+  assert.equal(hasSolarTrajectoryPrediction(state.player), true);
 });

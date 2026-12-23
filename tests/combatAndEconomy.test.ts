@@ -4,16 +4,35 @@ import assert from 'node:assert/strict';
 import type { SoundEngine } from '../src/audio/soundEngine';
 import { awardEnemyKillRewards } from '../src/game/anomalies';
 import {
+  getEmpStats,
+  getTrajectoryPredictionDuration,
+  getWarpStats,
+  UPGRADE_ORDER,
+  WEAPON_ORDER,
+} from '../src/game/catalog';
+import {
   abandonActiveContract,
   createStationMarket,
   executeHyperdriveJump,
+  generateContractsForStation,
+  getHyperdriveTargets,
+  SPECIALTY_ORDER,
+  STATION_SPECIALTIES,
   stepContracts,
 } from '../src/game/economy';
 import { createEnemy, stepEnemies } from '../src/game/enemies';
-import { dockAtNearestStation } from '../src/game/gameWorld';
+import {
+  buyOrEquipWeapon,
+  buyUpgrade,
+  dockAtNearestStation,
+} from '../src/game/gameWorld';
 import { getComboMultiplier } from '../src/game/progression';
 import { createDefaultShipRunBonuses } from '../src/game/roguelite';
-import { createPlayerShip } from '../src/game/ship';
+import {
+  createPlayerShip,
+  tryTriggerEmpNova,
+  tryTriggerWarpDash,
+} from '../src/game/ship';
 import { spawnStationsForGalaxy } from '../src/game/stations';
 import { MAX_PROJECTILES } from '../src/game/weapons';
 import { createTrailBuffer, type CelestialBody } from '../src/simulation/body';
@@ -105,6 +124,9 @@ function makeState(): GameState {
       shields: 0,
       reactor: 0,
       drones: 0,
+      warp_drive: 0,
+      emp_nova: 0,
+      trajectory_computer: 0,
     },
     fireCooldown: 0,
     shieldFlashTimer: 0,
@@ -441,4 +463,139 @@ test('frontier starter station and player ship spawn at the galaxy rim near an o
     nearestBodyDist >= 250,
     `Expected safe clearance from celestial bodies (nearestBodyDist=${nearestBodyDist.toFixed(0)})`,
   );
+});
+
+test('warp and emp abilities require unlocking and scale with station upgrades', () => {
+  const state = makeState();
+  state.player.energy = 100;
+
+  assert.equal(tryTriggerWarpDash(state, 200, 0, [], [], noopSound), false);
+  assert.equal(tryTriggerEmpNova(state, [], noopSound), false);
+
+  state.player.upgrades.warp_drive = 1;
+  state.player.upgrades.emp_nova = 1;
+  const w1 = getWarpStats(state.player);
+  const e1 = getEmpStats(state.player);
+
+  assert.equal(tryTriggerWarpDash(state, 200, 0, [], [], noopSound), true);
+  assert.equal(tryTriggerEmpNova(state, [], noopSound), true);
+
+  state.player.upgrades.warp_drive = 5;
+  state.player.upgrades.emp_nova = 5;
+  const w5 = getWarpStats(state.player);
+  const e5 = getEmpStats(state.player);
+  assert.ok(w5.cooldown < w1.cooldown);
+  assert.ok(w5.energyCost < w1.energyCost);
+  assert.ok(w5.maxDist > w1.maxDist);
+  assert.ok(e5.cooldown < e1.cooldown);
+  assert.ok(e5.energyCost < e1.energyCost);
+  assert.ok(e5.radius > e1.radius);
+  assert.ok(e5.damage > e1.damage);
+});
+
+test('getTrajectoryPredictionDuration scales from 2 s to 12 s', () => {
+  const state = makeState();
+  assert.equal(getTrajectoryPredictionDuration(state.player), 2.0);
+  state.player.upgrades.trajectory_computer = 3;
+  assert.equal(getTrajectoryPredictionDuration(state.player), 8.0);
+  state.player.upgrades.trajectory_computer = 5;
+  assert.equal(getTrajectoryPredictionDuration(state.player), 12.0);
+});
+
+test('station specialties define coherent subsets covering all weapons and upgrades', () => {
+  const coveredWeapons = new Set<string>();
+  const coveredUpgrades = new Set<string>();
+  for (const specId of SPECIALTY_ORDER) {
+    const meta = STATION_SPECIALTIES[specId];
+    for (const w of meta.weapons) coveredWeapons.add(w);
+    for (const u of meta.upgrades) coveredUpgrades.add(u);
+  }
+  for (const w of WEAPON_ORDER) {
+    assert.ok(coveredWeapons.has(w), `Weapon ${w} must be sold by at least one specialty`);
+  }
+  for (const u of UPGRADE_ORDER) {
+    assert.ok(coveredUpgrades.has(u), `Upgrade ${u} must be sold by at least one specialty`);
+  }
+
+  const state = makeState();
+  state.player.debris = 1000;
+  const mining = makeStation('m1', 'Sol-A', 0, 0);
+  mining.specialty = 'mining';
+  state.stations = [mining];
+  state.player.dockedStationId = mining.id;
+
+  // singularity_cannon and emp_nova are not stocked at a mining colony
+  assert.equal(buyOrEquipWeapon(state, 'singularity_cannon', noopSound), false);
+  assert.equal(buyUpgrade(state, 'emp_nova', noopSound), false);
+  // grav_mortar and magnet are stocked at a mining colony
+  assert.equal(buyOrEquipWeapon(state, 'grav_mortar', noopSound), true);
+  assert.equal(buyUpgrade(state, 'magnet', noopSound), true);
+});
+
+test('contracts target other systems and Hyperdrive blocks direct jump into active contract system', () => {
+  const bodies = createGalaxy({ targetObjectCount: 160, physics: DEFAULT_PHYSICS_CONFIG });
+  const { stations } = spawnStationsForGalaxy(bodies, DEFAULT_PHYSICS_CONFIG);
+  const origin = stations.find((s) => s.systemName !== '')!;
+  assert.ok(origin);
+
+  let seq = 1;
+  const contracts = generateContractsForStation(origin, stations, bodies, () => `ct-${seq++}`);
+  assert.ok(contracts.length >= 2);
+  for (const c of contracts) {
+    assert.notEqual(
+      c.targetSystemName,
+      origin.systemName,
+      `Contract ${c.title} should not target the origin station's own system`,
+    );
+    assert.ok(c.reward > 0);
+    assert.ok(c.distanceTier === 'near' || c.distanceTier === 'relay' || c.distanceTier === 'deep');
+  }
+
+  const state = makeState();
+  const stA = makeStation('a', 'Sys-A', 0, 0);
+  const stB = makeStation('b', 'Sys-B', 5000, 0);
+  const stC = makeStation('c', 'Sys-C', 9000, 0);
+  stA.discovered = true;
+  stB.discovered = true;
+  stC.discovered = true;
+  state.stations = [stA, stB, stC];
+  state.activeContract = {
+    id: 'ct-block',
+    type: 'delivery',
+    title: 'Courrier B',
+    description: 'Livraison',
+    reward: 200,
+    originStationId: stA.id,
+    targetStationId: stB.id,
+    targetStationName: stB.name,
+    targetSystemName: 'Sys-B',
+    distanceTier: 'near',
+    effectiveTravelDist: 5000,
+    scanProgress: 0,
+    scanRequired: 0,
+    completed: false,
+  };
+
+  const targets = getHyperdriveTargets(state, stA);
+  const targetB = targets.find((t) => t.station.id === stB.id);
+  const targetC = targets.find((t) => t.station.id === stC.id);
+  assert.ok(targetB && targetB.blockedReason !== null);
+  assert.ok(targetC && targetC.blockedReason === null);
+
+  assert.equal(executeHyperdriveJump(state, stB, [], noopSound), false);
+  assert.equal(executeHyperdriveJump(state, stC, [], noopSound), true);
+});
+
+test('alerted swarmer pursuing the player fires a low-damage projectile', () => {
+  const state = makeState();
+  const swarmer = createEnemy('sw-1', 'swarmer', 'pursuer', 180, 0, 0, 0);
+  swarmer.alerted = true;
+  swarmer.fireCooldown = 0.01;
+  state.enemies = [swarmer];
+
+  stepEnemies(state, [], 0.05, 0.05, PHYSICS, [], noopSound);
+
+  assert.equal(state.projectiles.length, 1);
+  assert.equal(state.projectiles[0].owner, 'enemy');
+  assert.equal(state.projectiles[0].damage, 3);
 });

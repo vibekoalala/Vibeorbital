@@ -238,6 +238,7 @@ export function predictShipTrajectory(
   horizonSeconds: number,
   config: PhysicsConfig,
   physicsTimeScale = 1.0,
+  includeRelativeFrames = true,
 ): TrajectoryPrediction {
   const shipX = ship.position.x;
   const shipY = ship.position.y;
@@ -461,6 +462,10 @@ export function predictShipTrajectory(
       }
       nextTickTime += 1.0;
     }
+  }
+
+  if (!includeRelativeFrames) {
+    return { points, timeTicks, collision, systemRelative: null, planetRelative: null };
   }
 
   // Select active solar system reference (sun): prefer sun whose SOI the ship is currently inside,

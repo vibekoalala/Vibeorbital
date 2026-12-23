@@ -13,13 +13,13 @@ Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante régie par la
 - **4 classes de vaisseaux débloquables** (*Éclaireur Astral*, *Intercepteur Nova*, *Bastion Orbital*, *Archonte Gravitationnel*) ;
 - **3 secteurs de difficulté** (*Standard*, *Instable*, *Singularité Critique*) ;
 - **Progression méta en Éclats Quantiques (`✦`)** et **Atelier à 8 améliorations permanentes** (avec remboursement intégral à 100%) ;
-- **Système XP / Niveaux & 14 modules tactiques (perks)** proposés par tirage de 3 cartes lors des montées de niveau ;
+- **Système XP / Niveaux & 15 modules tactiques (perks)** proposés par tirage de 3 cartes lors des montées de niveau ;
 - **Ennemis Élites à affixes** (`berserk`, `shielded`, `splitter`), **niveau de menace croissant** (`threatLevel`) et **événements galactiques aléatoires** ;
 - **Extraction volontaire en station** octroyant un bonus de **`+25% ✦`** dès la **vague 5** ou **1 boss vaincu** ;
 - **Deux modes de jeu** : mode **Survie** (coque, bouclier, énergie, Game Over / Extraction et records persistants) et mode **Invincible** (navigation libre sans destruction), basculables depuis le HUD ;
 - **Moteur audio procédural Web Audio** : synthèse sonore en temps réel (tirs, impacts, explosions, Warp Dash, EMP Nova, achats, contrats, frondes gravitationnelles) avec bouton muet dédié ;
 - **Navigation orbitale avancée** : prédiction de trajectoire, collecteur d'énergie solaire à proximité des étoiles et **frondes gravitationnelles** ;
-- **6 armes** (dont *Essaim Traqueur* guidé et *Orbe de Singularité* à vortex) et **8 améliorations de station** ;
+- **6 armes** (dont *Essaim Traqueur* guidé et *Orbe de Singularité* à vortex) et **11 améliorations de station** (dont le déblocage/amélioration du **Saut Warp**, de la **Nova IEM** et du **Calculateur de Trajectoire**, répartis par spécialité de station) ;
 - **Économie & Exploration** : commerce galactique sur 4 marchandises, 5 spécialités de stations, contrats dynamiques, saut **Hyperdrive**, astéroïdes minables, trous de ver appariés, power-ups, secousses caméra, textes flottants en monde et minimap Radar/Galaxie avec points de navigation (waypoints).
 
 ---
@@ -50,9 +50,9 @@ Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante régie par la
 ### 3.2 Les 4 classes de vaisseaux (`ShipClassId`)
 Chaque châssis modifie les statistiques de départ (`ShipRunBonuses` : coque, bouclier, énergie, poussée, cadence, dégâts, butin, aimant, temps de recharge Warp/EMP, fronde, débris initiaux, drones initiaux, arme de départ et livrée visuelle) :
 1. **Éclaireur Astral** (`vanguard`) — vaisseau polyvalent disponible dès le départ ;
-2. **Intercepteur Nova** (`phantom`) — châssis léger orienté vitesse, agilité et cadence ;
+2. **Intercepteur Nova** (`phantom`) — châssis léger orienté vitesse, agilité et cadence (**Saut Warp intégré** dès le départ, `warp_drive` niv. 1) ;
 3. **Bastion Orbital** (`bastion`) — plate-forme blindée privilégiant coque, bouclier et défense ;
-4. **Archonte Gravitationnel** (`archon`) — vaisseau avancé axé sur l'énergie, les capacités et la maîtrise gravitationnelle.
+4. **Archonte Gravitationnel** (`archon`) — vaisseau avancé axé sur l'énergie, les capacités et la maîtrise gravitationnelle (**Nova IEM intégrée** dès le départ, `emp_nova` niv. 1).
 
 ### 3.3 Les 3 secteurs de difficulté (`DifficultyId`)
 1. **Standard** (`standard`) — équilibre nominal de la galaxie et des vagues ennemies ;
@@ -61,8 +61,8 @@ Chaque châssis modifie les statistiques de départ (`ShipRunBonuses` : coque, b
 
 ### 3.4 Monnaie méta : Éclats Quantiques (`✦`)
 Les **Éclats Quantiques (`✦`)** constituent la ressource persistante conservée entre les runs pour débloquer de nouvelles classes de vaisseaux et financer l'Atelier.
-- **Formule de gain en fin de run** (détaillée dans `.shards-breakdown`) :
-  `((temps de survie) + (ennemis / élites / boss vaincus) + (objectifs accomplis)) × multiplicateurs` (dont le multiplicateur de secteur de difficulté, le bonus méta de récolte d'éclats et le bonus d'extraction volontaire `+25% ✦`).
+- **Formule de gain en fin de run** (détaillée dans `.shards-breakdown`, **sans composante de durée de survie** afin d'éviter la stratégie passive) :
+  `((ennemis / élites / boss vaincus) + (systèmes découverts / contrats accomplis)) × multiplicateurs` (dont le multiplicateur de secteur de difficulté, le bonus méta de récolte d'éclats et le bonus d'extraction volontaire `+25% ✦`). Une partie sans élimination ni objectif rapporte `0 ✦`.
 
 ### 3.5 Atelier méta permanent (`MetaUpgradeId`)
 8 améliorations permanentes achetables en `✦` et remboursables à **100%** à tout moment via `.meta-refund-row` :
@@ -77,14 +77,14 @@ Les **Éclats Quantiques (`✦`)** constituent la ressource persistante conserv�
 
 ---
 
-## 4. Progression en run : XP, Niveaux & 14 Modules Tactiques
+## 4. Progression en run : XP, Niveaux & 15 Modules Tactiques
 
 ### 4.1 Barre d'XP & Montées de niveau
 - Éliminer des ennemis et accomplir des actions de combat confère de l'expérience (`xp`, `xpToNextLevel`, `level`), suivie dans le HUD via `.xp-banner`, `.xp-meta` et `.xp-fill`.
 - À chaque niveau gagné, la partie se met en pause tactique et ouvre la modale de sélection de module (`.perk-backdrop` / `.perk-modal-card`). Si plusieurs niveaux sont franchis d'un coup, les tirages sont mis en file (`pendingPerkDrafts`) et enchaînés un par un.
 
-### 4.2 Les 14 modules tactiques (`PerkId`)
-Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-card`, sélectionnable au clic ou via les touches `1`, `2`, `3`). Les modules acquis sont cumulables (`.perk-stack-badge`) et résumés dans la bande du HUD (`.perks-strip` / `.perk-chip`) :
+### 4.2 Les 15 modules tactiques (`PerkId`)
+Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-card`, sélectionnable au clic ou via les touches `1`, `2`, `3`). Les modules liés à une capacité active (`reactive_emp`, `warp_shock`) ne sont proposés qu'une fois la capacité correspondante débloquée. Les modules acquis sont cumulables (`.perk-stack-badge`) et résumés dans la bande du HUD (`.perks-strip` / `.perk-chip`) :
 1. **Tirs à Ricochet** (`ricochet`, max 2) — les tirs rebondissent sur planètes/lunes (`+1` rebond, `+25%` dégâts après rebond) ;
 2. **Optique Critique** (`crit_lens`, max 3) — `+20%` de chance d'infliger un coup critique (`×2` dégâts) ;
 3. **Siphon de Bouclier** (`shield_leech`, max 3) — chaque ennemi détruit restaure `+8` bouclier par niveau ;
@@ -98,7 +98,8 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
 11. **Hyper-Aimant** (`hyper_magnet`, max 2) — `+80%` portée magnétique et `+25%` valeur de débris par niveau ;
 12. **Maîtrise Solaire** (`solar_mastery`, max 2) — près d'un soleil : `+25%` cadence de tir et `+18` bouclier/s par niveau ;
 13. **Réaction en Chaîne** (`chain_blast`, max 2) — les ennemis détruits explosent en infligeant des dégâts de zone (`55 u`) ;
-14. **Blindage Réactif** (`armor_plating`, max 3) — `+35` coque max & actuelle, et `-20%` dégâts subis par niveau.
+14. **Blindage Réactif** (`armor_plating`, max 3) — `+35` coque max & actuelle, et `-20%` dégâts subis par niveau ;
+15. **Calculateur Orbital** (`orbital_computer`, max 1) — débloque la prédiction de trajectoire dans le référentiel solaire et planétaire (mutualisée avec la durée du *Calculateur de Trajectoire*).
 
 ---
 
@@ -115,7 +116,7 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
   - `ENEMY_ORDER`, `ENEMY_SPECS` et `ELITE_AFFIXES` : caractéristiques individuelles de chaque classe (PV, rayon, propulsion, vitesse max, distance d'engagement, dégâts de collision et de tir, cadence, portée, récompenses XP/score/débris) ;
   - `ENEMY_BALANCE` : paramètres globaux regroupés par domaine (`limits`, `elites`, `scaling`, `spawning`, `aggro`, `combat`, `navigation`, `dodge`).
 - **6 classes d'ennemis** (`EnemyType`) :
-  1. **Essaimeur** (`swarmer`) — assaut rapide en nuée ;
+  1. **Essaimeur** (`swarmer`) — assaut rapide en nuée qui poursuit et encercle le joueur avec des tirs légers (faible cadence `3.2 s`, faibles dégâts `3 PV`, portée `340 u`) ;
   2. **Intercepteur** (`interceptor`) — chasseur maniable ;
   3. **Canonnière** (`gunship`) — plate-forme blindée à rafales ;
   4. **Cuirassé** (`dreadnought`) — vaisseau lourd à salves multiples ;
@@ -138,14 +139,14 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
 
 ### 6.1 Physique de vol & contrôles
 - **Propulsion dans le repère du vaisseau** (`localThrust`) orienté vers le curseur souris, avec boost et frein relatif automatique (station, planète, soleil ou trou noir).
-- **Prédiction de trajectoire** en temps réel ([prediction.ts](src/simulation/prediction.ts), [sceneRenderer.ts](src/render/sceneRenderer.ts)) : courbe Velocity-Verlet sans masse avec repères temporels (`1 s`) et alerte de collision. En espace galactique profond, seule la courbe classique (référentiel trou noir / inertiel) est affichée. À l'approche ou à l'intérieur de la sphère d'influence (SOI) d'un système solaire, la courbe galactique passe en transparence basse tandis que la **trajectoire relative au soleil** (`sun(0) + (S(t) - sun(t))`) ainsi que les **anneaux orbitaux et arcs prédits des planètes du système** sont tracés clairement (style *Kerbal Space Program*). À proximité immédiate ou en approche directe d'une planète, une **courbe relative planétaire** (et ses lunes éventuelles) s'affiche en surcouche dorée.
+- **Prédiction de trajectoire** en temps réel ([prediction.ts](src/simulation/prediction.ts), [sceneRenderer.ts](src/render/sceneRenderer.ts)) : courbe Velocity-Verlet sans masse avec repères temporels (`1 s`) et alerte de collision. La **durée de prédiction** n'est plus pilotée par un curseur HUD : elle démarre à `2.0 s` et progresse grâce à l'amélioration de station **Calculateur de Trajectoire** (`+2.0 s / niv.`, jusqu'à `12.0 s`). En espace galactique profond, seule la courbe classique (référentiel trou noir / inertiel) est affichée. Une fois le module de montée de niveau **Calculateur Orbital** (`orbital_computer`) acquis, la **trajectoire relative au soleil** (`sun(0) + (S(t) - sun(t))`), les **anneaux orbitaux et arcs prédits des planètes du système** et, à proximité immédiate d'une planète, la **courbe relative planétaire** (style *Kerbal Space Program*) sont calculés avec la **même durée mutualisée**.
 - **Énergie & Collecte solaire** (`solarScoopActive`) : s'approcher d'un soleil accélère la recharge énergétique (indicateur dédié dans les barres vitales).
 - **Frondes gravitationnelles** (`slingshotCount`, suivi par astre via `slingshotCooldownByBody`) : passer à grande vitesse au périgée d'un astre massif octroie des points, des débris bonus, un texte flottant et un retour sonore.
 
 ### 6.2 Capacités actives (`.ability-bar`)
-- **Warp Dash** : impulsion/téléportation tactique rapide avec flash visuel et temps de recharge (`warpCooldown` / `warpMaxCooldown`).
-- **EMP Nova** : décharge électromagnétique de zone qui étourdit les ennemis (`stunTimer`) et neutralise les menaces proches (`empCooldown` / `empMaxCooldown`).
-- Les deux boutons affichent dynamiquement les états `.ready`, `.cooldown` et `.low-energy`.
+- **Warp Dash** (`warp_drive`, débloqué dès le niv. 1 en station ou intégré à l'*Intercepteur Nova*) : impulsion/téléportation tactique rapide avec flash visuel, portée, coût en énergie et temps de recharge évolutifs du niveau 1 à 5 (`warpCooldown` / `warpMaxCooldown`).
+- **EMP Nova** (`emp_nova`, débloquée dès le niv. 1 en station ou intégrée à l'*Archonte Gravitationnel*) : décharge électromagnétique de zone qui étourdit les ennemis (`stunTimer`) et neutralise les menaces proches, avec rayon, dégâts, durée d'étourdissement, coût et recharge évolutifs du niveau 1 à 5 (`empCooldown` / `empMaxCooldown`).
+- Les deux boutons affichent dynamiquement les états `.is-locked` (*En station*), `.is-ready`, `.is-cooldown` et `.is-low-energy`.
 
 ---
 
@@ -166,7 +167,7 @@ L'ensemble des paramètres de configuration et d'équilibrage des armes est isol
 | 5 | **Essaim Traqueur** | `195 ◆` | `1.9` | `1.25 / s` | `390` | `0.70×` | `3` micro-missiles **Guidés** (`homingTurnRate: 4.6`) : poussée vectorielle directe + interception compensée en gravité (`homingTargetId`, `580 u` d'acquisition / `720 u` de maintien) |
 | 6 | **Orbe de Singularité** | `340 ◆` | `8.5` | `0.65 / s` | `300` | `0.45×` | **Vortex** (`155 u`) attirant ennemis, débris et tirs avant implosion (`95 u`, perce `99`) |
 
-### 7.2 Les 8 améliorations de station (`UPGRADE_ORDER`)
+### 7.2 Les 11 améliorations de station (`UPGRADE_ORDER`)
 
 Formule de coût : `max(5, round((baseCost * 1.65^niveau * remise) / 5) * 5)`.
 
@@ -180,6 +181,9 @@ Formule de coût : `max(5, round((baseCost * 1.65^niveau * remise) / 5) * 5)`.
 | **Bouclier Déflecteur** (`shields`) | `35 ◆` | `5` | `+28` bouclier max (base `80`), `+25` coque max (base `100`), `+9/s` régénération de bouclier |
 | **Réacteur Solaire** (`reactor`) | `35 ◆` | `5` | `+25` énergie max (base `100`), `+32%` recharge énergétique ; **Niv. 3+ : saut Hyperdrive gratuit** |
 | **Drones de Défense** (`drones`) | `65 ◆` | `3` | `+1` drone laser orbital autonome ciblant ennemis et astéroïdes |
+| **Module Saut Warp** (`warp_drive`) | `50 ◆` | `5` | Niv. 1 : débloque le **Saut Warp [X]** ; niv. 2–5 : `+35 u` portée, `-12%` recharge, `-3` coût énergie |
+| **Générateur Nova IEM** (`emp_nova`) | `55 ◆` | `5` | Niv. 1 : débloque la **Nova IEM [C]** ; niv. 2–5 : `+35 u` rayon, `+1.4` dégâts base, `+0.4 s` étourdissement, `-12%` recharge, `-4` coût énergie |
+| **Calculateur de Trajectoire** (`trajectory_computer`) | `25 ◆` | `5` | `+2.0 s` de prédiction de trajectoire (base `2.0 s` → `12.0 s`, mutualisée avec le *Calculateur Orbital*) |
 
 ---
 
@@ -199,15 +203,15 @@ Formule de coût : `max(5, round((baseCost * 1.65^niveau * remise) / 5) * 5)`.
 ## 9. Économie, spécialités de stations, contrats & Hyperdrive ([economy.ts](src/game/economy.ts))
 
 ### 9.1 Spécialités des stations (`STATION_SPECIALTIES`)
-Chaque station orbitale possède une spécialité influençant son marché et ses tarifs :
+Chaque station orbitale possède une spécialité influençant son marché, ses tarifs et le **sous-ensemble cohérent d'armes et d'améliorations** proposé dans l'onglet *Arsenal & Vaisseau* (les armes déjà possédées restent toujours équipables depuis n'importe quelle station) :
 
-| Spécialité | Libellé | Avantage principal |
-| --- | --- | --- |
-| `mining` | **Colonie Minière** | Iridium bon marché ; demande en Cœurs Quantiques et Hélium-3 |
-| `refinery` | **Raffinerie Orbitale** | Hélium-3 bon marché ; demande en Iridium et Reliques |
-| `tech` | **Pôle Technologique** | **`-15%` Améliorations** ; Cœurs Quantiques bon marché |
-| `military` | **Bastion Militaire** | **`-15%` Armes** ; Iridium bon marché ; demande en Hélium-3 et Cœurs Quantiques |
-| `observatory` | **Observatoire Astral** | **Reliques très demandées** ; Cœurs Quantiques bon marché |
+| Spécialité | Libellé | Avantage principal | Arsenal en stock (Armes / Améliorations) |
+| --- | --- | --- | --- |
+| `mining` | **Colonie Minière** | Iridium bon marché ; demande en Cœurs Quantiques et Hélium-3 | *Canon à Impulsions, Mitraille, Mortier* / *Propulseurs, Stabilisateur, Aimant, Boucliers, Réacteur* |
+| `refinery` | **Raffinerie Orbitale** | Hélium-3 bon marché ; demande en Iridium et Reliques | *Canon à Impulsions, Mitraille, Essaim Traqueur* / *Propulseurs, Stabilisateur, Réacteur, Cadence, Saut Warp* |
+| `tech` | **Pôle Technologique** | **`-15%` Améliorations** ; Cœurs Quantiques bon marché | *Canon à Impulsions, Railgun, Essaim Traqueur, Singularité* / *Réacteur, Saut Warp, Nova IEM, Calc. Trajectoire, Drones, Aimant* |
+| `military` | **Bastion Militaire** | **`-15%` Armes** ; Iridium bon marché ; demande en Hélium-3 et Cœurs Quantiques | *Canon à Impulsions, Mitraille, Mortier, Railgun, Essaim Traqueur* / *Cadence, Surcharge Balistique, Boucliers, Drones, Nova IEM* |
+| `observatory` | **Observatoire Astral** | **Reliques très demandées** ; Cœurs Quantiques bon marché | *Canon à Impulsions, Railgun, Singularité* / *Propulseurs, Boucliers, Calc. Trajectoire, Saut Warp, Nova IEM, Surcharge Balistique* |
 
 ### 9.2 Marché Galactique (`COMMODITY_ORDER`)
 4 marchandises négociables (soute de base `12`, extensible via *Stabilisateur d'Arrimage*) :
@@ -219,14 +223,14 @@ Chaque station orbitale possède une spécialité influençant son marché et se
 Chaque ligne du marché affiche stock, quantité en soute, prix d'achat/vente, étiquette de cours (`Bon marché` si ratio `<= 0.78`, `Forte demande` si `>= 1.25`, sinon `Standard`) et les actions `+1`, `Max`, `Vendre 1`, `Tout vendre`.
 
 ### 9.3 Contrats dynamiques
-Chaque station propose jusqu'à 3 contrats renouvelés (un seul contrat actif à la fois, suivi dans le HUD via `.contract-hud-card`) :
-- **Prime** (`bounty`) : détruire un dreadnought/boss nommé près d'une planète ou d'un soleil (`190`–`320 ◆`) — annulé sans récompense si la cible est détruite hors combat (collision avec un astre) ;
-- **Courrier** (`delivery`) : livrer des données en s'arrimant à une autre station (`105`–`265 ◆`) ;
-- **Analyse stellaire** (`stellar_scan`) : maintenir le vaisseau près d'un soleil (`3.5 s`) ou d'un trou noir (`4.5 s`) pour compléter le scan (`155` ou `240 ◆`).
-Compléter un contrat rapporte la prime en `◆`, `+450` points de score, `+90 XP` et contribue aux objectifs de fin de run (`✦`).
+Chaque station propose jusqu'à 3 contrats renouvelés ciblant **un autre système solaire** (un seul contrat actif à la fois, suivi dans le HUD via `.contract-hud-card`) et répartis en **3 paliers de distance** (`near` *Proche*, `relay` *Relais voisin* avec station relais suggérée dans un système voisin, et `deep` *Espace profond* éloigné de tout relais Hyperdrive) :
+- **Prime** (`bounty`) : détruire un dreadnought/boss nommé près d'une planète ou d'un soleil — annulé sans récompense si la cible est détruite hors combat (collision avec un astre) ;
+- **Courrier** (`delivery`) : livrer des données en s'arrimant à une autre station ;
+- **Analyse stellaire** (`stellar_scan`) : maintenir le vaisseau près d'un soleil (`3.5 s`) ou d'un trou noir (`4.5 s`) pour compléter le scan.
+La récompense dépend du type de contrat, de la distance directe, de la distance de trajet restante depuis le relais le plus proche et du multiplicateur de palier (`×1.00`, `×1.15`, `×1.35`). Compléter un contrat rapporte la prime en `◆`, `+450` points de score, `+90 XP` et contribue aux objectifs de fin de run (`✦`).
 
-### 9.4 Saut Hyperdrive & découverte de systèmes
-Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut instantané vers n'importe quelle station découverte ou vers le **Relais longue portée** (station inconnue la plus proche), pour un coût de `15 ◆` (ou **Gratuit** dès le niveau 3 du *Réacteur Solaire*). Découvrir un système par survol, arrimage ou saut Hyperdrive révèle toutes ses stations sœurs et octroie le bonus unique (`+20 ◆`, `+200` score, `+45 XP`).
+### 9.4 Saut Hyperdrive, Carte Galactique de station & découverte de systèmes
+Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut instantané vers des stations d'autres systèmes (stations découvertes, **Relais longue portée** inconnu ou **Relais proche mission** voisin), pour un coût de `15 ◆` (ou **Gratuit** dès le niveau 3 du *Réacteur Solaire*). Le saut direct vers le **système exact de la mission active** est bloqué (`blockedReason`), incitant à passer par un système voisin. Une **Carte Galactique interactive** centrale (`.shop-galaxy-canvas`) indique la position actuelle du joueur (`VOUS`), la mission active et met dynamiquement en évidence (avec vecteur de trajet et lien relais) le système survolé dans les listes de contrats ou de sauts Hyperdrive. Découvrir un système par survol, arrimage ou saut Hyperdrive révèle toutes ses stations sœurs et octroie le bonus unique (`+20 ◆`, `+200` score, `+45 XP`).
 
 ---
 
@@ -241,8 +245,8 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
   - En **vue zoomée / vol** (`zoom` croissant entre `0.14` et `0.72+`), apparition progressive d'une couche d'étoiles intermédiaires puis de **particules de poussière cosmique** de premier plan avec légères traînées directionnelles de vitesse pour apprécier son cap et sa vitesse locale.
 - **Agencement HUD & Modales** ([style.css](src/style.css)) :
   - Transition propre de masquage du HUD lorsque `body.in-home-screen` est actif ;
-  - Panneau principal haut-gauche (`292 px`, hauteur bornée à `calc(100vh - 150px)`) incluant la barre d'XP (`.xp-banner`) et la bande des perks actifs (`.perks-strip`) ;
+  - Panneau principal haut-gauche (`292 px`, hauteur bornée à `calc(100vh - 150px)`) incluant la barre d'XP (`.xp-banner`) et la bande des perks actifs (`.perks-strip`) ; le tiroir simulation n'expose plus de curseur de durée de prédiction (pilotée par l'amélioration *Calculateur de Trajectoire*) ;
   - Barre de capacités bas-gauche (`bottom: 78px`) au-dessus de la barre des 6 armes (`bottom: 38px`) ;
   - Panneau d'arrimage centré (`bottom: 118px`) au-dessus de l'aide clavier ;
   - Minimap haut-droite, alertes tactiques haut-centre et bannière de Boss centrée sous les alertes ;
-  - Écran d'accueil (`.home-backdrop` / `.home-card`, `min(1040px, 100%)`, `max-height: 90vh`), modale de sélection de module (`.perk-backdrop` / `.perk-modal-card`, grille 3 colonnes), modale de station à 3 onglets (`.shop-card` avec bouton `.shop-extract-btn`) et écran de bilan Game Over / Extraction (`.gameover-card`, `.gameover-card.is-extracted`, `.shards-breakdown`).
+  - Écran d'accueil (`.home-backdrop` / `.home-card`, `min(1040px, 100%)`, `max-height: 90vh`), modale de sélection de module (`.perk-backdrop` / `.perk-modal-card`, grille 3 colonnes), modale de station à 3 onglets de **taille fixe** (`.shop-card`, `height: min(88vh, 790px)`, bouton `.shop-extract-btn` et disposition 3 colonnes `.contracts-layout` avec carte galactique centrale `.shop-galaxy-canvas`) et écran de bilan Game Over / Extraction (`.gameover-card`, `.gameover-card.is-extracted`, `.shards-breakdown`).

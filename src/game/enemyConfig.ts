@@ -75,21 +75,21 @@ export const ENEMY_SPECS: Record<EnemyType, EnemyClassSpec> = {
     hp: 2, // PV
     thrust: 210, // u/s²
     maxRelSpeed: 165, // u/s
-    standOffDistance: 115, // u
+    standOffDistance: 145, // u
     ramDamage: 12, // PV
     debrisValue: 7, // ◆
     debrisCount: 2, // fragments
     xpValue: 12, // XP
     scoreValue: 30, // pts
     color: 0xff595e, // 0xRRGGBB
-    fireCooldown: 0, // s
-    fireRange: 0, // u
-    boltSpeed: 0, // u/s
-    boltDamage: 0, // PV
-    boltRadius: 0, // u
-    boltColor: 0xff7b29, // 0xRRGGBB
-    burstCount: 0, // projectiles
-    spread: 0, // rad
+    fireCooldown: 3.2, // s
+    fireRange: 340, // u
+    boltSpeed: 215, // u/s
+    boltDamage: 3, // PV
+    boltRadius: 2.0, // u
+    boltColor: 0xff6b6b, // 0xRRGGBB
+    burstCount: 1, // projectile
+    spread: 0.14, // rad
   },
   interceptor: {
     type: 'interceptor',

@@ -77,3 +77,12 @@ test('ENEMY_BALANCE limits, aggro and dodge thresholds remain coherent', () => {
     ENEMY_BALANCE.scaling.cryoSlowSpeedMul > 0 && ENEMY_BALANCE.scaling.cryoSlowSpeedMul < 1,
   );
 });
+
+test('swarmer fires light low-ROF, low-damage shots compared to interceptor', () => {
+  const swarmer = ENEMY_SPECS.swarmer;
+  const interceptor = ENEMY_SPECS.interceptor;
+  assert.ok(swarmer.burstCount >= 1);
+  assert.ok(swarmer.boltDamage > 0 && swarmer.boltDamage < interceptor.boltDamage);
+  assert.ok(swarmer.fireCooldown > interceptor.fireCooldown);
+  assert.ok(swarmer.fireRange > 0);
+});

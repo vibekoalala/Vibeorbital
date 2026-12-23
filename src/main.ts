@@ -1,7 +1,11 @@
 import './style.css';
 import { Application } from 'pixi.js';
 import { SoundEngine } from './audio/soundEngine';
-import { WEAPON_ORDER } from './game/catalog';
+import {
+  getTrajectoryPredictionDuration,
+  hasSolarTrajectoryPrediction,
+  WEAPON_ORDER,
+} from './game/catalog';
 import {
   abandonActiveContract,
   acceptContract,
@@ -109,7 +113,6 @@ async function main(): Promise<void> {
   let timeScale = 1.0;
   let targetObjectCount = DEFAULT_TARGET_OBJECT_COUNT;
   let blackHoleMassScale = 1.0;
-  let predictionDuration = 5.0;
   let trailOpacity = 0.75;
   let paused = false;
   let inHomeScreen = true;
@@ -262,7 +265,7 @@ async function main(): Promise<void> {
       paused = false;
       hud.setPaused(false);
       camera.frameGalaxy(app.screen.width, app.screen.height);
-      shopModal.sync({ ...gameState, shopOpen: false });
+      shopModal.sync({ ...gameState, shopOpen: false }, bodies);
       perkModal.sync({ ...gameState, perkModalOpen: false });
       gameOverModal.sync(
         { ...gameState, player: { ...gameState.player, gameOver: false } },
@@ -310,7 +313,7 @@ async function main(): Promise<void> {
     if (inHomeScreen || gameState.perkModalOpen || gameState.player.gameOver) return;
     if (gameState.shopOpen) {
       undockFromStation(gameState);
-      shopModal.sync(gameState);
+      shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
       return;
     }
@@ -319,7 +322,7 @@ async function main(): Promise<void> {
     if (dockAtNearestStation(gameState, bodies, fx, sound)) {
       renderer.addEffects(fx);
       clearAllInputs();
-      shopModal.sync(gameState);
+      shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
     }
   }
@@ -328,7 +331,7 @@ async function main(): Promise<void> {
     if (inHomeScreen || gameState.perkModalOpen) return;
     if (gameState.shopOpen) {
       buyOrEquipWeapon(gameState, id, sound);
-      shopModal.sync(gameState);
+      shopModal.sync(gameState, bodies);
     } else if (gameState.player.ownedWeapons.includes(id)) {
       gameState.player.equippedWeapon = id;
     }
@@ -378,14 +381,14 @@ async function main(): Promise<void> {
     if (executeHyperdriveJump(gameState, targetStation, fx, sound)) {
       renderer.addEffects(fx);
       camera.snapToShip(gameState.player.position);
-      shopModal.sync(gameState);
+      shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
     }
   }
 
   function handleExtract(): void {
     if (extractAtDockedStation(gameState, sound)) {
-      shopModal.sync(gameState);
+      shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
     }
   }
@@ -579,7 +582,7 @@ async function main(): Promise<void> {
     onExtract: handleExtract,
     onUndock: () => {
       undockFromStation(gameState);
-      shopModal.sync(gameState);
+      shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
     },
   });
@@ -590,7 +593,6 @@ async function main(): Promise<void> {
       targetCount: targetObjectCount,
       G: physicsConfig.G,
       blackHoleMassScale,
-      predictionDuration,
       trailOpacity,
       muted: sound.isMuted(),
     },
@@ -637,9 +639,6 @@ async function main(): Promise<void> {
           computeAccelerations(bodies, physicsConfig);
           renderer.syncBodies(bodies, undefined, changed);
         }
-      },
-      onPredictionDurationChange: (seconds) => {
-        predictionDuration = seconds;
       },
       onTrailOpacityChange: (opacity) => {
         trailOpacity = opacity;
@@ -721,7 +720,7 @@ async function main(): Promise<void> {
 
     if (e.code === 'Escape' && gameState.shopOpen) {
       undockFromStation(gameState);
-      shopModal.sync(gameState);
+      shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
       return;
     }
@@ -922,9 +921,10 @@ async function main(): Promise<void> {
       cachedPrediction = predictShipTrajectory(
         gameState.player,
         bodies,
-        predictionDuration,
+        getTrajectoryPredictionDuration(gameState.player),
         physicsConfig,
         PHYSICS_TIME_SCALE,
+        hasSolarTrajectoryPrediction(gameState.player),
       );
     } else {
       cachedPrediction = null;
