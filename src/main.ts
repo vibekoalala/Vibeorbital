@@ -170,12 +170,20 @@ async function main(): Promise<void> {
     );
   }
 
+  function undockAndResume(): void {
+    undockFromStation(gameState);
+    if (paused) {
+      paused = false;
+      hud.setPaused(false);
+    }
+    shopModal.sync(gameState, bodies);
+    hud.updateGameHud(gameState, bodies);
+  }
+
   function tryDockOrUndock(): void {
     if (inHomeScreen || gameState.perkModalOpen || gameState.player.gameOver) return;
     if (gameState.shopOpen) {
-      undockFromStation(gameState);
-      shopModal.sync(gameState, bodies);
-      hud.updateGameHud(gameState, bodies);
+      undockAndResume();
       return;
     }
 
@@ -240,6 +248,10 @@ async function main(): Promise<void> {
   function handleHyperdriveJump(targetStation: Station): void {
     const fx: ReturnType<typeof stepGameWorld> = [];
     if (executeHyperdriveJump(gameState, targetStation, fx, sound)) {
+      if (paused) {
+        paused = false;
+        hud.setPaused(false);
+      }
       renderer.addEffects(fx);
       camera.snapToShip(gameState.player.position);
       shopModal.sync(gameState, bodies);
@@ -256,6 +268,10 @@ async function main(): Promise<void> {
 
   function handlePickPerk(id: PerkId): void {
     if (selectPerkChoice(gameState, id, sound)) {
+      if (!gameState.perkModalOpen && paused) {
+        paused = false;
+        hud.setPaused(false);
+      }
       perkModal.sync(gameState);
       hud.updateGameHud(gameState, bodies);
     }
@@ -438,11 +454,7 @@ async function main(): Promise<void> {
     onAbandonContract: handleAbandonContract,
     onHyperdriveJump: handleHyperdriveJump,
     onExtract: handleExtract,
-    onUndock: () => {
-      undockFromStation(gameState);
-      shopModal.sync(gameState, bodies);
-      hud.updateGameHud(gameState, bodies);
-    },
+    onUndock: undockAndResume,
   });
 
   hud = new HudController(
@@ -510,7 +522,13 @@ async function main(): Promise<void> {
     if (document.hidden) {
       input.clearAllInputs();
       touchControls.clear();
-      if (!inHomeScreen && !paused && !gameState.player.gameOver) {
+      if (
+        !inHomeScreen &&
+        !paused &&
+        !gameState.shopOpen &&
+        !gameState.perkModalOpen &&
+        !gameState.player.gameOver
+      ) {
         paused = true;
         hud.setPaused(true);
       }
@@ -527,9 +545,7 @@ async function main(): Promise<void> {
     onDockOrUndock: tryDockOrUndock,
     onEscape: () => {
       if (gameState.shopOpen) {
-        undockFromStation(gameState);
-        shopModal.sync(gameState, bodies);
-        hud.updateGameHud(gameState, bodies);
+        undockAndResume();
       }
     },
     onTogglePause: () => {
@@ -782,7 +798,6 @@ async function main(): Promise<void> {
       const hudStartMs = perfEnabled ? performance.now() : 0;
       hud.updateGameHud(gameState, bodies);
 
-      syncTouchMode();
       const player = gameState.player;
       const abilitiesFree = player.invincible || player.overdriveTimer > 0;
       const warpStats = getWarpStats(player);
@@ -806,6 +821,7 @@ async function main(): Promise<void> {
         canDock: Boolean(dockStatus?.canDock),
         docked: Boolean(player.dockedStationId),
       });
+      syncTouchMode();
 
       hudStatsElapsed += realDt;
       if (hudStatsElapsed >= HUD_STATS_INTERVAL_SEC) {
