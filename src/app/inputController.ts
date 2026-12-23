@@ -4,6 +4,7 @@ export interface InputControllerCallbacks {
   onAnyKey?: () => void;
   onTogglePerf: () => void;
   onToggleMute: () => void;
+  onCycleMusic?: () => void;
   onToggleInvincible: () => void;
   onWarpDash: () => void;
   onEmpNova: () => void;
@@ -201,6 +202,11 @@ export class InputController {
 
     if (e.key.toLowerCase() === 'm') {
       this.callbacks.onToggleMute();
+      return;
+    }
+
+    if (e.key.toLowerCase() === 'n') {
+      this.callbacks.onCycleMusic?.();
       return;
     }
 

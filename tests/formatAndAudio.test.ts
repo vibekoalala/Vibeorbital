@@ -2,14 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkMidRunRecords, finalizeRunRewardsAndRecords } from '../src/app/runRecords.ts';
 import {
+  MUSIC_MODE_META,
+  MUSIC_MODE_ORDER,
+  MusicEngine,
+  computeMusicTargets,
+  cycleMusicMode,
+  extractMusicSnapshot,
+  isMusicMode,
+  pickMelodicNoteHz,
+  pickNextChordIndex,
+} from '../src/audio/musicEngine.ts';
+import {
   SoundEngine,
   WEAPON_SOUND_CUES,
   computeComboPitchMultiplier,
   computeDistanceAttenuation,
 } from '../src/audio/soundEngine.ts';
-import { loadMetaProfile, type StorageLike } from '../src/game/metaProfile.ts';
+import { loadMetaProfile, saveMetaProfile, type StorageLike } from '../src/game/metaProfile.ts';
 import { formatDuration, formatInt, formatMultiplier } from '../src/ui/format.ts';
-import { createTestProfile, createTestState } from './helpers/fixtures.ts';
+import { createSeededRng, createTestBody, createTestProfile, createTestState } from './helpers/fixtures.ts';
 
 function createMemoryStorage(): StorageLike {
   const data = new Map<string, string>();
@@ -189,4 +200,124 @@ test('checkMidRunRecords updates improved records to storage and skips invincibl
   const resInv = checkMidRunRecords(inv, profile, storage);
   assert.deepEqual(resInv, { isNewBestScore: false, dirty: false });
   assert.equal(profile.bestScore, 750);
+});
+
+test('music mode cycling, validation, Markov chords, and persistence work cleanly', () => {
+  assert.deepEqual(MUSIC_MODE_ORDER, ['ambient', 'synth', 'cinematic', 'off']);
+  assert.equal(cycleMusicMode('ambient'), 'synth');
+  assert.equal(cycleMusicMode('synth'), 'cinematic');
+  assert.equal(cycleMusicMode('cinematic'), 'off');
+  assert.equal(cycleMusicMode('off'), 'ambient');
+
+  assert.equal(isMusicMode('ambient'), true);
+  assert.equal(isMusicMode('synth'), true);
+  assert.equal(isMusicMode('cinematic'), true);
+  assert.equal(isMusicMode('off'), true);
+  assert.equal(isMusicMode('invalid'), false);
+
+  for (const mode of MUSIC_MODE_ORDER) {
+    assert.ok(MUSIC_MODE_META[mode].badge.length > 0);
+    assert.ok(MUSIC_MODE_META[mode].label.length > 0);
+  }
+
+  // Markov chord transitions never repeat the same chord twice in a row
+  const rng = createSeededRng(42);
+  let idx = 0;
+  for (let i = 0; i < 40; i++) {
+    const next = pickNextChordIndex(idx, rng);
+    assert.notEqual(next, idx);
+    assert.ok(next >= 0 && next < 4);
+    idx = next;
+  }
+
+  const freq = pickMelodicNoteHz('lydian', 0, 0.8, 0, rng);
+  assert.ok(freq > 100 && freq < 4000);
+
+  // MetaProfile persists musicMode independently from SFX mute
+  const storage = createMemoryStorage();
+  const profile = createTestProfile({ muted: true, musicMode: 'cinematic' });
+  saveMetaProfile(profile, storage);
+  const loaded = loadMetaProfile(storage);
+  assert.equal(loaded.muted, true);
+  assert.equal(loaded.musicMode, 'cinematic');
+});
+
+test('extractMusicSnapshot and computeMusicTargets adapt to void, sun, black hole, hull, and combat', () => {
+  const bh = createTestBody({
+    id: 'bh',
+    type: 'black_hole',
+    radius: 40,
+    position: { x: 0, y: 0 },
+  });
+  const sun = createTestBody({
+    id: 'sun-1',
+    type: 'sun',
+    radius: 30,
+    position: { x: 6000, y: 0 },
+  });
+
+  // 1. Interstellar void
+  const voidState = createTestState({
+    player: { position: { x: 10_000, y: 10_000 }, hull: 100, maxHull: 100, shield: 80, maxShield: 80 },
+  });
+  const voidSnap = extractMusicSnapshot(voidState, [bh, sun], { inHomeScreen: false, paused: false });
+  assert.equal(voidSnap.sunProximity, 0);
+  assert.equal(voidSnap.blackHoleProximity, 0);
+  const voidTargets = computeMusicTargets('ambient', voidSnap);
+  assert.equal(voidTargets.scaleKind, 'lydian');
+  assert.equal(voidTargets.pulseGain, 0);
+
+  // 2. Near a sun -> brighter cutoff & higher atmosphere frequency
+  const sunState = createTestState({
+    player: { position: { x: 6250, y: 0 }, solarScoopActive: true },
+  });
+  const sunSnap = extractMusicSnapshot(sunState, [bh, sun], { inHomeScreen: false, paused: false });
+  assert.ok(sunSnap.sunProximity >= 0.85);
+  const sunTargets = computeMusicTargets('ambient', sunSnap);
+  assert.ok(sunTargets.padCutoffHz > voidTargets.padCutoffHz);
+  assert.ok(sunTargets.atmosphereFreqHz > voidTargets.atmosphereFreqHz);
+
+  // 3. Near central black hole -> phrygian scale, stronger sub-bass, detune, slower notes
+  const bhState = createTestState({
+    player: { position: { x: 450, y: 0 } },
+  });
+  const bhSnap = extractMusicSnapshot(bhState, [bh, sun], { inHomeScreen: false, paused: false });
+  assert.ok(bhSnap.blackHoleProximity > 0.8);
+  const bhTargets = computeMusicTargets('cinematic', bhSnap);
+  assert.equal(bhTargets.scaleKind, 'phrygian');
+  assert.ok(bhTargets.subBassGain > voidTargets.subBassGain);
+  assert.ok(bhTargets.detuneCents > 10);
+  assert.ok(bhTargets.noteIntervalSec > voidTargets.noteIntervalSec);
+
+  // 4. Low hull -> minor_tense scale & heartbeat pulse
+  const dangerState = createTestState({
+    player: { position: { x: 10_000, y: 10_000 }, hull: 15, maxHull: 100, shield: 0, maxShield: 80 },
+  });
+  const dangerSnap = extractMusicSnapshot(dangerState, [bh, sun], { inHomeScreen: false, paused: false });
+  const dangerTargets = computeMusicTargets('ambient', dangerSnap);
+  assert.equal(dangerTargets.scaleKind, 'minor_tense');
+  assert.ok(dangerTargets.pulseGain > 0.1);
+
+  // 5. Synth mode in combat -> faster arpeggio & combat pulse
+  const combatSnap = { ...voidSnap, combatIntensity: 0.85 };
+  const synthCalm = computeMusicTargets('synth', voidSnap);
+  const synthCombat = computeMusicTargets('synth', combatSnap);
+  assert.ok(synthCombat.noteIntervalSec < synthCalm.noteIntervalSec);
+  assert.ok(synthCombat.pulseGain > 0);
+
+  // 6. Off mode -> completely silent
+  const offTargets = computeMusicTargets('off', combatSnap);
+  assert.equal(offTargets.masterGain, 0);
+  assert.equal(offTargets.padGain, 0);
+
+  // 7. MusicEngine works safely headless in Node without Web Audio
+  const sound = new SoundEngine(false);
+  const music = new MusicEngine(sound, 'ambient');
+  assert.equal(music.getMode(), 'ambient');
+  assert.equal(music.cycleMode(), 'synth');
+  music.update(0.016, voidSnap);
+  music.setSuspended(true);
+  music.setMode('off');
+  music.dispose();
+  sound.dispose();
 });

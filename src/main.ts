@@ -2,6 +2,12 @@ import './style.css';
 import { Application } from 'pixi.js';
 import { InputController } from './app/inputController';
 import { checkMidRunRecords, finalizeRunRewardsAndRecords } from './app/runRecords';
+import {
+  extractMusicSnapshot,
+  MUSIC_MODE_META,
+  MusicEngine,
+  type MusicMode,
+} from './audio/musicEngine';
 import { SoundEngine } from './audio/soundEngine';
 import type { VisualEffectEvent } from './core/effects';
 import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/abilities';
@@ -118,6 +124,12 @@ async function main(): Promise<void> {
 
   const metaProfile: MetaProfile = loadMetaProfile();
   const sound = new SoundEngine(metaProfile.muted);
+  const music = new MusicEngine(sound, metaProfile.musicMode);
+
+  const unlockAudio = (): void => {
+    sound.unlock();
+    music.ensureStarted();
+  };
 
   const renderer = new SceneRenderer(app);
   const camera = new CameraController(app.canvas, {
@@ -331,6 +343,19 @@ async function main(): Promise<void> {
     return muted;
   }
 
+  function handleCycleMusic(): MusicMode {
+    sound.unlock();
+    const mode = music.cycleMode();
+    metaProfile.musicMode = mode;
+    saveMetaProfile(metaProfile);
+    hud.setMusicMode(mode);
+    homeModal.sync(metaProfile);
+    if (!inHomeScreen && gameState) {
+      pushAlert(gameState, `Musique : ${MUSIC_MODE_META[mode].label}`, 'info', 2.2);
+    }
+    return mode;
+  }
+
   function handleWarpDash(): void {
     if (inHomeScreen || gameState.shopOpen || gameState.perkModalOpen || paused || gameState.player.gameOver) {
       return;
@@ -450,6 +475,7 @@ async function main(): Promise<void> {
       homeModal.sync(metaProfile);
     },
     onToggleMute: handleToggleMute,
+    onCycleMusic: handleCycleMusic,
   });
 
   perkModal = new PerkModalController({
@@ -499,6 +525,7 @@ async function main(): Promise<void> {
   hud = new HudController(
     {
       muted: sound.isMuted(),
+      musicMode: music.getMode(),
     },
     {
       onTogglePause: () => {
@@ -519,6 +546,7 @@ async function main(): Promise<void> {
       },
       onToggleInvincible: handleToggleInvincible,
       onToggleMute: handleToggleMute,
+      onCycleMusic: handleCycleMusic,
       onTogglePerf: handleTogglePerf,
       onOpenDebug: () => {
         if (!inHomeScreen) debugModal.toggle();
@@ -648,8 +676,8 @@ async function main(): Promise<void> {
   }
 
   // Unlock Web Audio on first user interaction
-  window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
-  window.addEventListener('touchstart', () => sound.unlock(), { passive: true });
+  window.addEventListener('pointerdown', unlockAudio, { passive: true });
+  window.addEventListener('touchstart', unlockAudio, { passive: true });
 
   touchControls = new TouchControlsController({
     onWarpDash: handleWarpDash,
@@ -666,6 +694,7 @@ async function main(): Promise<void> {
 
   // Auto-pause and clear inputs when the app goes to background on mobile
   document.addEventListener('visibilitychange', () => {
+    music.setSuspended(document.hidden);
     if (document.hidden) {
       input.clearAllInputs();
       touchControls.clear();
@@ -683,9 +712,10 @@ async function main(): Promise<void> {
   });
 
   input = new InputController({
-    onAnyKey: () => sound.unlock(),
+    onAnyKey: unlockAudio,
     onTogglePerf: handleTogglePerf,
     onToggleMute: handleToggleMute,
+    onCycleMusic: handleCycleMusic,
     onToggleInvincible: handleToggleInvincible,
     onWarpDash: handleWarpDash,
     onEmpNova: handleEmpNova,
@@ -748,6 +778,13 @@ async function main(): Promise<void> {
     let substepsClamped = false;
 
     const realDt = Math.min(ticker.deltaMS / 1000, 0.05);
+
+    if (music.getMode() !== 'off') {
+      music.update(
+        realDt,
+        extractMusicSnapshot(gameState, bodies, { inHomeScreen, paused }),
+      );
+    }
 
     const balanceOpen = balanceModal.isOpen();
     const controlsDisabled =

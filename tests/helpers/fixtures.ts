@@ -226,6 +226,7 @@ export function createTestProfile(overrides: Partial<MetaProfile> = {}): MetaPro
     totalLifetimeKills: 0,
     totalBossKills: 0,
     muted: false,
+    musicMode: 'ambient',
     ...overrides,
   };
 }

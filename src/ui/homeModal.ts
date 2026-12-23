@@ -1,3 +1,4 @@
+import { MUSIC_MODE_META, type MusicMode } from '../audio/musicEngine';
 import { WEAPONS } from '../game/catalog';
 import { getMetaUpgradeCost, type MetaProfile } from '../game/metaProfile';
 import {
@@ -28,6 +29,7 @@ export interface HomeModalCallbacks {
   onBuyMetaUpgrade: (id: MetaUpgradeId) => void;
   onRefundMetaUpgrades: () => void;
   onToggleMute: () => boolean;
+  onCycleMusic: () => MusicMode;
 }
 
 type HomeTabId = 'deploy' | 'hangar' | 'meta' | 'archives';
@@ -36,6 +38,7 @@ export class HomeModalController {
   private readonly callbacks: HomeModalCallbacks;
   private readonly backdropEl: HTMLDivElement;
   private readonly walletEl: HTMLSpanElement;
+  private readonly musicBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly tabButtons: Map<HomeTabId, HTMLButtonElement> = new Map();
   private readonly tabPanels: Map<HomeTabId, HTMLDivElement> = new Map();
@@ -72,7 +75,8 @@ export class HomeModalController {
           </div>
           <div class="home-header-actions">
             <span class="home-wallet-pill" id="home-wallet">✦ 0 Éclats Quantiques</span>
-            <button class="mute-btn home-mute-btn" id="home-mute-btn" type="button" title="Couper / Activer l'audio (M)">🔊</button>
+            <button class="mute-btn music-btn home-music-btn" id="home-music-btn" type="button" title="Musique [N]">🎵A</button>
+            <button class="mute-btn home-mute-btn" id="home-mute-btn" type="button" title="Couper / Activer les effets sonores (M)">🔊</button>
           </div>
         </div>
 
@@ -161,7 +165,8 @@ export class HomeModalController {
                 <div class="control-item"><kbd>C</kbd><span>Onde Nova IEM</span></div>
                 <div class="control-item"><kbd>Tab</kbd><span>Radar Local / Carte Galaxie</span></div>
                 <div class="control-item"><kbd>I</kbd><span>Basculer Survie / Invincible</span></div>
-                <div class="control-item"><kbd>M</kbd><span>Couper / Activer le son</span></div>
+                <div class="control-item"><kbd>M</kbd><span>Couper / Activer les effets sonores</span></div>
+                <div class="control-item"><kbd>N</kbd><span>Changer la musique (A / B / C / Muet)</span></div>
                 <div class="control-item"><kbd>F / G / P</kbd><span>Recentrer / Vue Galaxie / Pause</span></div>
               </div>
             </div>
@@ -172,6 +177,7 @@ export class HomeModalController {
     document.body.appendChild(this.backdropEl);
 
     this.walletEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#home-wallet');
+    this.musicBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#home-music-btn');
     this.muteBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#home-mute-btn');
     this.shipGridEl = queryRequired<HTMLDivElement>(this.backdropEl, '#home-ship-grid');
     this.hangarClassBarEl = queryRequired<HTMLDivElement>(this.backdropEl, '#hangar-class-bar');
@@ -201,6 +207,12 @@ export class HomeModalController {
     this.backdropEl.querySelectorAll<HTMLDivElement>('.home-tab-panel').forEach((panel) => {
       const tab = panel.dataset.panel as HomeTabId | undefined;
       if (tab) this.tabPanels.set(tab, panel);
+    });
+
+    this.musicBtn.addEventListener('click', () => {
+      this.musicBtn.blur();
+      const mode = this.callbacks.onCycleMusic();
+      this.updateMusicButton(mode);
     });
 
     this.muteBtn.addEventListener('click', () => {
@@ -265,6 +277,7 @@ export class HomeModalController {
     this.lastProfile = profile;
     setTextIfChanged(this.walletEl, `✦ ${formatInt(profile.quantumShards)} Éclats Quantiques`);
     this.updateMuteButton(profile.muted);
+    this.updateMusicButton(profile.musicMode);
     this.renderActiveTab(profile);
   }
 
@@ -333,7 +346,17 @@ export class HomeModalController {
 
   private updateMuteButton(muted: boolean): void {
     this.muteBtn.textContent = muted ? '🔇' : '🔊';
-    this.muteBtn.setAttribute('aria-label', muted ? 'Activer le son' : 'Couper le son');
+    this.muteBtn.setAttribute('aria-label', muted ? 'Activer les effets sonores' : 'Couper les effets sonores');
+  }
+
+  private updateMusicButton(mode: MusicMode): void {
+    const meta = MUSIC_MODE_META[mode];
+    this.musicBtn.textContent = meta.badge;
+    this.musicBtn.classList.toggle('is-muted', mode === 'off');
+    this.musicBtn.classList.toggle('is-active', mode !== 'off');
+    this.musicBtn.dataset.mode = mode;
+    this.musicBtn.title = `Musique : ${meta.label} [N]`;
+    this.musicBtn.setAttribute('aria-label', `Musique : ${meta.label}`);
   }
 
   private renderShips(profile: MetaProfile): void {

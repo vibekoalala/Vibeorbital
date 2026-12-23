@@ -75,6 +75,14 @@ export class SoundEngine implements AudioSink {
     this.now = now;
   }
 
+  public getAudioContext(): AudioContext | null {
+    return this.ctx;
+  }
+
+  public getNoiseBuffer(): AudioBuffer | null {
+    return this.noiseBuffer;
+  }
+
   public isMuted(): boolean {
     return this.muted;
   }

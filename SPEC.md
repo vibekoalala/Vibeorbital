@@ -337,3 +337,19 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut dÃ©clencher un saut 
   - **Scénario interactif** : classe de vaisseau, `caliber`, `overclock`, `meta_weapon`, `multishot`, `crit_lens`, `ricochet`, `solar_mastery`, `overdrive`, difficulté, rôle (`pursuer`/`guardian`), menace, élite, affixe bouclier, mode Singularité (`vortex_mid`/`vortex_center`/`direct`), tri et export **Markdown / JSON**.
 - Interface dans [`src/ui/balanceModal.ts`](src/ui/balanceModal.ts) et styles dans [`src/styles/balance.css`](src/styles/balance.css).
 
+## Musique générative adaptative
+
+- **Synthèse 100% Web Audio** ([`src/audio/musicEngine.ts`](src/audio/musicEngine.ts)) partageant l’`AudioContext` et le tampon de bruit de [`SoundEngine`](src/audio/soundEngine.ts) (`getAudioContext`, `getNoiseBuffer`) tout en utilisant un bus `musicGain` indépendant du muet des effets sonores (`[M]`).
+- **4 positions sélectionnables** via le bouton dédié Musique présent dans le HUD et sur l’écran d’accueil (raccourci clavier **`[N]`**), persistées dans `MetaProfile.musicMode` (`ambient` par défaut) :
+  1. **A — Ambient cosmique** (`ambient`, `🎵A`) : nappes lentes à progression d’accords Markov non répétitive, éclats cristallins épars et écho stéréo léger ;
+  2. **B — Synth-space adaptatif** (`synth`, `🎵B`) : base atmosphérique complétée par des arpèges et une pulsation grave douce qui s’éveillent en combat, face à un boss ou durant une tempête solaire ;
+  3. **C — Cinématique minimaliste** (`cinematic`, `🎵C`) : accords organiques riches à 3 voix et fort contraste entre chaleur solaire et grondement abyssal du trou noir ;
+  4. **Muet** (`off`, `🎵✕`) : musique coupée (indépendamment des effets sonores).
+- **Modulation continue selon la situation** (mise à jour à `~5 Hz` par transitions douces via les helpers purs `extractMusicSnapshot` et `computeMusicTargets`, testés dans [`tests/formatAndAudio.test.ts`](tests/formatAndAudio.test.ts)) :
+  - **Vide interstellaire** : gamme lydienne suspendue, timbre aérien et notes espacées ;
+  - **Proximité d’un soleil** (`solarScoopActive` / distance) : ouverture du filtre passe-bas, registre plus lumineux et chatoiement de vent solaire ;
+  - **Approche du trou noir central** : montée d’un *sub-bass* profond, bascule phrygienne, léger désaccordage gravitationnel et ralentissement du rythme des notes ;
+  - **Coque / bouclier critiques** (`< 38%` coque) : bascule mineure tendue et pulsation grave discrète ;
+  - **Arrimage, accueil, pause & arrière-plan** : atténuation douce et suspension automatique sur `visibilitychange`.
+
+

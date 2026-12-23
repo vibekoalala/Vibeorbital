@@ -1,3 +1,4 @@
+import { MUSIC_MODE_META, type MusicMode } from '../audio/musicEngine';
 import { getComboMultiplier } from '../game/progression';
 import { PERKS } from '../game/rogueliteConfig';
 import type { GameState, PerkId, WeaponId } from '../game/types';
@@ -21,6 +22,7 @@ export interface HudCallbacks {
   onReset: () => void;
   onToggleInvincible: () => void;
   onToggleMute: () => boolean;
+  onCycleMusic: () => MusicMode;
   onTogglePerf: () => boolean;
   onOpenDebug?: () => void;
   onTriggerWarp: () => void;
@@ -33,6 +35,7 @@ export interface HudCallbacks {
 
 export interface HudInitialValues {
   muted?: boolean;
+  musicMode?: MusicMode;
 }
 
 export class HudController {
@@ -44,6 +47,7 @@ export class HudController {
   private readonly toggleBtn: HTMLButtonElement;
   private readonly modeBadgeBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly musicBtn: HTMLButtonElement;
   private readonly fullscreenBtn: HTMLButtonElement;
   private readonly perfBtn: HTMLButtonElement;
   private readonly collapseBtn: HTMLButtonElement;
@@ -93,7 +97,8 @@ export class HudController {
         <div class="hud-header-actions">
           <button id="btn-mode-badge" class="mode-badge" type="button">SURVIE [I]</button>
           <button id="btn-perf" class="mute-btn perf-toggle-btn" type="button" title="Performances [F3]" aria-pressed="false">📊</button>
-          <button id="btn-mute" class="mute-btn" type="button" title="Audio [M]">🔊</button>
+          <button id="btn-music" class="mute-btn music-btn" type="button" title="Musique [N]">🎵A</button>
+          <button id="btn-mute" class="mute-btn" type="button" title="Effets sonores [M]">🔊</button>
           <button id="btn-fullscreen" class="mute-btn fullscreen-btn hidden" type="button" title="Plein écran" aria-label="Plein écran" aria-pressed="false">⛶</button>
           <button id="btn-hud-collapse" class="mute-btn hud-collapse-btn" type="button" title="Afficher / Masquer les détails" aria-expanded="true">▾</button>
         </div>
@@ -205,11 +210,12 @@ export class HudController {
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'controls-hint';
     this.hintEl.textContent =
-      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–6 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · I: Mode · M: Son · F3: Perf · F/G/P : Caméra/Pause';
+      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–6 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · I: Mode · M: SFX · N: Musique · F3: Perf · F/G/P : Caméra/Pause';
     document.body.appendChild(this.hintEl);
 
     this.modeBadgeBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mode-badge');
     this.perfBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-perf');
+    this.musicBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-music');
     this.muteBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mute');
     this.fullscreenBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-fullscreen');
     this.collapseBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-hud-collapse');
@@ -275,6 +281,11 @@ export class HudController {
       callbacks.onOpenDebug?.();
       this.perfBtn.blur();
     });
+    this.musicBtn.addEventListener('click', () => {
+      const mode = callbacks.onCycleMusic();
+      this.setMusicMode(mode);
+      this.musicBtn.blur();
+    });
     this.muteBtn.addEventListener('click', () => {
       const muted = callbacks.onToggleMute();
       this.setMuted(muted);
@@ -329,6 +340,7 @@ export class HudController {
     });
 
     this.setMuted(Boolean(initial.muted));
+    this.setMusicMode(initial.musicMode ?? 'ambient');
   }
 
   public setPaused(paused: boolean): void {
@@ -339,6 +351,16 @@ export class HudController {
   public setMuted(muted: boolean): void {
     setTextIfChanged(this.muteBtn, muted ? '🔇' : '🔊');
     this.muteBtn.classList.toggle('is-muted', muted);
+  }
+
+  public setMusicMode(mode: MusicMode): void {
+    const meta = MUSIC_MODE_META[mode];
+    setTextIfChanged(this.musicBtn, meta.badge);
+    this.musicBtn.classList.toggle('is-muted', mode === 'off');
+    this.musicBtn.classList.toggle('is-active', mode !== 'off');
+    this.musicBtn.dataset.mode = mode;
+    this.musicBtn.title = `Musique : ${meta.label} [N]`;
+    this.musicBtn.setAttribute('aria-label', `Musique : ${meta.label}`);
   }
 
   public setFullscreenActive(active: boolean): void {

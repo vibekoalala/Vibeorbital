@@ -1,3 +1,4 @@
+import { isMusicMode, type MusicMode } from '../audio/musicEngine';
 import {
   DIFFICULTIES,
   DIFFICULTY_ORDER,
@@ -40,6 +41,7 @@ export interface MetaProfile {
   totalLifetimeKills: number;
   totalBossKills: number;
   muted: boolean;
+  musicMode: MusicMode;
 }
 
 export interface ShardRewardBreakdown {
@@ -105,6 +107,7 @@ export function createDefaultMetaProfile(): MetaProfile {
     totalLifetimeKills: 0,
     totalBossKills: 0,
     muted: false,
+    musicMode: 'ambient',
   };
 }
 
@@ -166,6 +169,7 @@ export function loadMetaProfile(storage?: StorageLike): MetaProfile {
         totalLifetimeKills: Math.max(0, Math.floor(safeNum(parsed.totalLifetimeKills))),
         totalBossKills: Math.max(0, Math.floor(safeNum(parsed.totalBossKills))),
         muted: Boolean(parsed.muted),
+        musicMode: isMusicMode(parsed.musicMode) ? parsed.musicMode : 'ambient',
       };
     }
 
