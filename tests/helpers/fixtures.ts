@@ -179,6 +179,7 @@ export function createTestState(overrides: TestStateOverrides = {}): GameState {
     solarStormTimer: 0,
     activeContract: null,
     discoveredSystems: new Set(),
+    populatedGuardianSystems: new Set(),
     totalSystemsCount: 2,
     slingshotCooldownByBody: new Map(),
     floatingTexts: [],

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { InputController } from '../src/app/inputController.ts';
 import { stepEnemies } from '../src/game/enemies.ts';
 import { createEnemy } from '../src/game/enemyFactory.ts';
+import { GUARDIAN_LAZY_SPAWN_RADIUS, stepLazyGuardianSpawning } from '../src/game/enemySpawning.ts';
 import { stepPlayerShip } from '../src/game/ship.ts';
 import { normalizeMemoryUsedMb, PerfMonitor } from '../src/perf/perfMonitor.ts';
 import { createStepContext } from '../src/core/context.ts';
@@ -200,4 +201,33 @@ test('stepEnemies computes AI steering on first tick and reuses cache on interme
   stepEnemies(state, [], 1 / 120, 1 / 120, ctx);
   assert.equal(enemy.aiTick, tickBefore - 1);
   assert.equal(enemy.aiSteerX, cachedX);
+});
+
+test('stepLazyGuardianSpawning populates systems once only when the player approaches', () => {
+  const state = createTestState();
+  const physics = { G: 1, softening: 1 };
+  const sun = createTestBody({
+    id: 'sun-lazy',
+    type: 'sun',
+    systemName: 'Kepler-99',
+    mass: 200_000,
+    radius: 70,
+    position: { x: 10_000, y: 0 },
+  });
+
+  // Far away: system must remain unpopulated
+  state.player.position = { x: 0, y: 0 };
+  stepLazyGuardianSpawning(state, [sun], physics);
+  assert.equal(state.populatedGuardianSystems.has('Kepler-99'), false);
+  assert.equal(state.enemies.length, 0);
+
+  // Move within spawn radius: system is marked populated exactly once
+  state.player.position = { x: 10_000 - (GUARDIAN_LAZY_SPAWN_RADIUS - 100), y: 0 };
+  stepLazyGuardianSpawning(state, [sun], physics);
+  assert.equal(state.populatedGuardianSystems.has('Kepler-99'), true);
+  const countAfterFirst = state.enemies.length;
+
+  // Subsequent calls do not re-run spawning or duplicate enemies
+  stepLazyGuardianSpawning(state, [sun], physics);
+  assert.equal(state.enemies.length, countAfterFirst);
 });

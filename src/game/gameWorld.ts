@@ -30,9 +30,8 @@ import {
 import { stepEnemies } from './enemies';
 import {
   spawnElitePursuerSquad,
-  spawnGuardiansForGalaxy,
-  spawnGuardiansForSystemBodies,
   stepEnemySpawner,
+  stepLazyGuardianSpawning,
 } from './enemySpawning';
 import { pushAlert } from './feedback';
 import {
@@ -100,15 +99,7 @@ export function createGameState(
   pushTrailPoint(player.trail, player.position.x, player.position.y);
 
   let nextEntityId = 1000;
-  const enemies = spawnGuardiansForGalaxy(
-    bodies,
-    stations,
-    starterPlanet ? starterPlanet.id : null,
-    physics,
-    () => `en-${nextEntityId++}`,
-    difficulty,
-    1,
-  );
+  const enemies: GameState['enemies'] = [];
   const asteroids = spawnAsteroidsForGalaxy(bodies, physics, () => `ast-${nextEntityId++}`);
   const wormholes = spawnWormholesForGalaxy(bodies, physics);
 
@@ -161,6 +152,7 @@ export function createGameState(
     solarStormTimer: 0,
     activeContract: null,
     discoveredSystems,
+    populatedGuardianSystems: new Set<string>(),
     totalSystemsCount: Math.max(1, systemSet.size),
     slingshotCooldownByBody: new Map(),
     floatingTexts: [],
@@ -235,6 +227,7 @@ export function stepGameWorld(
   stepPlayerShip(state, controls, bodies, state.stations, dt, physDt, ctx);
   tryFirePlayerWeapon(state, controls.firing, ctx);
   stepPlayerDrones(state, dt, ctx);
+  stepLazyGuardianSpawning(state, bodies, physics);
   stepEnemySpawner(state, bodies, dt);
   stepEnemies(state, bodies, dt, physDt, ctx);
   stepProjectiles(state, bodies, physDt, ctx);
@@ -286,16 +279,6 @@ export function onNewStarSystemSpawned(
       () => `ct-${state.nextEntityId++}`,
     );
   }
-  spawnGuardiansForSystemBodies(
-    spawnedBodies,
-    newStations,
-    null,
-    physics,
-    () => `en-${state.nextEntityId++}`,
-    state.enemies,
-    state.difficulty,
-    state.threatLevel,
-  );
   spawnAsteroidsForSystem(spawnedBodies, state.asteroids, physics, () => `ast-${state.nextEntityId++}`);
 }
 

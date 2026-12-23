@@ -484,6 +484,7 @@ export interface GameState {
   solarStormTimer: number;
   activeContract: Contract | null;
   discoveredSystems: Set<string>;
+  populatedGuardianSystems: Set<string>;
   totalSystemsCount: number;
   slingshotCooldownByBody: Map<string, number>;
   floatingTexts: FloatingText[];

@@ -506,3 +506,50 @@ export function stepEnemySpawner(
     );
   }
 }
+
+export const GUARDIAN_LAZY_SPAWN_RADIUS = 3_200;
+
+/**
+ * Lazily spawns fixed guardian enemies around a star system once the player
+ * approaches within {@link GUARDIAN_LAZY_SPAWN_RADIUS} of its sun. Each system
+ * is populated at most once using the current difficulty and threat level.
+ */
+export function stepLazyGuardianSpawning(
+  state: GameState,
+  bodies: CelestialBody[],
+  physics: PhysicsConfig,
+): void {
+  const px = state.player.position.x;
+  const py = state.player.position.y;
+  const maxDistSq = GUARDIAN_LAZY_SPAWN_RADIUS * GUARDIAN_LAZY_SPAWN_RADIUS;
+
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i];
+    if (b.type !== 'sun' || !b.systemName) continue;
+    const sysName = b.systemName;
+    if (state.populatedGuardianSystems.has(sysName)) continue;
+
+    const dx = b.position.x - px;
+    const dy = b.position.y - py;
+    if (dx * dx + dy * dy > maxDistSq) continue;
+
+    state.populatedGuardianSystems.add(sysName);
+
+    const systemBodies: CelestialBody[] = [];
+    for (let j = 0; j < bodies.length; j++) {
+      if (bodies[j].systemName === sysName) {
+        systemBodies.push(bodies[j]);
+      }
+    }
+    spawnGuardiansForSystemBodies(
+      systemBodies,
+      state.stations,
+      null,
+      physics,
+      () => `en-${state.nextEntityId++}`,
+      state.enemies,
+      state.difficulty,
+      state.threatLevel,
+    );
+  }
+}
