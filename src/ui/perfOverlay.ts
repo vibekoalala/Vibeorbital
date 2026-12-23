@@ -245,13 +245,22 @@ export class PerfOverlayController {
       this.ramRowEl.hidden = true;
     }
 
-    this.drawSparkline(snapshot.historyWorkMs, snapshot.historyBudgetMs, snapshot.frameBudgetMs, level);
+    this.drawSparkline(
+      snapshot.historyWorkMs,
+      snapshot.historyBudgetMs,
+      snapshot.frameBudgetMs,
+      snapshot.historyMaxPoints,
+      snapshot.historyDurationSec,
+      level,
+    );
   }
 
   private drawSparkline(
     historyWorkMs: number[],
     historyBudgetMs: number[],
     fallbackBudgetMs: number,
+    historyMaxPoints: number,
+    historyDurationSec: number,
     level: LoadLevel,
   ): void {
     const ctx = this.ctx;
@@ -276,16 +285,18 @@ export class PerfOverlayController {
     }
     if (maxVal <= 0) maxVal = 16.7;
 
-    const stepX = len > 1 ? w / (len - 1) : w;
+    const slots = Math.max(2, historyMaxPoints, len);
+    const stepX = w / (slots - 1);
+    const startX = w - (len - 1) * stepX;
+    const toX = (i: number) => startX + i * stepX;
     const toY = (ms: number) => h - padY - Math.max(0, Math.min(1, ms / maxVal)) * usableH;
 
     // Area fill under work curve
     const lineColor = getLevelColor(level);
     ctx.beginPath();
-    ctx.moveTo(0, h);
+    ctx.moveTo(toX(0), h);
     for (let i = 0; i < len; i++) {
-      const x = len > 1 ? i * stepX : w;
-      ctx.lineTo(x, toY(historyWorkMs[i]));
+      ctx.lineTo(toX(i), toY(historyWorkMs[i]));
     }
     ctx.lineTo(w, h);
     ctx.closePath();
@@ -305,7 +316,7 @@ export class PerfOverlayController {
     ctx.lineWidth = 1;
     if (historyBudgetMs.length === len) {
       for (let i = 0; i < len; i++) {
-        const x = len > 1 ? i * stepX : w;
+        const x = toX(i);
         const y = toY(historyBudgetMs[i]);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
@@ -324,12 +335,21 @@ export class PerfOverlayController {
     ctx.lineWidth = 1.4;
     ctx.lineJoin = 'round';
     for (let i = 0; i < len; i++) {
-      const x = len > 1 ? i * stepX : w;
+      const x = toX(i);
       const y = toY(historyWorkMs[i]);
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
+
+    // Subtle window duration label (e.g. "30s")
+    ctx.save();
+    ctx.font = '600 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = 'rgba(160, 185, 220, 0.6)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`${historyDurationSec}s`, 3, 2);
+    ctx.restore();
   }
 
   private query<T extends Element>(selector: string): T {

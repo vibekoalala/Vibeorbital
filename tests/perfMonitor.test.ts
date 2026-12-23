@@ -167,7 +167,8 @@ test('averages breakdown phases and tracks substeps and clampedFrames', () => {
 });
 
 test('circular buffer overwrites oldest samples and keeps chronological history', () => {
-  const monitor = new PerfMonitor(3);
+  // 10ms bucket -> each frame (>=10ms) flushes a bucket; 30ms duration -> 3 buckets max
+  const monitor = new PerfMonitor(3, 0.03, 10);
   monitor.recordFrame(
     makeSample({
       deltaMs: 10,
@@ -208,6 +209,27 @@ test('circular buffer overwrites oldest samples and keeps chronological history'
     debris: 4,
     asteroids: 4,
   });
+});
+
+test('30s sparkline history aggregates 200ms buckets up to 150 points', () => {
+  const monitor = new PerfMonitor(90, 30, 200);
+
+  // Feed 32 seconds at 50 Hz (20 ms/frame -> 10 frames per 200 ms bucket -> 160 buckets total)
+  for (let b = 0; b < 160; b += 1) {
+    for (let f = 0; f < 10; f += 1) {
+      monitor.recordFrame(makeSample({ deltaMs: 20, workMs: b + 1 }));
+    }
+  }
+
+  const snap = monitor.getSnapshot();
+  assert.equal(snap.historyDurationSec, 30);
+  assert.equal(snap.historyMaxPoints, 150);
+  assert.equal(snap.historyWorkMs.length, 150);
+  assert.equal(snap.historyBudgetMs.length, 150);
+  // Oldest 10 buckets (1..10) were overwritten; remaining are 11..160
+  assertApprox(snap.historyWorkMs[0], 11);
+  assertApprox(snap.historyWorkMs[149], 160);
+  assertApprox(snap.historyBudgetMs[0], 20);
 });
 
 test('reset clears buffered samples and returns empty state', () => {
