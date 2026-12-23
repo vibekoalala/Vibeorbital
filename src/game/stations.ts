@@ -88,20 +88,46 @@ function createFrontierStarterStation(
   let bestX = bhX + 27_200;
   let bestY = bhY;
   let bestR = 27_200;
-  let bestSunClearance = -1;
 
-  const sampleRing = (count: number, minR: number, maxR: number): void => {
-    for (let i = 0; i < count; i++) {
-      const r = minR + Math.random() * (maxR - minR);
-      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-      const cx = bhX + Math.cos(angle) * r;
-      const cy = bhY + Math.sin(angle) * r;
+  if (suns.length > 0) {
+    const outerSuns = suns
+      .map((sun) => ({
+        sun,
+        distFromBh: Math.hypot(sun.position.x - bhX, sun.position.y - bhY),
+      }))
+      .sort((a, b) => b.distFromBh - a.distFromBh);
 
-      let minSunDist = Infinity;
-      for (let s = 0; s < suns.length; s++) {
-        const d = Math.hypot(cx - suns[s].position.x, cy - suns[s].position.y);
-        if (d < minSunDist) minSunDist = d;
-      }
+    const candidateCount = Math.min(3, outerSuns.length);
+    const chosen = outerSuns[Math.floor(Math.random() * candidateCount)];
+    const anchorSun = chosen.sun;
+    const anchorSunR = chosen.distFromBh;
+    const outwardAngle = Math.atan2(anchorSun.position.y - bhY, anchorSun.position.x - bhX);
+
+    // Measure the outer planetary extent of the chosen frontier solar system.
+    let systemExtent = 0;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (b.id === anchorSun.id || b.systemName !== anchorSun.systemName) continue;
+      const d = Math.hypot(b.position.x - anchorSun.position.x, b.position.y - anchorSun.position.y);
+      if (d > systemExtent) systemExtent = d;
+    }
+
+    const minSafeSunDist = Math.max(950, systemExtent + 350);
+    const targetSunDist = Math.max(1_250, systemExtent + 550);
+    const maxSafeSunDist = targetSunDist + 350;
+    const minBodyClearance = 380;
+
+    let bestScore = -Infinity;
+    const samples = 48;
+
+    for (let i = 0; i < samples; i++) {
+      // Favor the outer rim side of the anchor solar system so the ship stays at the galaxy edge.
+      const offsetAngle = ((i / (samples - 1)) * 2 - 1) * (Math.PI * 0.65) + (Math.random() - 0.5) * 0.08;
+      const angle = outwardAngle + offsetAngle;
+      const dist = minSafeSunDist + Math.random() * (maxSafeSunDist - minSafeSunDist);
+      const cx = anchorSun.position.x + Math.cos(angle) * dist;
+      const cy = anchorSun.position.y + Math.sin(angle) * dist;
+      const r = Math.hypot(cx - bhX, cy - bhY);
 
       let minBodyDist = Infinity;
       for (let b = 0; b < bodies.length; b++) {
@@ -110,19 +136,26 @@ function createFrontierStarterStation(
         if (d < minBodyDist) minBodyDist = d;
       }
 
-      if (minBodyDist < 1_400) continue;
-      if (minSunDist > bestSunClearance) {
-        bestSunClearance = minSunDist;
+      if (minBodyDist < minBodyClearance) continue;
+
+      const distPenalty = Math.abs(dist - targetSunDist);
+      const rimBonus = r >= anchorSunR ? 250 : -Math.min(400, (anchorSunR - r) * 0.35);
+      const clearanceBonus = Math.min(minBodyDist, 900) * 0.2;
+      const score = rimBonus + clearanceBonus - distPenalty;
+
+      if (score > bestScore) {
+        bestScore = score;
         bestX = cx;
         bestY = cy;
         bestR = r;
       }
     }
-  };
 
-  sampleRing(64, 26_200, 28_400);
-  if (bestSunClearance < 2_400) {
-    sampleRing(24, 28_400, 29_300);
+    if (bestScore === -Infinity) {
+      bestX = anchorSun.position.x + Math.cos(outwardAngle) * targetSunDist;
+      bestY = anchorSun.position.y + Math.sin(outwardAngle) * targetSunDist;
+      bestR = Math.hypot(bestX - bhX, bestY - bhY) || 27_200;
+    }
   }
 
   computeGravitationalAccelerationInto(bestX, bestY, bodies, physics, gravityScratch);

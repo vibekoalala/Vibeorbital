@@ -13,9 +13,12 @@ import { createEnemy, stepEnemies } from '../src/game/enemies';
 import { dockAtNearestStation } from '../src/game/gameWorld';
 import { getComboMultiplier } from '../src/game/progression';
 import { createDefaultShipRunBonuses } from '../src/game/roguelite';
+import { createPlayerShip } from '../src/game/ship';
+import { spawnStationsForGalaxy } from '../src/game/stations';
 import { MAX_PROJECTILES } from '../src/game/weapons';
 import { createTrailBuffer, type CelestialBody } from '../src/simulation/body';
 import type { VisualEffectEvent } from '../src/simulation/collisions';
+import { createGalaxy, DEFAULT_PHYSICS_CONFIG } from '../src/simulation/initialState';
 import type { PhysicsConfig } from '../src/simulation/physics';
 import type { GameState, PlayerShip, Station } from '../src/game/types';
 
@@ -384,4 +387,58 @@ test('getComboMultiplier follows expected tier progression', () => {
   assert.equal(getComboMultiplier(3), 1.25);
   assert.equal(getComboMultiplier(5), 1.5);
   assert.equal(getComboMultiplier(20), 3);
+});
+
+test('frontier starter station and player ship spawn at the galaxy rim near an outer solar system', () => {
+  const bodies = createGalaxy({ targetObjectCount: 160, physics: DEFAULT_PHYSICS_CONFIG });
+  const { starterPlanet, starterStation } = spawnStationsForGalaxy(bodies, DEFAULT_PHYSICS_CONFIG);
+  assert.equal(starterPlanet, null);
+  assert.ok(starterStation);
+
+  const player = createPlayerShip(
+    starterPlanet,
+    starterStation,
+    bodies,
+    DEFAULT_PHYSICS_CONFIG,
+  );
+
+  const suns = bodies.filter((b) => b.type === 'sun');
+  assert.ok(suns.length > 0);
+
+  let nearestSunDist = Infinity;
+  for (const sun of suns) {
+    const d = Math.hypot(
+      player.position.x - sun.position.x,
+      player.position.y - sun.position.y,
+    );
+    if (d < nearestSunDist) nearestSunDist = d;
+  }
+
+  let nearestBodyDist = Infinity;
+  for (const b of bodies) {
+    if (b.type === 'black_hole') continue;
+    const d = Math.hypot(
+      player.position.x - b.position.x,
+      player.position.y - b.position.y,
+    );
+    if (d < nearestBodyDist) nearestBodyDist = d;
+  }
+
+  const distFromCenter = Math.hypot(player.position.x, player.position.y);
+  const maxSunR = Math.max(...suns.map((s) => Math.hypot(s.position.x, s.position.y)));
+
+  // Still on the outer edge of the galaxy
+  assert.ok(
+    distFromCenter >= maxSunR - 4_000,
+    `Expected frontier spawn near galaxy rim (r=${distFromCenter.toFixed(0)}, maxSunR=${maxSunR.toFixed(0)})`,
+  );
+  // Close to an outer solar system without colliding with any celestial body
+  assert.ok(
+    nearestSunDist <= 2_100,
+    `Expected spawn closer to a solar system (nearestSunDist=${nearestSunDist.toFixed(0)})`,
+  );
+  assert.ok(
+    nearestBodyDist >= 250,
+    `Expected safe clearance from celestial bodies (nearestBodyDist=${nearestBodyDist.toFixed(0)})`,
+  );
 });

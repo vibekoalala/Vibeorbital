@@ -183,8 +183,9 @@ Formule de coût : `max(5, round((baseCost * 1.65^niveau * remise) / 5) * 5)`.
 
 ---
 
-## 8. Environnement galactique : astéroïdes, trous de ver & power-ups
+## 8. Environnement galactique : départ en bordure, astéroïdes, trous de ver & power-ups
 
+- **Point de départ en bordure galactique** (`Avant-poste Bordure`) : la station initiale et le vaisseau du joueur apparaissent en périphérie de la galaxie, positionnés sur une orbite galactique dégagée à proximité directe d'un des systèmes solaires les plus externes (au-delà des orbites planétaires du système, à environ `1 250 – 1 650 u` de son étoile).
 - **Astéroïdes minables** (`Asteroid`) : corps polygonaux rotatifs soumis à la gravité, existant en variantes standards et riches (`rich`), libérant des débris lors de leur destruction (par les armes du joueur ou les drones orbitaux).
 - **Trous de ver appariés** (`Wormhole`) : paires de portails spatiaux (`pairId`) téléportant instantanément le vaisseau d'un secteur à l'autre avec délai de re-traversée (`wormholeCooldown`).
 - **Bonus largués (Power-ups)** (`PowerUpPickup`) :
