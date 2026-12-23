@@ -1,7 +1,7 @@
 import type { Graphics } from 'pixi.js';
 import { ENEMY_BALANCE } from '../game/enemyConfig';
 import type { Enemy, GameState, Station } from '../game/types';
-import type { CelestialBody } from '../simulation/body';
+import type { CelestialBody, Vec2 } from '../simulation/body';
 import type { CameraController } from './camera';
 
 export interface EdgeChevronPose {
@@ -73,6 +73,7 @@ export class TacticalOverlayRenderer {
     () => ({ e: null, dSq: Infinity }),
   );
   private readonly chevronPoseScratch: EdgeChevronPose = { x: 0, y: 0, angle: 0 };
+  private readonly screenPosScratch: Vec2 = { x: 0, y: 0 };
 
   public render(
     g: Graphics,
@@ -119,7 +120,13 @@ export class TacticalOverlayRenderer {
 
       if (targetPos) {
         this.drawEdgeChevron(g, targetPos.x, targetPos.y, camera, screenW, screenH, 0xffd166, 11);
-        const sp = camera.worldToScreen(targetPos.x, targetPos.y, screenW, screenH);
+        const sp = camera.worldToScreenInto(
+          targetPos.x,
+          targetPos.y,
+          screenW,
+          screenH,
+          this.screenPosScratch,
+        );
         if (sp.x >= -24 && sp.x <= screenW + 24 && sp.y >= -24 && sp.y <= screenH + 24) {
           const reticleR = 18 + Math.sin(animTime * 6) * 2.5;
           g.circle(sp.x, sp.y, reticleR).stroke({ width: 1.8, color: 0xffd166, alpha: 0.88 });
@@ -141,7 +148,7 @@ export class TacticalOverlayRenderer {
     if (gameState.customWaypoint) {
       const wp = gameState.customWaypoint;
       this.drawEdgeChevron(g, wp.x, wp.y, camera, screenW, screenH, 0xffffff, 10);
-      const sp = camera.worldToScreen(wp.x, wp.y, screenW, screenH);
+      const sp = camera.worldToScreenInto(wp.x, wp.y, screenW, screenH, this.screenPosScratch);
       if (sp.x >= -20 && sp.x <= screenW + 20 && sp.y >= -20 && sp.y <= screenH + 20) {
         const dr = 11 + Math.sin(animTime * 5) * 1.6;
         g.moveTo(sp.x, sp.y - dr)
@@ -250,7 +257,7 @@ export class TacticalOverlayRenderer {
     color: number,
     size: number,
   ): void {
-    const sp = camera.worldToScreen(wx, wy, screenW, screenH);
+    const sp = camera.worldToScreenInto(wx, wy, screenW, screenH, this.screenPosScratch);
     const pose = this.chevronPoseScratch;
     if (!writeEdgeChevronPose(sp.x, sp.y, screenW, screenH, CHEVRON_EDGE_MARGIN, pose)) {
       return;

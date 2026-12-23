@@ -264,7 +264,7 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
 - **Noyau partagé (`src/core/`)** :
   - [`math.ts`](src/core/math.ts) — utilitaires mathématiques et géométriques partagés (`clamp`, `lerp`, `randRange`, `hillRadius`, `isInBounds`, `computeCircularOrbitState`) ;
   - [`effects.ts`](src/core/effects.ts) — types `VisualEffectKind` et `VisualEffectEvent` découplés du module de collisions ;
-  - [`audio.ts`](src/core/audio.ts) — interface `AudioSink` et implémentation neutre `NOOP_AUDIO` (implémentée par `SoundEngine` dans [`soundEngine.ts`](src/audio/soundEngine.ts)) afin de découpler la logique de jeu du moteur Web Audio ;
+  - [`audio.ts`](src/core/audio.ts) — interface `AudioSink` (`playShoot(weaponId: string)`) et implémentation neutre `NOOP_AUDIO` sans dépendance vers `src/game/` (implémentée par `SoundEngine` dans [`soundEngine.ts`](src/audio/soundEngine.ts)) afin de découpler la logique de jeu du moteur Web Audio ;
   - [`context.ts`](src/core/context.ts) — type `Rng`, interface `StepContext` et fabrique `createStepContext`.
 - **Simulation & déterminisme (`src/simulation/`)** :
   - [`constants.ts`](src/simulation/constants.ts) — constantes partagées du trou noir central (`BASE_BLACK_HOLE_MASS`, `BASE_BLACK_HOLE_RADIUS`, `MAX_BLACK_HOLE_RADIUS`) ;
@@ -282,7 +282,9 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
   - `stepEnemies` ([`enemies.ts`](src/game/enemies.ts)) adopte `StepContext` (`physics`, `effects`, `audio`, `rng`) ;
   - `spawnDebrisBurst` ([`debris.ts`](src/game/debris.ts)) centralise le largage de débris (ennemis et astéroïdes) avec application systématique du plafond `MAX_ACTIVE_DEBRIS` ;
   - `spawnBountyBoss` ([`enemySpawning.ts`](src/game/enemySpawning.ts)) applique la mise à l'échelle `difficulty` / `threatLevel` du run en cours ;
-  - `CameraController.worldToScreen` ([`camera.ts`](src/render/camera.ts)) inclut les décalages de secousse caméra pour rester cohérent avec `applyToContainer` ;
+  - `CameraState` ([`cameraState.ts`](src/render/cameraState.ts)) et `CameraController` ([`camera.ts`](src/render/camera.ts)) — séparation de l'état pur/déterministe (`CameraState` : transformations `screenToWorld`/`worldToScreen`/`worldToScreenInto` incluant le décalage de secousse, `zoomAtScreenPoint`, `panByScreenDelta`, `frameGalaxy`, `toggleGalaxyView`, `recenterOnShip`, `snapToShip`, `addShake` via `Rng`) et du contrôleur DOM (`CameraController`, avec cache `getBoundingClientRect()` invalidé sur `resize`/`scroll` et `dispose()`), réutilisé sans allocation par `TacticalOverlayRenderer` et `FloatingTextOverlay` ;
+  - `SoundEngine` ([`soundEngine.ts`](src/audio/soundEngine.ts)) — découplé de `src/game/types.ts` via une table déclarative `WEAPON_SOUND_CUES` avec repli par défaut, helpers purs `computeDistanceAttenuation` / `computeComboPitchMultiplier`, horloge injectable pour `canPlayCue` et nettoyage via `dispose()` ;
+  - Couche application (`src/app/`) : [`inputController.ts`](src/app/inputController.ts) (`InputController` gérant `pressedKeys`, `PlayerControlsState`, raccourcis clavier AZERTY/QWERTY et `dispose()`) et [`runRecords.ts`](src/app/runRecords.ts) (`finalizeRunRewardsAndRecords`, `checkMidRunRecords` avec `StorageLike` injectable), allégeant [`main.ts`](src/main.ts) ;
   - `ShopModalController.sync` ([`shopModal.ts`](src/ui/shopModal.ts)) conserve `lastBodies` lorsque `bodies` n'est pas fourni.
 - **Couche de rendu (`src/render/`)** :
   - Façade orchestratrice [`sceneRenderer.ts`](src/render/sceneRenderer.ts) (`SceneRenderer`, avec `syncBodies`, `addEffects`, `clearAll`, `render`, `dispose`) composant six sous-rendus spécialisés et [`starfield.ts`](src/render/starfield.ts) (`StarfieldController`, `getParticleScreenPosInto` sans allocation par particule, `smoothstep` protégé contre `edge1 === edge0`) :

@@ -1,5 +1,7 @@
 import './style.css';
 import { Application } from 'pixi.js';
+import { InputController } from './app/inputController';
+import { checkMidRunRecords, finalizeRunRewardsAndRecords } from './app/runRecords';
 import { SoundEngine } from './audio/soundEngine';
 import type { VisualEffectEvent } from './core/effects';
 import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/abilities';
@@ -24,7 +26,6 @@ import { pushAlert } from './game/feedback';
 import { executeHyperdriveJump } from './game/hyperdrive';
 import {
   buyMetaUpgrade,
-  computeRunShardBreakdown,
   computeShipRunBonuses,
   loadMetaProfile,
   refundMetaUpgrades,
@@ -42,7 +43,6 @@ import type {
   GameState,
   MetaUpgradeId,
   PerkId,
-  PlayerControlsState,
   ShipClassId,
   Station,
   UpgradeId,
@@ -136,119 +136,13 @@ async function main(): Promise<void> {
   let wasGameOver = false;
   let lastShardBreakdown: ShardRewardBreakdown | null = null;
 
-  const pressedKeys = new Set<string>();
-  const controls: PlayerControlsState = {
-    up: false,
-    down: false,
-    left: false,
-    right: false,
-    boost: false,
-    brake: false,
-    firing: false,
-    aimWorldX: 0,
-    aimWorldY: 0,
-  };
-
-  function clearAllInputs(): void {
-    pressedKeys.clear();
-    camera.clearInputs();
-    controls.up = false;
-    controls.down = false;
-    controls.left = false;
-    controls.right = false;
-    controls.boost = false;
-    controls.brake = false;
-    controls.firing = false;
-  }
-
-  function syncControls(): void {
-    if (inHomeScreen || gameState.shopOpen || gameState.perkModalOpen || paused || gameState.player.gameOver) {
-      controls.up = false;
-      controls.down = false;
-      controls.left = false;
-      controls.right = false;
-      controls.boost = false;
-      controls.brake = false;
-      controls.firing = false;
-      return;
-    }
-
-    controls.up = pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp');
-    controls.down = pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown');
-    controls.left = pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft');
-    controls.right = pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight');
-    controls.boost = pressedKeys.has('Space');
-    controls.brake = pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight');
-    controls.firing = camera.isFiring;
-
-    const aim = camera.getAimWorldPos(app.screen.width, app.screen.height);
-    controls.aimWorldX = aim.x;
-    controls.aimWorldY = aim.y;
-  }
-
-  function finalizeRunRewardsAndRecords(): void {
-    const extracted = gameState.player.runEndReason === 'extracted';
-    const breakdown = computeRunShardBreakdown(gameState, metaProfile, extracted);
-    lastShardBreakdown = breakdown;
-
-    if (breakdown.totalShards > 0) {
-      metaProfile.quantumShards += breakdown.totalShards;
-      metaProfile.totalShardsEarned += breakdown.totalShards;
-    }
-    if (!gameState.player.usedInvincible && !gameState.player.invincible) {
-      if (extracted) {
-        metaProfile.extractionsCount += 1;
-      }
-      if (gameState.player.score > metaProfile.bestScore) {
-        metaProfile.bestScore = gameState.player.score;
-        isNewRecordThisRun = true;
-      }
-      if (gameState.player.totalKills > metaProfile.bestKills) {
-        metaProfile.bestKills = gameState.player.totalKills;
-      }
-      if (gameState.player.survivalTimeSec > metaProfile.bestSurvivalSec) {
-        metaProfile.bestSurvivalSec = gameState.player.survivalTimeSec;
-      }
-      if (gameState.discoveredSystems.size > metaProfile.bestSystems) {
-        metaProfile.bestSystems = gameState.discoveredSystems.size;
-      }
-      metaProfile.totalLifetimeKills += gameState.player.totalKills;
-      metaProfile.totalBossKills += gameState.player.bossKills;
-    }
-    saveMetaProfile(metaProfile);
-  }
-
-  function checkMidRunRecords(): void {
-    if (gameState.player.usedInvincible || gameState.player.invincible) return;
-    let dirty = false;
-    if (gameState.player.score > metaProfile.bestScore) {
-      metaProfile.bestScore = gameState.player.score;
-      isNewRecordThisRun = true;
-      dirty = true;
-    }
-    if (gameState.player.totalKills > metaProfile.bestKills) {
-      metaProfile.bestKills = gameState.player.totalKills;
-      dirty = true;
-    }
-    if (gameState.player.survivalTimeSec > metaProfile.bestSurvivalSec) {
-      metaProfile.bestSurvivalSec = gameState.player.survivalTimeSec;
-      dirty = true;
-    }
-    if (gameState.discoveredSystems.size > metaProfile.bestSystems) {
-      metaProfile.bestSystems = gameState.discoveredSystems.size;
-      dirty = true;
-    }
-    if (dirty) {
-      saveMetaProfile(metaProfile);
-    }
-  }
-
   let hud: HudController;
   let shopModal: ShopModalController;
   let minimap: MinimapController;
   let gameOverModal: GameOverModalController;
   let homeModal: HomeModalController;
   let perkModal: PerkModalController;
+  let input: InputController;
   const perfMonitor = new PerfMonitor();
   const perfOverlay = new PerfOverlayController();
 
@@ -256,7 +150,7 @@ async function main(): Promise<void> {
     inHomeScreen = visible;
     document.body.classList.toggle('in-home-screen', visible);
     if (visible) {
-      clearAllInputs();
+      input.clearAllInputs();
       paused = false;
       hud.setPaused(false);
       camera.frameGalaxy(app.screen.width, app.screen.height);
@@ -297,7 +191,7 @@ async function main(): Promise<void> {
     const fx: ReturnType<typeof stepGameWorld> = [];
     if (dockAtNearestStation(gameState, bodies, fx, sound)) {
       renderer.addEffects(fx);
-      clearAllInputs();
+      input.clearAllInputs();
       shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
     }
@@ -425,7 +319,7 @@ async function main(): Promise<void> {
   }
 
   function resetSimulation(sandboxInvincible = false, stayInHome = false): void {
-    clearAllInputs();
+    input.clearAllInputs();
     renderer.clearAll();
     paused = false;
     hud.setPaused(false);
@@ -606,104 +500,36 @@ async function main(): Promise<void> {
   // Unlock Web Audio on first user interaction
   window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
 
-  // Keyboard flight & action controls (physical e.code supports both AZERTY ZQSD and QWERTY WASD).
-  window.addEventListener('keydown', (e) => {
-    if (e.code === 'F3') {
-      e.preventDefault();
-      if (e.repeat) return;
-      handleTogglePerf();
-      return;
-    }
-
-    sound.unlock();
-
-    const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-      return;
-    }
-
-    if (
-      e.code === 'Space' ||
-      e.code === 'ArrowUp' ||
-      e.code === 'ArrowDown' ||
-      e.code === 'ArrowLeft' ||
-      e.code === 'ArrowRight' ||
-      e.code === 'Tab'
-    ) {
-      e.preventDefault();
-    }
-
-    if (e.repeat) return;
-
-    if (e.key.toLowerCase() === 'm') {
-      handleToggleMute();
-      return;
-    }
-
-    if (inHomeScreen) return;
-
-    // Perk draft quick selection via 1 / 2 / 3
-    if (gameState.perkModalOpen && gameState.player.pendingPerkChoices.length > 0) {
-      if (e.code.startsWith('Digit')) {
-        const idx = Number.parseInt(e.code.slice(5), 10) - 1;
-        const choice = gameState.player.pendingPerkChoices[idx];
-        if (choice) {
-          handlePickPerk(choice);
-        }
+  input = new InputController({
+    onAnyKey: () => sound.unlock(),
+    onTogglePerf: handleTogglePerf,
+    onToggleMute: handleToggleMute,
+    onToggleMinimap: () => minimap.toggleMode(),
+    onToggleInvincible: handleToggleInvincible,
+    onWarpDash: handleWarpDash,
+    onEmpNova: handleEmpNova,
+    onDockOrUndock: tryDockOrUndock,
+    onEscape: () => {
+      if (gameState.shopOpen) {
+        undockFromStation(gameState);
+        shopModal.sync(gameState, bodies);
+        hud.updateGameHud(gameState, bodies);
       }
-      return;
-    }
-
-    if (e.code === 'Tab') {
-      minimap.toggleMode();
-      return;
-    }
-
-    if (e.code === 'KeyI') {
-      handleToggleInvincible();
-      return;
-    }
-
-    if (e.code === 'KeyX') {
-      handleWarpDash();
-      return;
-    }
-
-    if (e.code === 'KeyC') {
-      handleEmpNova();
-      return;
-    }
-
-    if (e.code === 'KeyE') {
-      tryDockOrUndock();
-      return;
-    }
-
-    if (e.code === 'Escape' && gameState.shopOpen) {
-      undockFromStation(gameState);
-      shopModal.sync(gameState, bodies);
-      hud.updateGameHud(gameState, bodies);
-      return;
-    }
-
-    if (e.code === 'KeyP') {
+    },
+    onTogglePause: () => {
       paused = !paused;
       hud.setPaused(paused);
-      return;
-    }
-
-    if (e.code === 'KeyF') {
-      camera.recenterOnShip(gameState.player.position);
-      return;
-    }
-
-    if (e.code === 'KeyG') {
-      camera.toggleGalaxyView(app.screen.width, app.screen.height, gameState.player.position);
-      return;
-    }
-
-    if (e.code.startsWith('Digit')) {
-      const idx = Number.parseInt(e.code.slice(5), 10) - 1;
+    },
+    onRecenterCamera: () => camera.recenterOnShip(gameState.player.position),
+    onToggleGalaxyView: () =>
+      camera.toggleGalaxyView(app.screen.width, app.screen.height, gameState.player.position),
+    onPickPerkIndex: (idx) => {
+      const choice = gameState.player.pendingPerkChoices[idx];
+      if (choice) {
+        handlePickPerk(choice);
+      }
+    },
+    onSelectWeaponIndex: (idx) => {
       if (idx >= 0 && idx < WEAPON_ORDER.length) {
         const wId = WEAPON_ORDER[idx];
         if (gameState.player.ownedWeapons.includes(wId)) {
@@ -711,18 +537,11 @@ async function main(): Promise<void> {
           hud.updateGameHud(gameState, bodies);
         }
       }
-      return;
-    }
-
-    pressedKeys.add(e.code);
-  });
-
-  window.addEventListener('keyup', (e) => {
-    pressedKeys.delete(e.code);
-  });
-
-  window.addEventListener('blur', () => {
-    clearAllInputs();
+    },
+    onClearInputs: () => camera.clearInputs(),
+    isHomeScreen: () => inHomeScreen,
+    isPerkDraftOpen: () =>
+      gameState.perkModalOpen && gameState.player.pendingPerkChoices.length > 0,
   });
 
   resetSimulation(false, true);
@@ -746,7 +565,28 @@ async function main(): Promise<void> {
 
     const realDt = Math.min(ticker.deltaMS / 1000, 0.05);
 
-    syncControls();
+    const controlsDisabled =
+      inHomeScreen ||
+      gameState.shopOpen ||
+      gameState.perkModalOpen ||
+      paused ||
+      gameState.player.gameOver;
+    if (controlsDisabled) {
+      input.syncControls({
+        disabled: true,
+        firing: false,
+        aimWorldX: 0,
+        aimWorldY: 0,
+      });
+    } else {
+      const aim = camera.getAimWorldPos(app.screen.width, app.screen.height);
+      input.syncControls({
+        disabled: false,
+        firing: camera.isFiring,
+        aimWorldX: aim.x,
+        aimWorldY: aim.y,
+      });
+    }
     if (!inHomeScreen) {
       tickAlerts(gameState, realDt);
     }
@@ -788,7 +628,7 @@ async function main(): Promise<void> {
         if (!inHomeScreen) {
           const gameFx = stepGameWorld(
             gameState,
-            controls,
+            input.controls,
             bodies,
             colResult.destroyedIds,
             FIXED_DT,
@@ -871,7 +711,11 @@ async function main(): Promise<void> {
     } else {
       if (gameState.player.gameOver && !wasGameOver) {
         wasGameOver = true;
-        finalizeRunRewardsAndRecords();
+        const runResult = finalizeRunRewardsAndRecords(gameState, metaProfile);
+        lastShardBreakdown = runResult.breakdown;
+        if (runResult.isNewBestScore) {
+          isNewRecordThisRun = true;
+        }
         gameOverModal.sync(gameState, metaProfile, lastShardBreakdown, isNewRecordThisRun);
       }
 
@@ -918,7 +762,9 @@ async function main(): Promise<void> {
       hudStatsElapsed += realDt;
       if (hudStatsElapsed >= HUD_STATS_INTERVAL_SEC) {
         hudStatsElapsed = 0;
-        checkMidRunRecords();
+        if (checkMidRunRecords(gameState, metaProfile).isNewBestScore) {
+          isNewRecordThisRun = true;
+        }
         refreshStats();
       }
       if (perfEnabled) {

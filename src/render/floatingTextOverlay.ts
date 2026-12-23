@@ -1,6 +1,7 @@
 import { clamp } from '../core/math';
 import type { FloatingText } from '../game/types';
-import type { CameraController } from './camera';
+import type { Vec2 } from '../simulation/body';
+import type { CameraState } from './cameraState';
 
 const FLOATING_TEXT_POOL_SIZE = 24;
 
@@ -20,6 +21,7 @@ interface FloatingTextSlot {
 export class FloatingTextOverlay {
   private readonly floatingTextLayer: HTMLDivElement;
   private readonly pool: FloatingTextSlot[] = [];
+  private readonly screenPosScratch: Vec2 = { x: 0, y: 0 };
 
   constructor() {
     this.floatingTextLayer = document.createElement('div');
@@ -54,7 +56,7 @@ export class FloatingTextOverlay {
 
   public update(
     floatingTexts: readonly FloatingText[],
-    camera: CameraController,
+    camera: CameraState,
     screenW: number,
     screenH: number,
   ): void {
@@ -71,7 +73,7 @@ export class FloatingTextOverlay {
       }
 
       const ft = floatingTexts[i];
-      const sp = camera.worldToScreen(ft.x, ft.y, screenW, screenH);
+      const sp = camera.worldToScreenInto(ft.x, ft.y, screenW, screenH, this.screenPosScratch);
       if (sp.x < -120 || sp.x > screenW + 120 || sp.y < -80 || sp.y > screenH + 80) {
         if (slot.visible) {
           slot.el.style.display = 'none';

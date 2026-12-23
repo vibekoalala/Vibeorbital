@@ -1,15 +1,78 @@
 import type { AudioSink } from '../core/audio';
-import type { WeaponId } from '../game/types';
+
+export type SoundCueStep =
+  | {
+      kind: 'tone';
+      type: OscillatorType;
+      startFreq: number;
+      endFreq: number;
+      duration: number;
+      volume: number;
+      delay?: number;
+    }
+  | {
+      kind: 'noise';
+      filterType: BiquadFilterType;
+      startFreq: number;
+      endFreq: number;
+      duration: number;
+      volume: number;
+      q?: number;
+      delay?: number;
+    };
+
+const DEFAULT_WEAPON_CUE: readonly SoundCueStep[] = [
+  { kind: 'tone', type: 'triangle', startFreq: 680, endFreq: 220, duration: 0.095, volume: 0.22 },
+  { kind: 'tone', type: 'square', startFreq: 420, endFreq: 140, duration: 0.06, volume: 0.06 },
+];
+
+export const WEAPON_SOUND_CUES: Record<string, readonly SoundCueStep[]> = {
+  pulse_cannon: DEFAULT_WEAPON_CUE,
+  scatter_flak: [
+    { kind: 'noise', filterType: 'bandpass', startFreq: 1100, endFreq: 280, duration: 0.14, volume: 0.3, q: 0.8 },
+    { kind: 'tone', type: 'triangle', startFreq: 190, endFreq: 68, duration: 0.13, volume: 0.26 },
+  ],
+  grav_mortar: [
+    { kind: 'tone', type: 'sine', startFreq: 180, endFreq: 55, duration: 0.24, volume: 0.4 },
+    { kind: 'tone', type: 'triangle', startFreq: 260, endFreq: 82, duration: 0.18, volume: 0.15 },
+  ],
+  rail_lance: [
+    { kind: 'tone', type: 'sawtooth', startFreq: 1400, endFreq: 320, duration: 0.19, volume: 0.22 },
+    { kind: 'noise', filterType: 'highpass', startFreq: 2400, endFreq: 900, duration: 0.12, volume: 0.2, q: 1.4 },
+  ],
+  seeker_swarm: [
+    { kind: 'tone', type: 'sine', startFreq: 600, endFreq: 980, duration: 0.16, volume: 0.18 },
+    { kind: 'noise', filterType: 'bandpass', startFreq: 1800, endFreq: 2600, duration: 0.14, volume: 0.12, q: 2.2 },
+  ],
+  singularity_cannon: [
+    { kind: 'tone', type: 'sine', startFreq: 110, endFreq: 45, duration: 0.38, volume: 0.45 },
+    { kind: 'tone', type: 'sawtooth', startFreq: 220, endFreq: 64, duration: 0.32, volume: 0.14 },
+    { kind: 'tone', type: 'sine', startFreq: 165, endFreq: 58, duration: 0.34, volume: 0.18, delay: 0.03 },
+  ],
+};
+
+export function computeDistanceAttenuation(dist: number, falloff: number): number {
+  if (falloff <= 0) {
+    return dist <= 0 ? 1 : 0;
+  }
+  return 1 / (1 + Math.max(0, dist) / falloff);
+}
+
+export function computeComboPitchMultiplier(combo: number): number {
+  return Math.pow(2, Math.min(12, Math.max(0, combo)) / 12);
+}
 
 export class SoundEngine implements AudioSink {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private readonly now: () => number;
   private readonly lastPlayedMs = new Map<string, number>();
 
-  constructor(initialMuted = false) {
+  constructor(initialMuted = false, now: () => number = () => performance.now()) {
     this.muted = initialMuted;
+    this.now = now;
   }
 
   public isMuted(): boolean {
@@ -33,6 +96,7 @@ export class SoundEngine implements AudioSink {
   }
 
   public unlock(): void {
+    if (typeof window === 'undefined') return;
     try {
       if (!this.ctx) {
         const AudioCtx =
@@ -53,6 +117,38 @@ export class SoundEngine implements AudioSink {
     }
   }
 
+  public dispose(): void {
+    this.lastPlayedMs.clear();
+    this.noiseBuffer = null;
+    this.masterGain = null;
+    if (this.ctx) {
+      const ctx = this.ctx;
+      this.ctx = null;
+      try {
+        void ctx.close();
+      } catch {
+        // Ignore Web Audio close errors.
+      }
+    }
+  }
+
+  /**
+   * Checks mute state and per-cue cooldown throttling using the injected clock.
+   * Safe to call in headless environments without Web Audio.
+   */
+  public canPlayCue(key: string, minIntervalMs = 35): boolean {
+    if (this.muted) {
+      return false;
+    }
+    const nowMs = this.now();
+    const prev = this.lastPlayedMs.get(key) ?? -Infinity;
+    if (nowMs - prev < minIntervalMs) {
+      return false;
+    }
+    this.lastPlayedMs.set(key, nowMs);
+    return true;
+  }
+
   private createNoiseBuffer(): void {
     if (!this.ctx) return;
     const sampleRate = this.ctx.sampleRate;
@@ -66,16 +162,10 @@ export class SoundEngine implements AudioSink {
   }
 
   private canPlay(key: string, minIntervalMs = 35): boolean {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') {
+    if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') {
       return false;
     }
-    const now = performance.now();
-    const prev = this.lastPlayedMs.get(key) ?? -Infinity;
-    if (now - prev < minIntervalMs) {
-      return false;
-    }
-    this.lastPlayedMs.set(key, now);
-    return true;
+    return this.canPlayCue(key, minIntervalMs);
   }
 
   private playTone(
@@ -142,35 +232,31 @@ export class SoundEngine implements AudioSink {
     }
   }
 
-  public playShoot(weaponId: WeaponId): void {
+  public playShoot(weaponId: string): void {
     if (!this.canPlay(`shoot_${weaponId}`, 38)) return;
-
-    switch (weaponId) {
-      case 'pulse_cannon':
-        this.playTone('triangle', 680, 220, 0.095, 0.22);
-        this.playTone('square', 420, 140, 0.06, 0.06);
-        break;
-      case 'scatter_flak':
-        this.playNoise('bandpass', 1100, 280, 0.14, 0.3, 0.8);
-        this.playTone('triangle', 190, 68, 0.13, 0.26);
-        break;
-      case 'grav_mortar':
-        this.playTone('sine', 180, 55, 0.24, 0.4);
-        this.playTone('triangle', 260, 82, 0.18, 0.15);
-        break;
-      case 'rail_lance':
-        this.playTone('sawtooth', 1400, 320, 0.19, 0.22);
-        this.playNoise('highpass', 2400, 900, 0.12, 0.2, 1.4);
-        break;
-      case 'seeker_swarm':
-        this.playTone('sine', 600, 980, 0.16, 0.18);
-        this.playNoise('bandpass', 1800, 2600, 0.14, 0.12, 2.2);
-        break;
-      case 'singularity_cannon':
-        this.playTone('sine', 110, 45, 0.38, 0.45);
-        this.playTone('sawtooth', 220, 64, 0.32, 0.14);
-        this.playTone('sine', 165, 58, 0.34, 0.18, 0.03);
-        break;
+    const steps = WEAPON_SOUND_CUES[weaponId] ?? DEFAULT_WEAPON_CUE;
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i];
+      if (step.kind === 'tone') {
+        this.playTone(
+          step.type,
+          step.startFreq,
+          step.endFreq,
+          step.duration,
+          step.volume,
+          step.delay,
+        );
+      } else {
+        this.playNoise(
+          step.filterType,
+          step.startFreq,
+          step.endFreq,
+          step.duration,
+          step.volume,
+          step.q,
+          step.delay,
+        );
+      }
     }
   }
 
@@ -193,7 +279,7 @@ export class SoundEngine implements AudioSink {
 
   public playExplosion(sizeFactor = 1.0, distFromCamera = 0): void {
     if (!this.canPlay('explosion', 45)) return;
-    const att = 1 / (1 + Math.max(0, distFromCamera) / 1800);
+    const att = computeDistanceAttenuation(distFromCamera, 1800);
     if (att < 0.05) return;
     const dur = Math.min(0.58, 0.22 + sizeFactor * 0.12);
     const vol = Math.min(0.45, (0.24 + sizeFactor * 0.08) * att);
@@ -203,7 +289,7 @@ export class SoundEngine implements AudioSink {
 
   public playSupernova(distFromCamera = 0): void {
     if (!this.canPlay('supernova', 250)) return;
-    const att = 1 / (1 + Math.max(0, distFromCamera) / 2400);
+    const att = computeDistanceAttenuation(distFromCamera, 2400);
     const vol = Math.max(0.08, Math.min(0.52, 0.48 * att));
     this.playNoise('lowpass', 1400, 70, 0.58, vol, 0.7);
     this.playTone('sine', 120, 28, 0.55, vol);
@@ -212,8 +298,7 @@ export class SoundEngine implements AudioSink {
 
   public playPickup(comboCount = 1): void {
     if (!this.canPlay('pickup', 40)) return;
-    const semi = Math.min(Math.max(0, comboCount), 12);
-    const base = 587.33 * Math.pow(2, semi / 12);
+    const base = 587.33 * computeComboPitchMultiplier(comboCount);
     this.playTone('sine', base, base * 1.26, 0.11, 0.16);
   }
 

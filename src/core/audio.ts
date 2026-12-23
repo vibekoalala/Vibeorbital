@@ -1,7 +1,5 @@
-import type { WeaponId } from '../game/types';
-
 export interface AudioSink {
-  playShoot(weaponId: WeaponId): void;
+  playShoot(weaponId: string): void;
   playHit(): void;
   playShieldHit(): void;
   playHullHit(): void;
