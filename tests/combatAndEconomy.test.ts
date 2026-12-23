@@ -25,11 +25,13 @@ import {
   buyOrEquipWeapon,
   buyUpgrade,
   dockAtNearestStation,
+  undockFromStation,
 } from '../src/game/gameWorld';
 import { getComboMultiplier } from '../src/game/progression';
 import { createDefaultShipRunBonuses } from '../src/game/roguelite';
 import {
   createPlayerShip,
+  stepPlayerShip,
   tryTriggerEmpNova,
   tryTriggerWarpDash,
 } from '../src/game/ship';
@@ -400,6 +402,122 @@ test('docking and hyperdrive discover sister stations and grant system bonus onc
   // -15 hyperdrive cost + 20 discovery bonus = +5
   assert.equal(state.player.debris, 125);
   assert.equal(state.player.score, 400);
+});
+
+test('repeated dock and undock preserves exact ship position, velocity, and angle', () => {
+  const state = makeState();
+  const st = makeStation('starter', 'Vega-12', 100, -50);
+  st.velocity = { x: 42.5, y: -18.25 };
+  state.stations = [st];
+
+  const initialPos = { x: 123.75, y: -31.5 };
+  const initialPrevPos = { x: 123.2, y: -31.8 };
+  const initialVel = { x: 47.1, y: -15.9 };
+  const initialAngle = 1.234;
+
+  state.player.position = { ...initialPos };
+  state.player.prevPosition = { ...initialPrevPos };
+  state.player.velocity = { ...initialVel };
+  state.player.angle = initialAngle;
+
+  for (let i = 0; i < 4; i++) {
+    state.dockingStatus = {
+      station: st,
+      distance: Math.hypot(
+        state.player.position.x - st.position.x,
+        state.player.position.y - st.position.y,
+      ),
+      relSpeed: Math.hypot(
+        state.player.velocity.x - st.velocity.x,
+        state.player.velocity.y - st.velocity.y,
+      ),
+      maxDistance: 54,
+      maxRelSpeed: 58,
+      distanceOk: true,
+      speedOk: true,
+      canDock: true,
+    };
+
+    assert.equal(dockAtNearestStation(state, [], [], noopSound), true);
+    assert.deepEqual(state.player.position, initialPos);
+    assert.deepEqual(state.player.prevPosition, initialPrevPos);
+    assert.deepEqual(state.player.velocity, initialVel);
+    assert.equal(state.player.angle, initialAngle);
+
+    undockFromStation(state);
+    assert.equal(state.player.dockedStationId, null);
+    assert.equal(state.player.dockedState, null);
+    assert.deepEqual(state.player.position, initialPos);
+    assert.deepEqual(state.player.prevPosition, initialPrevPos);
+    assert.deepEqual(state.player.velocity, initialVel);
+    assert.equal(state.player.angle, initialAngle);
+  }
+});
+
+test('stepPlayerShip while docked keeps exact relative offset if station moves', () => {
+  const state = makeState();
+  const st = makeStation('starter', 'Vega-12', 100, -50);
+  st.velocity = { x: 20, y: -10 };
+  state.stations = [st];
+
+  state.player.position = { x: 118, y: -38 };
+  state.player.prevPosition = { x: 117.5, y: -38.2 };
+  state.player.velocity = { x: 23, y: -8 };
+  state.player.angle = -0.75;
+
+  state.dockingStatus = {
+    station: st,
+    distance: Math.hypot(18, 12),
+    relSpeed: Math.hypot(3, 2),
+    maxDistance: 54,
+    maxRelSpeed: 58,
+    distanceOk: true,
+    speedOk: true,
+    canDock: true,
+  };
+
+  assert.equal(dockAtNearestStation(state, [], [], noopSound), true);
+
+  // Simulate station moving while docked
+  st.position.x += 12;
+  st.position.y -= 5;
+  st.velocity.x += 1.5;
+  st.velocity.y -= 0.5;
+
+  stepPlayerShip(
+    state,
+    {
+      up: true,
+      down: false,
+      left: false,
+      right: false,
+      boost: true,
+      brake: false,
+      firing: false,
+      aimWorldX: 500,
+      aimWorldY: 500,
+    },
+    [],
+    state.stations,
+    DT,
+    DT,
+    PHYSICS,
+    [],
+    noopSound,
+  );
+
+  assert.equal(state.player.position.x, 130);
+  assert.equal(state.player.position.y, -43);
+  assert.equal(state.player.velocity.x, 24.5);
+  assert.equal(state.player.velocity.y, -8.5);
+  assert.equal(state.player.angle, -0.75);
+
+  undockFromStation(state);
+  assert.equal(state.player.position.x, 130);
+  assert.equal(state.player.position.y, -43);
+  assert.equal(state.player.velocity.x, 24.5);
+  assert.equal(state.player.velocity.y, -8.5);
+  assert.equal(state.player.angle, -0.75);
 });
 
 test('getComboMultiplier follows expected tier progression', () => {

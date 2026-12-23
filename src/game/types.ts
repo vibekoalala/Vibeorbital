@@ -299,7 +299,19 @@ export interface PlayerShip {
   isBoosting: boolean;
   isBraking: boolean;
   dockedStationId: string | null;
+  dockedState?: DockedShipState | null;
   trail: TrailBuffer;
+}
+
+export interface DockedShipState {
+  stationX: number;
+  stationY: number;
+  stationVx: number;
+  stationVy: number;
+  position: Vec2;
+  prevPosition: Vec2;
+  velocity: Vec2;
+  angle: number;
 }
 
 export interface PlayerControlsState {

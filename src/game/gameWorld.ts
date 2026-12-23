@@ -332,10 +332,16 @@ export function dockAtNearestStation(
   }
 
   state.player.dockedStationId = st.id;
-  state.player.position.x = st.position.x;
-  state.player.position.y = st.position.y;
-  state.player.velocity.x = st.velocity.x;
-  state.player.velocity.y = st.velocity.y;
+  state.player.dockedState = {
+    stationX: st.position.x,
+    stationY: st.position.y,
+    stationVx: st.velocity.x,
+    stationVy: st.velocity.y,
+    position: { x: state.player.position.x, y: state.player.position.y },
+    prevPosition: { x: state.player.prevPosition.x, y: state.player.prevPosition.y },
+    velocity: { x: state.player.velocity.x, y: state.player.velocity.y },
+    angle: state.player.angle,
+  };
   state.player.thrustDir.x = 0;
   state.player.thrustDir.y = 0;
   state.player.localThrust.x = 0;
@@ -390,27 +396,30 @@ export function extractAtDockedStation(state: GameState, sound: SoundEngine): bo
   state.player.gameOver = true;
   state.shopOpen = false;
   state.player.dockedStationId = null;
+  state.player.dockedState = null;
   sound.playExtract();
   return true;
 }
 
 export function undockFromStation(state: GameState): void {
   const stId = state.player.dockedStationId;
-  if (stId) {
+  const ds = state.player.dockedState;
+  if (stId && ds) {
     const st = state.stations.find((s) => s.id === stId);
-    if (st) {
-      const outAngle = state.player.angle;
-      const ux = st.position.x + Math.cos(outAngle) * (st.radius + 14);
-      const uy = st.position.y + Math.sin(outAngle) * (st.radius + 14);
-      state.player.prevPosition.x = ux;
-      state.player.prevPosition.y = uy;
-      state.player.position.x = ux;
-      state.player.position.y = uy;
-      state.player.velocity.x = st.velocity.x + Math.cos(outAngle) * 18;
-      state.player.velocity.y = st.velocity.y + Math.sin(outAngle) * 18;
-    }
+    const dsx = st ? st.position.x - ds.stationX : 0;
+    const dsy = st ? st.position.y - ds.stationY : 0;
+    const dvx = st ? st.velocity.x - ds.stationVx : 0;
+    const dvy = st ? st.velocity.y - ds.stationVy : 0;
+    state.player.prevPosition.x = ds.prevPosition.x + dsx;
+    state.player.prevPosition.y = ds.prevPosition.y + dsy;
+    state.player.position.x = ds.position.x + dsx;
+    state.player.position.y = ds.position.y + dsy;
+    state.player.velocity.x = ds.velocity.x + dvx;
+    state.player.velocity.y = ds.velocity.y + dvy;
+    state.player.angle = ds.angle;
   }
   state.player.dockedStationId = null;
+  state.player.dockedState = null;
   state.shopOpen = false;
 }
 

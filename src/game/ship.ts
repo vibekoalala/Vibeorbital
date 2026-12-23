@@ -180,6 +180,7 @@ export function createPlayerShip(
     isBoosting: false,
     isBraking: false,
     dockedStationId: null,
+    dockedState: null,
     trail: createTrailBuffer(110),
   };
 
@@ -659,16 +660,31 @@ export function stepPlayerShip(
     return;
   }
 
-  // While docked, lock the ship gently onto its station.
+  // While docked, preserve the ship's exact kinematic state relative to its station.
   if (player.dockedStationId) {
     const docked = stations.find((s) => s.id === player.dockedStationId);
     if (docked) {
-      player.prevPosition.x = player.position.x;
-      player.prevPosition.y = player.position.y;
-      player.position.x = docked.position.x;
-      player.position.y = docked.position.y;
-      player.velocity.x = docked.velocity.x;
-      player.velocity.y = docked.velocity.y;
+      const ds = player.dockedState;
+      if (ds) {
+        const dsx = docked.position.x - ds.stationX;
+        const dsy = docked.position.y - ds.stationY;
+        const dvx = docked.velocity.x - ds.stationVx;
+        const dvy = docked.velocity.y - ds.stationVy;
+        player.prevPosition.x = player.position.x;
+        player.prevPosition.y = player.position.y;
+        player.position.x = ds.position.x + dsx;
+        player.position.y = ds.position.y + dsy;
+        player.velocity.x = ds.velocity.x + dvx;
+        player.velocity.y = ds.velocity.y + dvy;
+        player.angle = ds.angle;
+      } else {
+        player.prevPosition.x = player.position.x;
+        player.prevPosition.y = player.position.y;
+        player.position.x = docked.position.x;
+        player.position.y = docked.position.y;
+        player.velocity.x = docked.velocity.x;
+        player.velocity.y = docked.velocity.y;
+      }
       player.thrustDir.x = 0;
       player.thrustDir.y = 0;
       player.localThrust.x = 0;
@@ -679,6 +695,7 @@ export function stepPlayerShip(
       return;
     }
     player.dockedStationId = null;
+    player.dockedState = null;
   }
 
   // Regenerate shield when out of combat delay

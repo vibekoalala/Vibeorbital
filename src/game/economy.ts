@@ -857,6 +857,7 @@ export function executeHyperdriveJump(
   const originY = state.player.position.y;
   state.player.debris -= cost;
   state.player.dockedStationId = null;
+  state.player.dockedState = null;
   state.shopOpen = false;
 
   const angle = Math.random() * Math.PI * 2;
