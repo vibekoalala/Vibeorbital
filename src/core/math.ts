@@ -14,11 +14,18 @@ export function hillRadius(dist: number, mass: number, parentMass: number): numb
   return dist * Math.cbrt(mass / (3 * Math.max(parentMass, 1)));
 }
 
+export interface ViewportBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
 export function isInBounds(
   x: number,
   y: number,
   margin: number,
-  bounds: { minX: number; maxX: number; minY: number; maxY: number },
+  bounds: ViewportBounds,
 ): boolean {
   return (
     x >= bounds.minX - margin &&

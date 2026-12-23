@@ -284,4 +284,12 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
   - `spawnBountyBoss` ([`enemySpawning.ts`](src/game/enemySpawning.ts)) applique la mise à l'échelle `difficulty` / `threatLevel` du run en cours ;
   - `CameraController.worldToScreen` ([`camera.ts`](src/render/camera.ts)) inclut les décalages de secousse caméra pour rester cohérent avec `applyToContainer` ;
   - `ShopModalController.sync` ([`shopModal.ts`](src/ui/shopModal.ts)) conserve `lastBodies` lorsque `bodies` n'est pas fourni.
+- **Couche de rendu (`src/render/`)** :
+  - Façade orchestratrice [`sceneRenderer.ts`](src/render/sceneRenderer.ts) (`SceneRenderer`, avec `syncBodies`, `addEffects`, `clearAll`, `render`, `dispose`) composant six sous-rendus spécialisés et [`starfield.ts`](src/render/starfield.ts) (`StarfieldController`, `getParticleScreenPosInto` sans allocation par particule, `smoothstep` protégé contre `edge1 === edge0`) :
+  - [`bodySpriteLayer.ts`](src/render/bodySpriteLayer.ts) (`BodySpriteLayer`) — gestion incrémentale des graphismes Pixi des astres, interpolation et mise à l'échelle LOD ;
+  - [`trajectoryRenderer.ts`](src/render/trajectoryRenderer.ts) (`TrajectoryRenderer`) — traînées orbitales via `forEachTrailPoint` et prédictions inertielles / relatives SOI ;
+  - [`entityRenderer.ts`](src/render/entityRenderer.ts) (`EntityRenderer`) — couronnes solaires, scan stellaire, trous de ver, stations, astéroïdes, bonus, débris, projectiles, ennemis (flou radar capteur) et vaisseau joueur + drones, avec `isInBounds`, `drawHealthBar`, `drawSwirlArcs` et `drawRotatedPoly` sans allocation ;
+  - [`vfxRenderer.ts`](src/render/vfxRenderer.ts) (`VfxRenderer`) — effets transitoires plafonnés à `MAX_ACTIVE_EFFECTS = 160` (suppression des plus anciens en dépassement) ;
+  - [`tacticalOverlayRenderer.ts`](src/render/tacticalOverlayRenderer.ts) (`TacticalOverlayRenderer`, `computeEdgeChevronPose`) — chevrons de bord d'écran, réticules de contrat/balise, plus proches stations/ennemis (tampon pré-alloué) et viseur ;
+  - [`floatingTextOverlay.ts`](src/render/floatingTextOverlay.ts) (`FloatingTextOverlay`) — pool DOM de `24` emplacements avec vérification d'état sale (*dirty-checking*) par propriété.
 

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { StarfieldController, computeZoomFactors } from '../src/render/starfield.ts';
+import {
+  StarfieldController,
+  computeZoomFactors,
+  smoothstep,
+} from '../src/render/starfield.ts';
 
 test('computeZoomFactors hides mid parallax and dust when zoomed out and enables them when zoomed in', () => {
   const galaxy = computeZoomFactors(0.02);
@@ -54,4 +58,47 @@ test('getParticleScreenPos wraps seamlessly within viewport bounds', () => {
     assert.ok(pos.x >= 0 && pos.x < 1280, `x out of bounds: ${pos.x}`);
     assert.ok(pos.y >= 0 && pos.y < 720, `y out of bounds: ${pos.y}`);
   }
+});
+
+test('getParticleScreenPosInto writes into provided out object and matches getParticleScreenPos', () => {
+  const sf = new StarfieldController(4, 4, 4, () => 0.37);
+  sf.update(0, 0, 1.0, 1 / 60);
+  sf.update(1234, -5678, 0.75, 1 / 60);
+
+  const out = { x: -1, y: -1 };
+  for (const p of sf.particles) {
+    const expected = sf.getParticleScreenPos(p, 1920, 1080);
+    sf.getParticleScreenPosInto(p, 1920, 1080, out);
+    assert.equal(out.x, expected.x);
+    assert.equal(out.y, expected.y);
+  }
+});
+
+test('smoothstep guards equal edges without returning NaN', () => {
+  assert.equal(smoothstep(0.5, 0.5, 0.49), 0);
+  assert.equal(smoothstep(0.5, 0.5, 0.5), 1);
+  assert.equal(smoothstep(0.5, 0.5, 0.8), 1);
+  assert.ok(!Number.isNaN(smoothstep(0.5, 0.5, 0.5)));
+  assert.ok(Math.abs(smoothstep(0.2, 0.8, 0.5) - 0.5) < 1e-12);
+});
+
+test('reset clears accumulated offsets, smoothed velocity, and previous camera state', () => {
+  const sf = new StarfieldController(5, 5, 5, () => 0.5);
+  sf.update(0, 0, 1.0, 1 / 60);
+  sf.update(500, -300, 1.0, 1 / 60);
+  assert.notEqual(sf.offsetX, 0);
+  assert.notEqual(sf.offsetY, 0);
+  assert.notEqual(sf.screenVelX, 0);
+  assert.notEqual(sf.screenVelY, 0);
+
+  sf.reset();
+  assert.equal(sf.offsetX, 0);
+  assert.equal(sf.offsetY, 0);
+  assert.equal(sf.screenVelX, 0);
+  assert.equal(sf.screenVelY, 0);
+
+  // First update after reset at a distant camera coordinate must not jump offset.
+  sf.update(10_000, -8_000, 1.0, 1 / 60);
+  assert.equal(sf.offsetX, 0);
+  assert.equal(sf.offsetY, 0);
 });

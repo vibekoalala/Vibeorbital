@@ -1,4 +1,5 @@
 import { clamp } from '../core/math';
+import type { Vec2 } from '../simulation/body';
 
 export type StarfieldLayer = 'deep' | 'mid' | 'dust';
 
@@ -28,6 +29,9 @@ export interface StarfieldUpdateResult {
 }
 
 export function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge1 === edge0) {
+    return x < edge0 ? 0 : 1;
+  }
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 }
@@ -152,16 +156,25 @@ export class StarfieldController {
     };
   }
 
+  public getParticleScreenPosInto(
+    p: StarfieldParticle,
+    viewW: number,
+    viewH: number,
+    out: Vec2,
+  ): void {
+    const invW = viewW > 0 ? 1 / viewW : 0;
+    const invH = viewH > 0 ? 1 / viewH : 0;
+    out.x = mod1(p.nx - this.offsetX * p.parallax * invW) * viewW;
+    out.y = mod1(p.ny - this.offsetY * p.parallax * invH) * viewH;
+  }
+
   public getParticleScreenPos(
     p: StarfieldParticle,
     screenW: number,
     screenH: number,
-  ): { x: number; y: number } {
-    const invW = screenW > 0 ? 1 / screenW : 0;
-    const invH = screenH > 0 ? 1 / screenH : 0;
-    return {
-      x: mod1(p.nx - this.offsetX * p.parallax * invW) * screenW,
-      y: mod1(p.ny - this.offsetY * p.parallax * invH) * screenH,
-    };
+  ): Vec2 {
+    const out: Vec2 = { x: 0, y: 0 };
+    this.getParticleScreenPosInto(p, screenW, screenH, out);
+    return out;
   }
 }
