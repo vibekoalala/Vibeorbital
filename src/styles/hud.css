@@ -874,16 +874,37 @@ body.has-touch-controls .ability-bar {
   }
 
   .dock-panel {
-    bottom: calc(56px + var(--safe-bottom));
-    min-width: min(260px, calc(100vw - 24px));
-    max-width: calc(100vw - 24px);
-    padding: 8px 12px;
-    gap: 4px;
+    top: calc(8px + var(--safe-top));
+    bottom: auto;
+    min-width: 0;
+    max-width: min(240px, calc(100vw - 24px));
+    padding: 5px 10px;
+    gap: 2px;
+    border-radius: 9px;
+  }
+
+  .dock-header {
+    font-size: 11px;
+    gap: 5px;
+  }
+
+  .dock-metrics {
+    font-size: 10px;
+    gap: 8px;
+  }
+
+  .dock-tip {
+    font-size: 10px;
   }
 
   .dock-action-btn {
     min-height: 36px;
     padding: 6px 14px;
+  }
+
+  body.has-touch-controls .dock-tip,
+  body.has-touch-controls .dock-action-btn {
+    display: none;
   }
 
   .boss-banner {

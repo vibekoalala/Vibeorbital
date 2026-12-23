@@ -225,7 +225,7 @@ body.in-home-screen .touch-controls-layer {
 .touch-btn-dock {
   position: fixed;
   left: 50%;
-  bottom: max(22px, env(safe-area-inset-bottom));
+  bottom: calc(52px + var(--safe-bottom));
   transform: translateX(-50%);
   min-width: 112px;
   min-height: 48px;
@@ -361,8 +361,8 @@ body.in-home-screen .touch-controls-layer {
   }
 
   .touch-btn-dock {
-    bottom: max(12px, env(safe-area-inset-bottom));
-    min-height: 48px;
+    bottom: calc(52px + var(--safe-bottom));
+    min-height: 44px;
   }
 
   .touch-zoom-cluster {
