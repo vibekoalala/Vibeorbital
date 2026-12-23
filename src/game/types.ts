@@ -393,6 +393,9 @@ export interface Enemy {
   alertRadius: number;
   evadeBodyId: string | null;
   evadeSide: number;
+  aiSteerX?: number;
+  aiSteerY?: number;
+  aiTick?: number;
   isEvading: boolean;
   dodgeCooldown?: number;
   dodgeTimer?: number;

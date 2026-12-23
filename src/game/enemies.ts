@@ -245,6 +245,22 @@ export function stepEnemies(
       targetY = anchor.position.y + Math.sin(e.orbitAngle) * safeR;
       targetVx = anchor.velocity.x - Math.sin(e.orbitAngle) * circV * e.orbitSpin;
       targetVy = anchor.velocity.y + Math.cos(e.orbitAngle) * circV * e.orbitSpin;
+
+      // Fast-path: distant unalerted guardians stay locked on their circular anchor orbit
+      // without running expensive N-body gravity, avoidance, or boid separation checks.
+      if (distToPlayer > 2_500) {
+        e.position.x = targetX;
+        e.position.y = targetY;
+        e.velocity.x = targetVx;
+        e.velocity.y = targetVy;
+        const rvx = targetVx - anchor.velocity.x;
+        const rvy = targetVy - anchor.velocity.y;
+        if (rvx * rvx + rvy * rvy > 1e-4) {
+          e.angle = Math.atan2(rvy, rvx);
+        }
+        e.isEvading = false;
+        continue;
+      }
     } else if (!player.dockedStationId && e.alerted) {
       targetX = player.position.x;
       targetY = player.position.y;
@@ -265,97 +281,126 @@ export function stepEnemies(
       desiredDirY = dyT / distT;
     }
 
-    // Layer A: Line-of-sight tangent detour around blocking celestial bodies.
-    const detour = !isIdleGuardian
-      ? computeLosDetourDirection(e, desiredDirX, desiredDirY, distT, bodies)
-      : { active: false, dirX: desiredDirX, dirY: desiredDirY, blockingBody: null };
+    // Recompute expensive steering, LOS detour, CPA avoidance, dodge, and boid separation
+    // at 30 Hz (every 4th substep), staggered across enemies; always compute on first tick.
+    const shouldRecomputeAi = e.aiTick === undefined || e.aiTick <= 0;
+    let totalSteerX: number;
+    let totalSteerY: number;
+    let detourActive = false;
+    let detourDirX = desiredDirX;
+    let detourDirY = desiredDirY;
+    let strongestThreat = 0;
+    let avoidAccX = 0;
+    let avoidAccY = 0;
 
-    // Compute desired velocity toward target (or detour tangent direction).
-    let desiredVx = targetVx;
-    let desiredVy = targetVy;
-    if (distT > 1e-3) {
-      if (detour.active && detour.blockingBody) {
-        // Keep brisk maneuvering speed when swinging around a planet or star.
-        const detourSpeed = Math.max(effMaxRelSpeed * 0.92, 120);
-        desiredVx =
-          detour.blockingBody.velocity.x * 0.55 + targetVx * 0.45 + detour.dirX * detourSpeed;
-        desiredVy =
-          detour.blockingBody.velocity.y * 0.55 + targetVy * 0.45 + detour.dirY * detourSpeed;
-      } else if (desiredStandOff > 0 && distT < desiredStandOff * 1.25) {
-        const tangSign = (i & 1) === 0 ? 1 : -1;
-        if (e.type === 'swarmer' || e.type === 'interceptor') {
-          e.strafePhase = (e.strafePhase ?? 0) + dt * (e.type === 'swarmer' ? 2.4 : 1.7);
-          const weave = Math.sin(e.strafePhase);
-          const radialErr =
-            distT < desiredStandOff * 0.7
-              ? clamp((distT - desiredStandOff) / 45, -1.25, 0)
-              : clamp((distT - desiredStandOff) / 80, -1, 1) + weave * 0.25;
-          const tangWeight = (distT < desiredStandOff * 0.7 ? 0.55 : 0.85 + weave * 0.15) * tangSign;
-          const speed = effMaxRelSpeed * 0.82;
-          desiredVx = targetVx + (-desiredDirY * tangWeight + desiredDirX * radialErr * 0.65) * speed;
-          desiredVy = targetVy + (desiredDirX * tangWeight + desiredDirY * radialErr * 0.65) * speed;
+    if (shouldRecomputeAi) {
+      // Stagger initial tick so enemies don't all recompute on the same substep.
+      e.aiTick = e.aiTick === undefined ? (i & 3) + 1 : 3;
+
+      // Layer A: Line-of-sight tangent detour around blocking celestial bodies.
+      const detour = !isIdleGuardian
+        ? computeLosDetourDirection(e, desiredDirX, desiredDirY, distT, bodies)
+        : { active: false, dirX: desiredDirX, dirY: desiredDirY, blockingBody: null };
+      detourActive = detour.active;
+      detourDirX = detour.dirX;
+      detourDirY = detour.dirY;
+
+      // Compute desired velocity toward target (or detour tangent direction).
+      let desiredVx = targetVx;
+      let desiredVy = targetVy;
+      if (distT > 1e-3) {
+        if (detour.active && detour.blockingBody) {
+          // Keep brisk maneuvering speed when swinging around a planet or star.
+          const detourSpeed = Math.max(effMaxRelSpeed * 0.92, 120);
+          desiredVx =
+            detour.blockingBody.velocity.x * 0.55 + targetVx * 0.45 + detour.dirX * detourSpeed;
+          desiredVy =
+            detour.blockingBody.velocity.y * 0.55 + targetVy * 0.45 + detour.dirY * detourSpeed;
+        } else if (desiredStandOff > 0 && distT < desiredStandOff * 1.25) {
+          const tangSign = (i & 1) === 0 ? 1 : -1;
+          if (e.type === 'swarmer' || e.type === 'interceptor') {
+            e.strafePhase = (e.strafePhase ?? 0) + dt * (e.type === 'swarmer' ? 2.4 : 1.7);
+            const weave = Math.sin(e.strafePhase);
+            const radialErr =
+              distT < desiredStandOff * 0.7
+                ? clamp((distT - desiredStandOff) / 45, -1.25, 0)
+                : clamp((distT - desiredStandOff) / 80, -1, 1) + weave * 0.25;
+            const tangWeight = (distT < desiredStandOff * 0.7 ? 0.55 : 0.85 + weave * 0.15) * tangSign;
+            const speed = effMaxRelSpeed * 0.82;
+            desiredVx = targetVx + (-desiredDirY * tangWeight + desiredDirX * radialErr * 0.65) * speed;
+            desiredVy = targetVy + (desiredDirX * tangWeight + desiredDirY * radialErr * 0.65) * speed;
+          } else {
+            const radialErr = clamp((distT - desiredStandOff) / 80, -1, 1);
+            const speed = effMaxRelSpeed * 0.7;
+            desiredVx = targetVx + (-desiredDirY * tangSign * 0.8 + desiredDirX * radialErr * 0.5) * speed;
+            desiredVy = targetVy + (desiredDirX * tangSign * 0.8 + desiredDirY * radialErr * 0.5) * speed;
+          }
         } else {
-          const radialErr = clamp((distT - desiredStandOff) / 80, -1, 1);
-          const speed = effMaxRelSpeed * 0.7;
-          desiredVx = targetVx + (-desiredDirY * tangSign * 0.8 + desiredDirX * radialErr * 0.5) * speed;
-          desiredVy = targetVy + (desiredDirX * tangSign * 0.8 + desiredDirY * radialErr * 0.5) * speed;
+          const approachFactor = Math.min(1, distT / 140);
+          desiredVx = targetVx + desiredDirX * effMaxRelSpeed * approachFactor;
+          desiredVy = targetVy + desiredDirY * effMaxRelSpeed * approachFactor;
         }
-      } else {
-        const approachFactor = Math.min(1, distT / 140);
-        desiredVx = targetVx + desiredDirX * effMaxRelSpeed * approachFactor;
-        desiredVy = targetVy + desiredDirY * effMaxRelSpeed * approachFactor;
       }
+
+      // PD steering thrust (base combat maneuvering clamped by ship class thrust).
+      const pdGain = isIdleGuardian
+        ? ENEMY_BALANCE.navigation.idlePdGain
+        : ENEMY_BALANCE.navigation.combatPdGain;
+      let steerX = (desiredVx - e.velocity.x) * pdGain;
+      let steerY = (desiredVy - e.velocity.y) * pdGain;
+      const steerMag = Math.hypot(steerX, steerY);
+      if (steerMag > effThrust) {
+        const s = effThrust / steerMag;
+        steerX *= s;
+        steerY *= s;
+      }
+
+      // Layer B & C: Predictive CPA evasion + hard clearance + gravity-well autopilot.
+      const avoidance = computeBodyAvoidanceAccel(
+        e,
+        bodies,
+        physics,
+        effThrust,
+        physDt,
+        isIdleGuardian,
+        anchor ? anchor.id : null,
+      );
+      strongestThreat = avoidance.strongestThreat;
+      avoidAccX = avoidance.accX;
+      avoidAccY = avoidance.accY;
+
+      // Update anti-oscillation evasion memory.
+      if (avoidance.closestThreatBodyId) {
+        e.evadeBodyId = avoidance.closestThreatBodyId;
+        e.evadeSide = avoidance.closestThreatSide;
+      } else if (!detour.active) {
+        e.evadeBodyId = null;
+      }
+      e.isEvading = avoidance.strongestThreat > 0.25 || detour.active;
+
+      // Moderate projectile dodging for small agile enemies (swarmer & interceptor).
+      if (!isIdleGuardian && !e.isEvading && e.alerted) {
+        const dodge = computeProjectileDodge(e, state.projectiles, effThrust, dt, rng);
+        steerX += dodge.x;
+        steerY += dodge.y;
+      }
+
+      // Combine base steering with avoidance burn (preserve tangential detour when bypassing).
+      const chaseWeight = detour.active
+        ? 1.0
+        : avoidance.strongestThreat > 0.6
+          ? clamp(1.3 - avoidance.strongestThreat, 0.25, 1)
+          : 1.0;
+      const sep = computeBoidSeparation(e, i, enemies, initialCount);
+      totalSteerX = steerX * chaseWeight + avoidance.accX + sep.x;
+      totalSteerY = steerY * chaseWeight + avoidance.accY + sep.y;
+      e.aiSteerX = totalSteerX;
+      e.aiSteerY = totalSteerY;
+    } else {
+      e.aiTick = (e.aiTick ?? 0) - 1;
+      totalSteerX = e.aiSteerX ?? 0;
+      totalSteerY = e.aiSteerY ?? 0;
     }
-
-    // PD steering thrust (base combat maneuvering clamped by ship class thrust).
-    const pdGain = isIdleGuardian
-      ? ENEMY_BALANCE.navigation.idlePdGain
-      : ENEMY_BALANCE.navigation.combatPdGain;
-    let steerX = (desiredVx - e.velocity.x) * pdGain;
-    let steerY = (desiredVy - e.velocity.y) * pdGain;
-    const steerMag = Math.hypot(steerX, steerY);
-    if (steerMag > effThrust) {
-      const s = effThrust / steerMag;
-      steerX *= s;
-      steerY *= s;
-    }
-
-    // Layer B & C: Predictive CPA evasion + hard clearance + gravity-well autopilot.
-    const avoidance = computeBodyAvoidanceAccel(
-      e,
-      bodies,
-      physics,
-      effThrust,
-      physDt,
-      isIdleGuardian,
-      anchor ? anchor.id : null,
-    );
-
-    // Update anti-oscillation evasion memory.
-    if (avoidance.closestThreatBodyId) {
-      e.evadeBodyId = avoidance.closestThreatBodyId;
-      e.evadeSide = avoidance.closestThreatSide;
-    } else if (!detour.active) {
-      e.evadeBodyId = null;
-    }
-    e.isEvading = avoidance.strongestThreat > 0.25 || detour.active;
-
-    // Moderate projectile dodging for small agile enemies (swarmer & interceptor).
-    if (!isIdleGuardian && !e.isEvading && e.alerted) {
-      const dodge = computeProjectileDodge(e, state.projectiles, effThrust, dt, rng);
-      steerX += dodge.x;
-      steerY += dodge.y;
-    }
-
-    // Combine base steering with avoidance burn (preserve tangential detour when bypassing).
-    const chaseWeight = detour.active
-      ? 1.0
-      : avoidance.strongestThreat > 0.6
-        ? clamp(1.3 - avoidance.strongestThreat, 0.25, 1)
-        : 1.0;
-    const sep = computeBoidSeparation(e, i, enemies, initialCount);
-    const totalSteerX = steerX * chaseWeight + avoidance.accX + sep.x;
-    const totalSteerY = steerY * chaseWeight + avoidance.accY + sep.y;
 
     // Integrate under N-body gravity + AI steering + emergency autopilot thrust.
     computeGravitationalAccelerationInto(
@@ -372,12 +417,12 @@ export function stepEnemies(
 
     // Orient nose: show active evasion turn when dodging an obstacle, else aim at player or velocity.
     if (
-      avoidance.strongestThreat > 0.5 &&
-      avoidance.accX * avoidance.accX + avoidance.accY * avoidance.accY > 25
+      strongestThreat > 0.5 &&
+      avoidAccX * avoidAccX + avoidAccY * avoidAccY > 25
     ) {
-      e.angle = Math.atan2(avoidance.accY, avoidance.accX);
-    } else if (detour.active) {
-      e.angle = Math.atan2(detour.dirY, detour.dirX);
+      e.angle = Math.atan2(avoidAccY, avoidAccX);
+    } else if (detourActive) {
+      e.angle = Math.atan2(detourDirY, detourDirX);
     } else if (!player.dockedStationId && e.alerted && distToPlayer < 900) {
       e.angle = Math.atan2(toPy, toPx);
     } else {

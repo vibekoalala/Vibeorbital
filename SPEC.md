@@ -128,7 +128,7 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
   - `shielded` — résistance renforcée ;
   - `splitter` — se fragmente en menaces secondaires à la destruction.
 - **Niveau de menace (`threatLevel`) & Événements galactiques (`nextEventTimer`, `solarStormTimer`)** : la pression ennemie escalade au fil des vagues et du temps, ponctuée d'événements galactiques aléatoires (tels que les tempêtes solaires).
-- **IA d'évitement d'astres à 3 couches** (ligne de visée tangentielle, évitement prédictif CPA, autopilote anti-puits gravitationnel) et séparation boid.
+  - **IA d'évitement d'astres à 3 couches** (ligne de visée tangentielle, évitement prédictif CPA, autopilote anti-puits gravitationnel) et séparation boid, recalculée à **30 Hz** (1 sous-pas sur 4, échelonné par ennemi via `aiTick`/`aiSteerX`/`aiSteerY`) tandis que la gravité et l'intégration restent à 120 Hz. Les gardiens non alertés éloignés (`> 2 500 u`) suivent un chemin rapide $O(1)$ sur leur orbite circulaire sans gravité N-corps ni évitement.
 
 ### 5.3 Extraction volontaire en station
 - Depuis une station arrimée, le joueur dispose d'un bouton dédié **Extraction** (`.shop-extract-btn`) déverrouillé dès la **vague 5** ou après **1 boss vaincu** (`bossKills >= 1`).

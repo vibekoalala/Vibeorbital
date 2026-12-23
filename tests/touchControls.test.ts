@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InputController } from '../src/app/inputController.ts';
+import { stepEnemies } from '../src/game/enemies.ts';
+import { createEnemy } from '../src/game/enemyFactory.ts';
 import { stepPlayerShip } from '../src/game/ship.ts';
 import { normalizeMemoryUsedMb, PerfMonitor } from '../src/perf/perfMonitor.ts';
 import { createStepContext } from '../src/core/context.ts';
-import { createTestState } from './helpers/fixtures.ts';
+import { createTestBody, createTestState } from './helpers/fixtures.ts';
 
 function createFakeWindow(): Window {
   const listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
@@ -145,4 +147,58 @@ test('stepPlayerShip applies absolute world-space thrust and aimAngle when provi
   assert.ok(player.velocity.x > 0, `Expected positive X velocity, got ${player.velocity.x}`);
   assert.ok(Math.abs(player.velocity.y) < 1e-6, `Expected ~0 Y velocity, got ${player.velocity.y}`);
   assert.ok(Math.abs(player.angle - (-Math.PI / 4)) < 1e-6);
+});
+
+test('stepEnemies uses O(1) orbital fast-path for distant unalerted guardians', () => {
+  const state = createTestState();
+  state.player.position = { x: 0, y: 0 };
+
+  const anchor = createTestBody({
+    id: 'sun-far',
+    type: 'sun',
+    mass: 100_000,
+    radius: 60,
+    position: { x: 5_000, y: 0 },
+    velocity: { x: 0, y: 0 },
+  });
+  const guardian = createEnemy('en-far', 'interceptor', 'guardian', 5_200, 0, 0, 0);
+  guardian.anchorBodyId = anchor.id;
+  guardian.orbitRadius = 200;
+  guardian.orbitAngle = 0;
+  guardian.orbitSpin = 1;
+  guardian.alerted = false;
+  state.enemies.push(guardian);
+
+  const ctx = createStepContext({ G: 1, softening: 1 });
+  stepEnemies(state, [anchor], 1 / 60, 1 / 60, ctx);
+
+  assert.ok(guardian.orbitAngle > 0, 'Expected orbitAngle to advance');
+  const distFromAnchor = Math.hypot(
+    guardian.position.x - anchor.position.x,
+    guardian.position.y - anchor.position.y,
+  );
+  assert.ok(Math.abs(distFromAnchor - 200) < 1e-3, `Expected exact orbit radius 200, got ${distFromAnchor}`);
+  assert.equal(guardian.aiTick, undefined, 'Fast-path guardian should skip full AI cache');
+});
+
+test('stepEnemies computes AI steering on first tick and reuses cache on intermediate substeps', () => {
+  const state = createTestState();
+  state.player.position = { x: 0, y: 0 };
+
+  const enemy = createEnemy('en-near', 'interceptor', 'pursuer', 250, 0, 0, 0);
+  enemy.alerted = true;
+  state.enemies.push(enemy);
+
+  const ctx = createStepContext({ G: 1, softening: 1 });
+  stepEnemies(state, [], 1 / 120, 1 / 120, ctx);
+
+  assert.ok(typeof enemy.aiTick === 'number' && enemy.aiTick > 0, 'Expected aiTick to be initialized');
+  assert.ok(typeof enemy.aiSteerX === 'number' && enemy.aiSteerX < 0, 'Expected steering toward player (-X)');
+  const cachedX = enemy.aiSteerX;
+  const tickBefore = enemy.aiTick;
+
+  // On next substep, enemy should decrement aiTick and reuse cached steering
+  stepEnemies(state, [], 1 / 120, 1 / 120, ctx);
+  assert.equal(enemy.aiTick, tickBefore - 1);
+  assert.equal(enemy.aiSteerX, cachedX);
 });
