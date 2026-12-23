@@ -385,7 +385,7 @@ test('computeSingularityVortexDps and vortex pull scale strongly toward the cent
   assert.ok(midDps > edgeDps, 'Mid-range DPS should exceed outer edge DPS');
   assert.ok(centerDps > midDps * 2, 'Center DPS should be much higher than mid-range DPS');
 
-  const innerEnemy = createEnemy('e-inner', 'dreadnought', 'pursuer', 120, 0, 120, 0);
+  const innerEnemy = createEnemy('e-inner', 'dreadnought', 'pursuer', 125, 0, 120, 0);
   innerEnemy.hp = 100;
   innerEnemy.maxHp = 100;
   const outerEnemy = createEnemy('e-outer', 'dreadnought', 'pursuer', 240, 0, 120, 0);
@@ -407,6 +407,23 @@ test('computeSingularityVortexDps and vortex pull scale strongly toward the cent
   const state = createTestState({
     projectiles: [orb],
     enemies: [innerEnemy, outerEnemy],
+    asteroids: [
+      {
+        id: 'ast-vortex',
+        position: { x: 160, y: 0 },
+        prevPosition: { x: 160, y: 0 },
+        velocity: { x: 0, y: 0 },
+        radius: 10,
+        hp: 30,
+        maxHp: 30,
+        rotation: 0,
+        rotSpeed: 0,
+        vertices: [1, 1, 1, 1, 1, 1, 1],
+        rich: true,
+        debrisValue: 20,
+        color: 0x4ea8de,
+      },
+    ],
   });
   const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, []);
 
@@ -418,6 +435,15 @@ test('computeSingularityVortexDps and vortex pull scale strongly toward the cent
   assert.ok(
     innerEnemy.velocity.x < outerEnemy.velocity.x,
     'Inner enemy should experience stronger inward pull & velocity capture than outer enemy',
+  );
+
+  // Asteroid is pulled toward the singularity center, takes continuous damage, and does not spam hit VFX
+  assert.ok(state.asteroids[0].velocity.x < 0, 'Vortex should pull asteroid toward orb');
+  assert.ok(state.asteroids[0].hp < 30, 'Vortex should damage asteroid continuously');
+  assert.equal(
+    ctx.effects.filter((fx) => fx.kind === 'hit').length,
+    0,
+    'Continuous vortex damage on asteroids should not spam hit ring VFX',
   );
 });
 

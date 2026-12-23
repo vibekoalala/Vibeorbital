@@ -162,21 +162,24 @@ export function damageAsteroid(
   damage: number,
   effects: VisualEffectEvent[],
   sound: AudioSink,
+  emitHitEffect = true,
 ): boolean {
   if (asteroid.hp <= 0) return false;
   asteroid.hp -= damage;
 
   if (asteroid.hp > 0) {
-    effects.push({
-      kind: 'hit',
-      x: asteroid.position.x,
-      y: asteroid.position.y,
-      radius: 2.5,
-      maxRadius: asteroid.radius * 1.3 + 5,
-      color: asteroid.rich ? 0x72efdd : 0xd0d7e2,
-      secondaryColor: 0xffffff,
-      duration: 0.18,
-    });
+    if (emitHitEffect) {
+      effects.push({
+        kind: 'hit',
+        x: asteroid.position.x,
+        y: asteroid.position.y,
+        radius: 2.5,
+        maxRadius: asteroid.radius * 1.3 + 5,
+        color: asteroid.rich ? 0x72efdd : 0xd0d7e2,
+        secondaryColor: 0xffffff,
+        duration: 0.18,
+      });
+    }
     return false;
   }
 

@@ -388,10 +388,24 @@ function applySingularityVortex(
     const dSq = dx * dx + dy * dy;
     if (dSq < pullRSq) {
       const d = Math.sqrt(dSq);
+      const prox = clamp(1 - d / p.vortexPullRadius, 0, 1);
+
+      const damp = Math.min(1, vortexCfg.enemyVelocityDamping * (0.25 + 0.75 * prox) * physDt);
+      a.velocity.x += (p.velocity.x - a.velocity.x) * damp;
+      a.velocity.y += (p.velocity.y - a.velocity.y) * damp;
+
+      if (dSq > vortexCfg.minPullDistSq) {
+        const pullFactor =
+          vortexCfg.enemyPullEdgeRatio + (1 - vortexCfg.enemyPullEdgeRatio) * prox * prox;
+        const f = vortexCfg.asteroidPullForce * pullFactor;
+        a.velocity.x += (dx / d) * f * physDt;
+        a.velocity.y += (dy / d) * f * physDt;
+      }
+
       const dps =
         computeSingularityVortexDps(p.damage, d, p.vortexPullRadius) * vortexCfg.asteroidDamageMul;
       if (dps > 0) {
-        damageAsteroid(state, a, dps * physDt, ctx.effects, ctx.audio);
+        damageAsteroid(state, a, dps * physDt, ctx.effects, ctx.audio, false);
       }
     }
   }

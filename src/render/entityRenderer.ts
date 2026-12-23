@@ -165,7 +165,7 @@ export class EntityRenderer {
     this.drawStellarScanZone(g, gameState, bodies, zoom, animTime, renderAlpha);
     this.drawWormholes(g, gameState, bounds, zoom, renderAlpha);
     this.drawStations(g, gameState, activeDockStation, bounds, zoom, animTime, renderAlpha);
-    this.drawAsteroids(g, gameState, bounds, zoom, renderAlpha);
+    this.drawAsteroids(g, bodies, gameState, bounds, zoom, renderAlpha);
     this.drawPowerUps(g, gameState, bounds, zoom, animTime, renderAlpha);
     this.drawDebris(g, gameState, bounds, zoom, renderAlpha);
     this.drawProjectiles(g, gameState, zoom, animTime, renderAlpha);
@@ -372,6 +372,7 @@ export class EntityRenderer {
 
   private drawAsteroids(
     g: Graphics,
+    bodies: readonly CelestialBody[],
     game: GameState,
     bounds: ViewportBounds,
     zoom: number,
@@ -388,6 +389,27 @@ export class EntityRenderer {
       }
 
       const r = Math.max(a.radius, 3.5 / zoom);
+      const spag = computeSpaghettification(
+        x,
+        y,
+        bodies,
+        game.projectiles,
+        alpha,
+        this.spagScratch,
+        true,
+      );
+
+      if (spag.strength > 0.2) {
+        const pullLen = r * (1.2 + spag.strength * 2.5);
+        g.moveTo(x, y)
+          .lineTo(x + spag.dirX * pullLen, y + spag.dirY * pullLen)
+          .stroke({
+            width: Math.max(strokeW * 1.1, r * 0.24 * (1 - spag.strength * 0.45)),
+            color: a.rich ? 0x72efdd : 0xffc875,
+            alpha: 0.42 * spag.strength,
+          });
+      }
+
       const verts = a.vertices;
       const n = verts.length;
 
@@ -395,8 +417,14 @@ export class EntityRenderer {
         for (let k = 0; k < n; k++) {
           const ang = a.rotation + (k * Math.PI * 2) / n;
           const vr = r * verts[k];
-          const px = x + Math.cos(ang) * vr;
-          const py = y + Math.sin(ang) * vr;
+          applySpaghettificationOffset(
+            Math.cos(ang) * vr,
+            Math.sin(ang) * vr,
+            spag,
+            spagOffsetScratch,
+          );
+          const px = x + spagOffsetScratch.x;
+          const py = y + spagOffsetScratch.y;
           if (k === 0) g.moveTo(px, py);
           else g.lineTo(px, py);
         }
@@ -420,15 +448,23 @@ export class EntityRenderer {
         const a2 = a.rotation + (Math.floor(n / 4) * Math.PI * 2) / n;
         const a3 = a.rotation + (Math.floor((n * 3) / 4) * Math.PI * 2) / n;
 
-        g.moveTo(x + Math.cos(a0) * r * 0.65, y + Math.sin(a0) * r * 0.65)
-          .lineTo(x + Math.cos(a1) * r * 0.62, y + Math.sin(a1) * r * 0.62)
+        applySpaghettificationOffset(Math.cos(a0) * r * 0.65, Math.sin(a0) * r * 0.65, spag, spagOffsetScratch);
+        const v0x = x + spagOffsetScratch.x;
+        const v0y = y + spagOffsetScratch.y;
+        applySpaghettificationOffset(Math.cos(a1) * r * 0.62, Math.sin(a1) * r * 0.62, spag, spagOffsetScratch);
+        g.moveTo(v0x, v0y)
+          .lineTo(x + spagOffsetScratch.x, y + spagOffsetScratch.y)
           .stroke({ width: strokeW * 1.1, color: 0x64dfdf, alpha: 0.88 });
 
-        g.moveTo(x + Math.cos(a2) * r * 0.55, y + Math.sin(a2) * r * 0.55)
-          .lineTo(x + Math.cos(a3) * r * 0.55, y + Math.sin(a3) * r * 0.55)
+        applySpaghettificationOffset(Math.cos(a2) * r * 0.55, Math.sin(a2) * r * 0.55, spag, spagOffsetScratch);
+        const v2x = x + spagOffsetScratch.x;
+        const v2y = y + spagOffsetScratch.y;
+        applySpaghettificationOffset(Math.cos(a3) * r * 0.55, Math.sin(a3) * r * 0.55, spag, spagOffsetScratch);
+        g.moveTo(v2x, v2y)
+          .lineTo(x + spagOffsetScratch.x, y + spagOffsetScratch.y)
           .stroke({ width: strokeW * 0.95, color: 0xffd166, alpha: 0.85 });
 
-        g.circle(x, y, r * 0.18).fill({ color: 0x80ffdb, alpha: 0.85 });
+        g.circle(x, y, r * 0.18 * spag.squeeze).fill({ color: 0x80ffdb, alpha: 0.85 });
       }
 
       if (a.hp < a.maxHp && zoom > 0.14) {

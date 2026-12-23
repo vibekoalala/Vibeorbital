@@ -266,6 +266,8 @@ export const WEAPON_BALANCE = {
     damageFalloffExponent: 2.0,
     /** Multiplicateur des dégâts continus du vortex appliqués aux astéroïdes (sans unité). */
     asteroidDamageMul: 0.7,
+    /** Accélération d'attraction maximale au centre exercée sur les astéroïdes (u/s²). */
+    asteroidPullForce: 1050,
     /** Accélération d'attraction exercée sur les débris (u/s²). */
     debrisPullForce: 680,
     /** Accélération d'attraction exercée sur les projectiles ennemis (u/s²). */
