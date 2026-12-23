@@ -651,25 +651,34 @@
   }
 
   .contracts-layout {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
     overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
   }
 
   .contracts-scroll-col {
+    flex: 0 0 auto;
+    min-height: auto;
     overflow-y: visible;
+    padding-right: 0;
   }
 
   .shop-galaxy-col {
-    order: -1;
-    justify-self: center;
+    order: 0;
+    flex: 0 0 auto;
+    align-self: center;
     width: 100%;
     max-width: 280px;
   }
 
   .shop-galaxy-canvas {
-    max-width: 100%;
-    width: min(210px, 56vw);
-    height: auto;
+    width: min(200px, 52vw);
+    height: min(200px, 52vw);
+    aspect-ratio: 1 / 1;
   }
 
   .shop-grid {
