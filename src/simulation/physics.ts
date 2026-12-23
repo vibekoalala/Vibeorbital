@@ -30,28 +30,20 @@ function ensureCapacity(count: number): void {
 }
 
 /**
- * Calcule les accélérations gravitationnelles pour chaque astre (N-corps).
+ * Accumulates pairwise Newtonian gravitational accelerations across `n` bodies
+ * using pre-allocated SoA buffers. Expects `accX` and `accY` to be initialized
+ * (typically zeroed) for indices `[0, n)` prior to invocation.
  */
-export function computeAccelerations(
-  bodies: CelestialBody[],
-  config: PhysicsConfig,
+export function accumulatePairwiseAccelerations(
+  n: number,
+  posX: Float64Array,
+  posY: Float64Array,
+  massArr: Float64Array,
+  accX: Float64Array,
+  accY: Float64Array,
+  G: number,
+  softeningSq: number,
 ): void {
-  const n = bodies.length;
-  if (n === 0) return;
-
-  ensureCapacity(n);
-  const { G, softening } = config;
-  const softeningSq = softening * softening;
-
-  for (let i = 0; i < n; i++) {
-    const b = bodies[i];
-    posX[i] = b.position.x;
-    posY[i] = b.position.y;
-    massArr[i] = b.mass;
-    accX[i] = 0;
-    accY[i] = 0;
-  }
-
   for (let i = 0; i < n; i++) {
     const xi = posX[i];
     const yi = posY[i];
@@ -78,6 +70,32 @@ export function computeAccelerations(
     accX[i] = axi;
     accY[i] = ayi;
   }
+}
+
+/**
+ * Calcule les accélérations gravitationnelles pour chaque astre (N-corps).
+ */
+export function computeAccelerations(
+  bodies: CelestialBody[],
+  config: PhysicsConfig,
+): void {
+  const n = bodies.length;
+  if (n === 0) return;
+
+  ensureCapacity(n);
+  const { G, softening } = config;
+  const softeningSq = softening * softening;
+
+  for (let i = 0; i < n; i++) {
+    const b = bodies[i];
+    posX[i] = b.position.x;
+    posY[i] = b.position.y;
+    massArr[i] = b.mass;
+    accX[i] = 0;
+    accY[i] = 0;
+  }
+
+  accumulatePairwiseAccelerations(n, posX, posY, massArr, accX, accY, G, softeningSq);
 
   for (let i = 0; i < n; i++) {
     const b = bodies[i];
@@ -133,32 +151,7 @@ export function stepVelocityVerlet(
   }
 
   // Recompute a(t + dt) directly in SoA buffers.
-  for (let i = 0; i < n; i++) {
-    const xi = posX[i];
-    const yi = posY[i];
-    const mi = massArr[i];
-    let axi = accX[i];
-    let ayi = accY[i];
-
-    for (let j = i + 1; j < n; j++) {
-      const dx = posX[j] - xi;
-      const dy = posY[j] - yi;
-      const distSq = dx * dx + dy * dy + softeningSq;
-      const invDist3 = 1 / (distSq * Math.sqrt(distSq));
-
-      const factorI = G * massArr[j] * invDist3;
-      const factorJ = G * mi * invDist3;
-
-      axi += dx * factorI;
-      ayi += dy * factorI;
-
-      accX[j] -= dx * factorJ;
-      accY[j] -= dy * factorJ;
-    }
-
-    accX[i] = axi;
-    accY[i] = ayi;
-  }
+  accumulatePairwiseAccelerations(n, posX, posY, massArr, accX, accY, G, softeningSq);
 
   // Update accelerations and velocities.
   for (let i = 0; i < n; i++) {

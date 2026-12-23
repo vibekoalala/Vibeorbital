@@ -194,7 +194,7 @@ export function stepGameWorld(
   state: GameState,
   controls: PlayerControlsState,
   bodies: CelestialBody[],
-  destroyedBodyIds: Set<string>,
+  destroyedBodyIds: ReadonlySet<string>,
   dt: number,
   physDt: number,
   physics: PhysicsConfig,

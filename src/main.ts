@@ -762,7 +762,7 @@ async function main(): Promise<void> {
       while (accumulator >= FIXED_DT && substeps < MAX_SUBSTEPS_PER_FRAME) {
         stepVelocityVerlet(bodies, physDt, physicsConfig);
 
-        const colResult = resolveCollisionsAndEscapes(bodies, physicsConfig, null);
+        const colResult = resolveCollisionsAndEscapes(bodies, physicsConfig);
 
         if (colResult.supernovasCount > 0 && !inHomeScreen) {
           for (let i = 0; i < colResult.effects.length; i++) {

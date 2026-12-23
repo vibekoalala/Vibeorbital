@@ -104,8 +104,8 @@ export class SceneRenderer {
 
   public syncBodies(
     bodies: CelestialBody[],
-    destroyedIds?: Set<string>,
-    radiusChangedIds?: Set<string>,
+    destroyedIds?: ReadonlySet<string>,
+    radiusChangedIds?: ReadonlySet<string>,
   ): void {
     if (destroyedIds && destroyedIds.size > 0) {
       for (const id of destroyedIds) {
@@ -143,7 +143,7 @@ export class SceneRenderer {
     }
   }
 
-  public addEffects(events: VisualEffectEvent[]): void {
+  public addEffects(events: readonly VisualEffectEvent[]): void {
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       const sparks: Array<{ angle: number; speed: number; size: number }> = [];

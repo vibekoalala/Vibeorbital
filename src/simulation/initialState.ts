@@ -62,28 +62,47 @@ const STAR_PREFIXES = [
 
 const STAR_SUFFIXES = [
   'ria', 'ga', 'ra', 'us', 'ion', 'ax', 'is', 'on', 'ar', 'el',
-  'th', 'os', 'en', 'or', 'um', 'is', 'ya', 'ne', 'sa', 'ti',
+  'th', 'os', 'en', 'or', 'um', 'ya', 'ne', 'sa', 'ti',
 ];
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
 const MOON_LETTERS = ['a', 'b', 'c', 'd'];
 
-let nextIdCounter = 1;
-let systemCounter = 1;
+interface IdAllocator {
+  nextId: (prefix: string) => string;
+  nextStarName: () => string;
+}
 
-function nextId(prefix: string): string {
-  return `${prefix}-${nextIdCounter++}`;
+function formatStarName(idx: number): string {
+  const prefix = STAR_PREFIXES[idx % STAR_PREFIXES.length];
+  const suffix =
+    STAR_SUFFIXES[Math.floor(idx / STAR_PREFIXES.length + idx * 3) % STAR_SUFFIXES.length];
+  return `${prefix}${suffix}-${10 + (idx % 89)}`;
+}
+
+function createIdAllocator(
+  startId = 1,
+  startSystem = 1,
+  usedNames?: ReadonlySet<string>,
+): IdAllocator {
+  let idCounter = startId;
+  let systemCounter = startSystem;
+  return {
+    nextId: (prefix: string) => `${prefix}-${idCounter++}`,
+    nextStarName: () => {
+      for (let guard = 0; guard < 500; guard++) {
+        const candidate = formatStarName(systemCounter++);
+        if (!usedNames || !usedNames.has(candidate)) {
+          return candidate;
+        }
+      }
+      return formatStarName(systemCounter++);
+    },
+  };
 }
 
 function randInt(min: number, max: number, rng: () => number): number {
   return Math.floor(randRange(min, max + 1, rng));
-}
-
-function generateStarName(): string {
-  const idx = systemCounter++;
-  const prefix = STAR_PREFIXES[idx % STAR_PREFIXES.length];
-  const suffix = STAR_SUFFIXES[Math.floor(idx / STAR_PREFIXES.length + idx * 3) % STAR_SUFFIXES.length];
-  return `${prefix}${suffix}-${10 + (idx % 89)}`;
 }
 
 function createStarSystemAt(
@@ -96,15 +115,16 @@ function createStarSystemAt(
   config: PhysicsConfig,
   simTime: number,
   rng: () => number,
+  allocator: IdAllocator,
   maxAllowedBodies?: number,
 ): CelestialBody[] {
-  const starName = generateStarName();
+  const starName = allocator.nextStarName();
   const spectral = SPECTRAL_CLASSES[randInt(0, SPECTRAL_CLASSES.length - 1, rng)];
   const sunMass = randRange(spectral.minMass, spectral.maxMass, rng);
   const sunRadius = randRange(spectral.minR, spectral.maxR, rng);
 
   const sun: CelestialBody = {
-    id: nextId('sun'),
+    id: allocator.nextId('sun'),
     name: starName,
     type: 'sun',
     mass: sunMass,
@@ -183,7 +203,7 @@ function createStarSystemAt(
 
     const planetName = `${starName} ${ROMAN[p] ?? `${p + 1}`}`;
     const planet: CelestialBody = {
-      id: nextId('pl'),
+      id: allocator.nextId('pl'),
       name: planetName,
       type: 'planet',
       mass: planetMass,
@@ -249,7 +269,7 @@ function createStarSystemAt(
         moonMomentumY += moonMass * (moonState.vy - pvy);
 
         const moon: CelestialBody = {
-          id: nextId('mn'),
+          id: allocator.nextId('mn'),
           name: `${planetName}${MOON_LETTERS[m] ?? `m${m + 1}`}`,
           type: 'moon',
           mass: moonMass,
@@ -299,12 +319,84 @@ function createStarSystemAt(
   return systemBodies;
 }
 
+interface SystemSlotOptions {
+  originX: number;
+  originY: number;
+  minR: number;
+  maxR: number;
+  attempts: number;
+  existingPositions: ReadonlyArray<{ x: number; y: number }>;
+  rng: () => number;
+  preferredR?: number;
+  baseTheta?: number;
+  minClearance?: number;
+  earlyAcceptAttempts?: number;
+}
+
+function findOpenSystemSlot(options: SystemSlotOptions): { x: number; y: number; dist: number } {
+  const {
+    originX,
+    originY,
+    minR,
+    maxR,
+    attempts,
+    existingPositions,
+    rng,
+    preferredR,
+    baseTheta,
+    minClearance,
+    earlyAcceptAttempts = 0,
+  } = options;
+
+  let bestX = originX + minR * 1.5;
+  let bestY = originY;
+  let bestDist = minR * 1.5;
+  let bestClearance = -1;
+
+  for (let a = 0; a < attempts; a++) {
+    let r: number;
+    let theta: number;
+    if (preferredR !== undefined && baseTheta !== undefined && a === 0) {
+      r = clamp(preferredR + randRange(-700, 700, rng), minR, maxR);
+      theta = baseTheta + randRange(-0.18, 0.18, rng);
+    } else if (preferredR !== undefined && baseTheta !== undefined && a < 12) {
+      r = clamp(preferredR + randRange(-2_500, 2_500, rng), minR, maxR);
+      theta = baseTheta + randRange(-0.65, 0.65, rng);
+    } else {
+      r = Math.sqrt(randRange(minR * minR, maxR * maxR, rng));
+      theta = randRange(0, Math.PI * 2, rng);
+    }
+
+    const cx = originX + Math.cos(theta) * r;
+    const cy = originY + Math.sin(theta) * r;
+
+    let minDist = Infinity;
+    for (let i = 0; i < existingPositions.length; i++) {
+      const sp = existingPositions[i];
+      const d = Math.hypot(cx - sp.x, cy - sp.y);
+      if (d < minDist) minDist = d;
+    }
+
+    if (minDist > bestClearance) {
+      bestClearance = minDist;
+      bestX = cx;
+      bestY = cy;
+      bestDist = r;
+    }
+
+    if (minClearance !== undefined && minDist >= minClearance && a < earlyAcceptAttempts) {
+      break;
+    }
+  }
+
+  return { x: bestX, y: bestY, dist: bestDist };
+}
+
 /**
  * Generates an entire emergent galaxy anchored around a central supermassive Black Hole.
  */
 export function createGalaxy(config: CreateGalaxyOptions): CelestialBody[] {
-  nextIdCounter = 1;
-  systemCounter = 1;
+  const allocator = createIdAllocator(1, 1);
   const rng = config.rng ?? Math.random;
 
   const targetCount = Math.max(12, Math.round(config.targetObjectCount));
@@ -345,13 +437,6 @@ export function createGalaxy(config: CreateGalaxyOptions): CelestialBody[] {
     const remainingBudget = targetCount - bodies.length;
     if (remainingBudget < 4) break;
 
-    // Pick position via golden-angle spiral + fallback best-of-candidates clearance check.
-    let chosenX = 0;
-    let chosenY = 0;
-    let chosenDist = minDiskR;
-    let bestMinDist = -1;
-
-    const attempts = 32;
     const baseTheta = s * 2.399963229728653; // Golden angle in radians
     const baseProgress = Math.sqrt((s + 0.6) / Math.max(targetCount / 8.2, 4));
     const preferredR = clamp(
@@ -360,41 +445,19 @@ export function createGalaxy(config: CreateGalaxyOptions): CelestialBody[] {
       maxDiskR,
     );
 
-    for (let a = 0; a < attempts; a++) {
-      let r: number;
-      let theta: number;
-      if (a === 0) {
-        r = clamp(preferredR + randRange(-700, 700, rng), minDiskR, maxDiskR);
-        theta = baseTheta + randRange(-0.18, 0.18, rng);
-      } else if (a < 12) {
-        r = clamp(preferredR + randRange(-2_500, 2_500, rng), minDiskR, maxDiskR);
-        theta = baseTheta + randRange(-0.65, 0.65, rng);
-      } else {
-        // Uniform disk distribution fallback
-        r = Math.sqrt(randRange(minDiskR * minDiskR, maxDiskR * maxDiskR, rng));
-        theta = randRange(0, Math.PI * 2, rng);
-      }
-
-      const cx = Math.cos(theta) * r;
-      const cy = Math.sin(theta) * r;
-
-      let minDist = Infinity;
-      for (let i = 0; i < sunPositions.length; i++) {
-        const sp = sunPositions[i];
-        const d = Math.hypot(cx - sp.x, cy - sp.y);
-        if (d < minDist) minDist = d;
-      }
-
-      if (minDist > bestMinDist) {
-        bestMinDist = minDist;
-        chosenX = cx;
-        chosenY = cy;
-        chosenDist = r;
-      }
-      if (minDist >= minClearance && a < 8) {
-        break;
-      }
-    }
+    const { x: chosenX, y: chosenY, dist: chosenDist } = findOpenSystemSlot({
+      originX: 0,
+      originY: 0,
+      minR: minDiskR,
+      maxR: maxDiskR,
+      attempts: 32,
+      existingPositions: sunPositions,
+      rng,
+      preferredR,
+      baseTheta,
+      minClearance,
+      earlyAcceptAttempts: 8,
+    });
 
     // Approximate enclosed galactic mass for clean initial circular orbital velocity.
     let enclosedMass = blackHoleMass;
@@ -425,6 +488,7 @@ export function createGalaxy(config: CreateGalaxyOptions): CelestialBody[] {
       config.physics,
       0,
       rng,
+      allocator,
       maxAllowedForSystem,
     );
 
@@ -473,38 +537,40 @@ export function spawnNewStarSystem(
   const bhVy = blackHole ? blackHole.velocity.y : 0;
   const bhMass = blackHole ? blackHole.mass : BASE_BLACK_HOLE_MASS;
 
-  const existingSuns: CelestialBody[] = [];
+  const existingSunPositions: Array<{ x: number; y: number }> = [];
+  const usedSunNames = new Set<string>();
+  let maxNumericId = 0;
+
   for (let i = 0; i < bodies.length; i++) {
-    if (bodies[i].type === 'sun') existingSuns.push(bodies[i]);
-  }
-
-  const minSpawnR = 5_200;
-  const maxSpawnR = 26_500;
-  let bestX = bhX + minSpawnR * 1.5;
-  let bestY = bhY;
-  let bestDist = minSpawnR * 1.5;
-  let bestClearance = -1;
-
-  for (let i = 0; i < 36; i++) {
-    const r = Math.sqrt(randRange(minSpawnR * minSpawnR, maxSpawnR * maxSpawnR, rng));
-    const theta = randRange(0, Math.PI * 2, rng);
-    const cx = bhX + Math.cos(theta) * r;
-    const cy = bhY + Math.sin(theta) * r;
-
-    let minSunDist = Infinity;
-    for (let s = 0; s < existingSuns.length; s++) {
-      const sun = existingSuns[s];
-      const d = Math.hypot(cx - sun.position.x, cy - sun.position.y);
-      if (d < minSunDist) minSunDist = d;
+    const b = bodies[i];
+    if (b.type === 'sun') {
+      existingSunPositions.push(b.position);
+      usedSunNames.add(b.name);
     }
-
-    if (minSunDist > bestClearance) {
-      bestClearance = minSunDist;
-      bestX = cx;
-      bestY = cy;
-      bestDist = r;
+    const dashIdx = b.id.lastIndexOf('-');
+    if (dashIdx !== -1) {
+      const parsed = Number(b.id.slice(dashIdx + 1));
+      if (Number.isInteger(parsed) && parsed > maxNumericId) {
+        maxNumericId = parsed;
+      }
     }
   }
+
+  const allocator = createIdAllocator(
+    maxNumericId + 1,
+    existingSunPositions.length + 1,
+    usedSunNames,
+  );
+
+  const { x: bestX, y: bestY, dist: bestDist } = findOpenSystemSlot({
+    originX: bhX,
+    originY: bhY,
+    minR: 5_200,
+    maxR: 26_500,
+    attempts: 36,
+    existingPositions: existingSunPositions,
+    rng,
+  });
 
   // Measure live inward gravitational acceleration at the chosen point.
   const field = computeGravitationalAccelerationAt(bestX, bestY, bodies, config);
@@ -530,6 +596,7 @@ export function spawnNewStarSystem(
     config,
     simTime,
     rng,
+    allocator,
   );
 
   bodies.push(...spawnedBodies);

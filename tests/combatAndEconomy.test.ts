@@ -474,7 +474,7 @@ test('frontier starter station stays bound to the galaxy over several minutes of
   const effects: VisualEffectEvent[] = [];
   for (let i = 0; i < steps; i++) {
     stepVelocityVerlet(bodies, stepDt, DEFAULT_PHYSICS_CONFIG);
-    const col = resolveCollisionsAndEscapes(bodies, DEFAULT_PHYSICS_CONFIG, null);
+    const col = resolveCollisionsAndEscapes(bodies, DEFAULT_PHYSICS_CONFIG);
     stepStations(stations, bodies, stepDt, DEFAULT_PHYSICS_CONFIG, col.destroyedIds, effects);
   }
 

@@ -2,16 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  clearTrail,
   createTrailBuffer,
   forEachTrailPoint,
   pushTrailPoint,
   type CelestialBody,
 } from '../src/simulation/body';
 import { minSegmentDistanceSq } from '../src/simulation/collisions';
-import { createGalaxy, DEFAULT_PHYSICS_CONFIG } from '../src/simulation/initialState';
+import {
+  createGalaxy,
+  DEFAULT_PHYSICS_CONFIG,
+  spawnNewStarSystem,
+} from '../src/simulation/initialState';
 import {
   circularSpeed,
   computeAccelerations,
+  computeGravitationalAccelerationAt,
+  computeGravitationalAccelerationInto,
   stepVelocityVerlet,
   type PhysicsConfig,
 } from '../src/simulation/physics';
@@ -338,4 +345,146 @@ test('forEachTrailPoint iterates oldest-to-newest across circular buffer wrap-ar
     { x: 5, y: 50, index: 2, count: 4 },
     { x: 6, y: 60, index: 3, count: 4 },
   ]);
+});
+
+test('computeGravitationalAccelerationAt and computeGravitationalAccelerationInto handle zero bodies and Newton third-law symmetry', () => {
+  const zeroAcc = computeGravitationalAccelerationAt(100, -50, [], PHYSICS);
+  assert.deepEqual(zeroAcc, { x: 0, y: 0 });
+
+  const bodyA = makeBody('a', 'sun', -120, 40, 0, 0, 15_000, 20);
+  const bodyB = makeBody('b', 'planet', 200, -80, 0, 0, 5_000, 8);
+
+  const accOnB = computeGravitationalAccelerationAt(
+    bodyB.position.x,
+    bodyB.position.y,
+    [bodyA],
+    PHYSICS,
+  );
+  const accOnA = { x: 0, y: 0 };
+  computeGravitationalAccelerationInto(
+    bodyA.position.x,
+    bodyA.position.y,
+    [bodyB],
+    PHYSICS,
+    accOnA,
+  );
+
+  // F_AB = m_B * a_B == -m_A * a_A = -F_BA
+  const forceOnBx = bodyB.mass * accOnB.x;
+  const forceOnBy = bodyB.mass * accOnB.y;
+  const forceOnAx = bodyA.mass * accOnA.x;
+  const forceOnAy = bodyA.mass * accOnA.y;
+
+  assert.ok(Math.abs(forceOnBx + forceOnAx) < 1e-9);
+  assert.ok(Math.abs(forceOnBy + forceOnAy) < 1e-9);
+  assert.ok(forceOnBx < 0, 'Body B should be pulled left toward body A');
+});
+
+test('createGalaxy keeps seeded IDs isolated across interleaved runs, zeros center-of-mass velocity, and anchors black hole', () => {
+  const galaxyA = createGalaxy({
+    targetObjectCount: 80,
+    physics: DEFAULT_PHYSICS_CONFIG,
+    rng: createSeededRng(42),
+  });
+
+  // Run an unrelated galaxy + spawnNewStarSystem in between to ensure no global ID counter leaks.
+  const other = createGalaxy({
+    targetObjectCount: 50,
+    physics: DEFAULT_PHYSICS_CONFIG,
+    rng: createSeededRng(999),
+  });
+  spawnNewStarSystem(other, DEFAULT_PHYSICS_CONFIG, 10, createSeededRng(777));
+
+  const galaxyB = createGalaxy({
+    targetObjectCount: 80,
+    physics: DEFAULT_PHYSICS_CONFIG,
+    rng: createSeededRng(42),
+  });
+
+  assert.equal(galaxyA.length, galaxyB.length);
+  for (let i = 0; i < galaxyA.length; i++) {
+    assert.equal(galaxyA[i].id, galaxyB[i].id);
+    assert.equal(galaxyA[i].name, galaxyB[i].name);
+    assert.deepEqual(galaxyA[i].position, galaxyB[i].position);
+  }
+
+  const bh = galaxyA.find((b) => b.type === 'black_hole');
+  assert.ok(bh, 'Expected central black hole in galaxy');
+
+  let totalMass = 0;
+  let cmVx = 0;
+  let cmVy = 0;
+  for (const b of galaxyA) {
+    totalMass += b.mass;
+    cmVx += b.mass * b.velocity.x;
+    cmVy += b.mass * b.velocity.y;
+  }
+  assert.ok(Math.abs(cmVx / totalMass) < 1e-9);
+  assert.ok(Math.abs(cmVy / totalMass) < 1e-9);
+});
+
+test('spawnNewStarSystem creates a sun and planets with unique non-colliding IDs and emits a spawn effect', () => {
+  const bodies = createGalaxy({
+    targetObjectCount: 40,
+    physics: DEFAULT_PHYSICS_CONFIG,
+    rng: createSeededRng(101),
+  });
+  const existingIds = new Set(bodies.map((b) => b.id));
+  const countBefore = bodies.length;
+
+  const result = spawnNewStarSystem(bodies, DEFAULT_PHYSICS_CONFIG, 25, createSeededRng(202));
+
+  assert.ok(result.spawnedBodies.length >= 3);
+  assert.equal(result.spawnedBodies[0].type, 'sun');
+  assert.ok(result.spawnedBodies.some((b) => b.type === 'planet'));
+  assert.equal(bodies.length, countBefore + result.spawnedBodies.length);
+  assert.equal(result.event.kind, 'spawn');
+
+  for (const b of result.spawnedBodies) {
+    assert.equal(existingIds.has(b.id), false, `Duplicate ID generated: ${b.id}`);
+    existingIds.add(b.id);
+  }
+});
+
+test('predictShipTrajectory swept collision detects a fast ship crossing a small planet during a coarse step', () => {
+  // With horizon=30s and MAX_PRED_STEPS=600, each step is dt=0.05s.
+  // At vx=1000 u/s, the ship advances 50u per step, jumping right over a radius-4 planet at x=25.
+  const planet = makeBody('pl-small', 'planet', 25, 0, 0, 0, 0.001, 4);
+  const ship = {
+    position: { x: 0, y: 0 },
+    velocity: { x: 1000, y: 0 },
+    radius: 4,
+  };
+
+  const prediction = predictShipTrajectory(ship, [planet], 30.0, PHYSICS, 1.0, false);
+
+  assert.ok(prediction.collision !== null, 'Expected swept collision detection to prevent tunneling');
+  assert.equal(prediction.collision.colliderName, planet.name);
+  assert.ok(
+    prediction.collision.timeToImpact > 0.01 && prediction.collision.timeToImpact < 0.03,
+    `Expected impact around 0.017s, got ${prediction.collision.timeToImpact}`,
+  );
+  assert.ok(
+    Math.abs(prediction.collision.x - 17) < 1.5,
+    `Expected impact near surface x=17, got ${prediction.collision.x}`,
+  );
+});
+
+test('TrailBuffer clamps minimum capacity to 2 and clearTrail resets count and head', () => {
+  const trail = createTrailBuffer(1);
+  assert.equal(trail.capacity, 2);
+
+  pushTrailPoint(trail, 10, 20);
+  pushTrailPoint(trail, 30, 40);
+  assert.equal(trail.count, 2);
+
+  clearTrail(trail);
+  assert.equal(trail.count, 0);
+  assert.equal(trail.head, 0);
+
+  let visitedCount = 0;
+  forEachTrailPoint(trail, () => {
+    visitedCount++;
+  });
+  assert.equal(visitedCount, 0);
 });

@@ -1,6 +1,7 @@
 import { clamp, hillRadius } from '../core/math';
 import type { BodyType, CelestialBody, Vec2 } from './body';
-import type { PhysicsConfig } from './physics';
+import { minSegmentDistanceSq } from './collisions';
+import { accumulatePairwiseAccelerations, type PhysicsConfig } from './physics';
 
 export interface TrajectoryPoint {
   x: number;
@@ -67,6 +68,8 @@ const MOON_HOST_MAX_DIST = 45;
 let cap = 0;
 let px = new Float64Array(0);
 let py = new Float64Array(0);
+let prevPx = new Float64Array(0);
+let prevPy = new Float64Array(0);
 let vx = new Float64Array(0);
 let vy = new Float64Array(0);
 let ax = new Float64Array(0);
@@ -76,6 +79,12 @@ let pay = new Float64Array(0);
 let mass = new Float64Array(0);
 let rad = new Float64Array(0);
 let minDistSq = new Float64Array(0);
+
+// Reusable scratch vectors to avoid per-step allocations during swept checks.
+const tmpShipPrev: Vec2 = { x: 0, y: 0 };
+const tmpShipCurr: Vec2 = { x: 0, y: 0 };
+const tmpBodyPrev: Vec2 = { x: 0, y: 0 };
+const tmpBodyCurr: Vec2 = { x: 0, y: 0 };
 
 // Reusable flat history buffers for relative-frame projection (zero per-frame allocations).
 let histCap = 0;
@@ -91,6 +100,8 @@ function ensureCapacity(n: number): void {
   cap = Math.max(n, Math.ceil(cap * 1.5), 96);
   px = new Float64Array(cap);
   py = new Float64Array(cap);
+  prevPx = new Float64Array(cap);
+  prevPy = new Float64Array(cap);
   vx = new Float64Array(cap);
   vy = new Float64Array(cap);
   ax = new Float64Array(cap);
@@ -144,6 +155,66 @@ function computePlanetApproachRadius(planet: CelestialBody, hostSun: CelestialBo
     PLANET_APPROACH_MIN_RADIUS,
     PLANET_APPROACH_MAX_RADIUS,
   );
+}
+
+interface ReferenceSelection {
+  index: number;
+  radius: number;
+}
+
+/**
+ * Selects the strongest SOI reference body of `bodyType`: prefers a body whose
+ * approach radius currently encloses the ship, otherwise falls back to the
+ * deepest predicted encounter within `approachR * encounterFactor`.
+ */
+function selectReferenceBody(
+  subset: readonly CelestialBody[],
+  bodyType: BodyType,
+  encounterFactor: number,
+  getApproachRadius: (body: CelestialBody) => number,
+): ReferenceSelection | null {
+  let bestCurrentIdx = -1;
+  let bestCurrentRadius = 0;
+  let bestCurrentScore = Infinity;
+  let bestEncounterIdx = -1;
+  let bestEncounterRadius = 0;
+  let bestEncounterScore = Infinity;
+
+  for (let i = 0; i < subset.length; i++) {
+    const b = subset[i];
+    if (b.type !== bodyType) continue;
+    const idx = i + 1;
+    const approachR = getApproachRadius(b);
+    const dist0 = Math.hypot(histX[idx] - histX[0], histY[idx] - histY[0]);
+
+    if (dist0 <= approachR) {
+      const score = dist0 / approachR;
+      if (score < bestCurrentScore) {
+        bestCurrentScore = score;
+        bestCurrentIdx = idx;
+        bestCurrentRadius = approachR;
+      }
+    } else if (bestCurrentIdx === -1) {
+      const encounterR = approachR * encounterFactor;
+      const minD = Math.sqrt(minDistSq[idx]);
+      if (minD <= encounterR) {
+        const score = minD / encounterR;
+        if (score < bestEncounterScore) {
+          bestEncounterScore = score;
+          bestEncounterIdx = idx;
+          bestEncounterRadius = approachR;
+        }
+      }
+    }
+  }
+
+  if (bestCurrentIdx !== -1) {
+    return { index: bestCurrentIdx, radius: bestCurrentRadius };
+  }
+  if (bestEncounterIdx !== -1) {
+    return { index: bestEncounterIdx, radius: bestEncounterRadius };
+  }
+  return null;
 }
 
 function buildRelativeTrajectory(
@@ -310,29 +381,7 @@ export function predictShipTrajectory(
   }
 
   // Initial accelerations for the shadow subset.
-  for (let i = 0; i < n; i++) {
-    const xi = px[i];
-    const yi = py[i];
-    const mi = mass[i];
-    let axi = ax[i];
-    let ayi = ay[i];
-
-    for (let j = i + 1; j < n; j++) {
-      const dx = px[j] - xi;
-      const dy = py[j] - yi;
-      const distSq = dx * dx + dy * dy + softeningSq;
-      const invDist3 = 1 / (distSq * Math.sqrt(distSq));
-      const fI = G * mass[j] * invDist3;
-      const fJ = G * mi * invDist3;
-      axi += dx * fI;
-      ayi += dy * fI;
-      ax[j] -= dx * fJ;
-      ay[j] -= dy * fJ;
-    }
-
-    ax[i] = axi;
-    ay[i] = ayi;
-  }
+  accumulatePairwiseAccelerations(n, px, py, mass, ax, ay, G, softeningSq);
 
   const rawSteps = Math.max(1, Math.ceil((horizonSeconds * physicsTimeScale) / BASE_PRED_DT));
   const steps = Math.min(MAX_PRED_STEPS, rawSteps);
@@ -366,6 +415,8 @@ export function predictShipTrajectory(
     const t = step * realStepDt;
 
     for (let i = 0; i < n; i++) {
+      prevPx[i] = px[i];
+      prevPy[i] = py[i];
       pax[i] = ax[i];
       pay[i] = ay[i];
       px[i] += vx[i] * dt + pax[i] * halfDtSq;
@@ -374,29 +425,7 @@ export function predictShipTrajectory(
       ay[i] = 0;
     }
 
-    for (let i = 0; i < n; i++) {
-      const xi = px[i];
-      const yi = py[i];
-      const mi = mass[i];
-      let axi = ax[i];
-      let ayi = ay[i];
-
-      for (let j = i + 1; j < n; j++) {
-        const dx = px[j] - xi;
-        const dy = py[j] - yi;
-        const distSq = dx * dx + dy * dy + softeningSq;
-        const invDist3 = 1 / (distSq * Math.sqrt(distSq));
-        const fI = G * mass[j] * invDist3;
-        const fJ = G * mi * invDist3;
-        axi += dx * fI;
-        ayi += dy * fI;
-        ax[j] -= dx * fJ;
-        ay[j] -= dy * fJ;
-      }
-
-      ax[i] = axi;
-      ay[i] = ayi;
-    }
+    accumulatePairwiseAccelerations(n, px, py, mass, ax, ay, G, softeningSq);
 
     for (let i = 0; i < n; i++) {
       vx[i] += (pax[i] + ax[i]) * halfDt;
@@ -406,36 +435,69 @@ export function predictShipTrajectory(
     const sx = px[0];
     const sy = py[0];
     const sr = rad[0];
+    tmpShipPrev.x = prevPx[0];
+    tmpShipPrev.y = prevPy[0];
+    tmpShipCurr.x = sx;
+    tmpShipCurr.y = sy;
+
+    let bestHitU = Infinity;
+    let bestHitIdx = -1;
 
     for (let j = 1; j < n; j++) {
-      const dx = px[j] - sx;
-      const dy = py[j] - sy;
-      const dSq = dx * dx + dy * dy;
+      tmpBodyPrev.x = prevPx[j];
+      tmpBodyPrev.y = prevPy[j];
+      tmpBodyCurr.x = px[j];
+      tmpBodyCurr.y = py[j];
+
+      const dSq = minSegmentDistanceSq(tmpShipPrev, tmpShipCurr, tmpBodyPrev, tmpBodyCurr);
       if (dSq < minDistSq[j]) {
         minDistSq[j] = dSq;
       }
+
       const minDist = sr + rad[j];
       if (dSq <= minDist * minDist) {
-        const collider = subset[j - 1];
-        collision = {
-          x: sx,
-          y: sy,
-          timeToImpact: t,
-          colliderName: collider.name,
-          colliderType: collider.type,
-        };
-        points.push({ x: sx, y: sy, t });
-        const base = sampleCount * n;
-        for (let k = 0; k < n; k++) {
-          histX[base + k] = px[k];
-          histY[base + k] = py[k];
+        const p0x = prevPx[0] - prevPx[j];
+        const p0y = prevPy[0] - prevPy[j];
+        const ddx = sx - px[j] - p0x;
+        const ddy = sy - py[j] - p0y;
+        const a = ddx * ddx + ddy * ddy;
+        const b = p0x * ddx + p0y * ddy;
+        const c = p0x * p0x + p0y * p0y - minDist * minDist;
+
+        let uHit = 0;
+        if (c > 0 && a > 1e-12) {
+          const disc = Math.max(0, b * b - a * c);
+          uHit = clamp((-b - Math.sqrt(disc)) / a, 0, 1);
         }
-        sampleCount++;
-        break;
+
+        if (uHit < bestHitU) {
+          bestHitU = uHit;
+          bestHitIdx = j;
+        }
       }
     }
 
-    if (collision) break;
+    if (bestHitIdx !== -1) {
+      const collider = subset[bestHitIdx - 1];
+      const tHit = (step - 1 + bestHitU) * realStepDt;
+      const hx = prevPx[0] + bestHitU * (sx - prevPx[0]);
+      const hy = prevPy[0] + bestHitU * (sy - prevPy[0]);
+      collision = {
+        x: hx,
+        y: hy,
+        timeToImpact: tHit,
+        colliderName: collider.name,
+        colliderType: collider.type,
+      };
+      points.push({ x: hx, y: hy, t: tHit });
+      const base = sampleCount * n;
+      for (let k = 0; k < n; k++) {
+        histX[base + k] = prevPx[k] + bestHitU * (px[k] - prevPx[k]);
+        histY[base + k] = prevPy[k] + bestHitU * (py[k] - prevPy[k]);
+      }
+      sampleCount++;
+      break;
+    }
 
     if (step % sampleStride === 0 || step === steps) {
       points.push({ x: sx, y: sy, t });
@@ -467,50 +529,19 @@ export function predictShipTrajectory(
 
   // Select active solar system reference (sun): prefer sun whose SOI the ship is currently inside,
   // otherwise pick a sun whose SOI the predicted trajectory enters.
-  let refSunIdx = -1;
-  let refSunRadius = 0;
-  let bestCurrentSunScore = Infinity;
-  let bestEncounterSunIdx = -1;
-  let bestEncounterSunRadius = 0;
-  let bestEncounterSunScore = Infinity;
-
-  for (let i = 0; i < subset.length; i++) {
-    const b = subset[i];
-    if (b.type !== 'sun') continue;
-    const idx = i + 1;
-    const approachR = computeSunApproachRadius(b, blackHole);
-    const dist0 = Math.hypot(histX[idx] - histX[0], histY[idx] - histY[0]);
-
-    if (dist0 <= approachR) {
-      const score = dist0 / approachR;
-      if (score < bestCurrentSunScore) {
-        bestCurrentSunScore = score;
-        refSunIdx = idx;
-        refSunRadius = approachR;
-      }
-    } else if (refSunIdx === -1) {
-      const encounterR = approachR * SUN_ENCOUNTER_FACTOR;
-      const minD = Math.sqrt(minDistSq[idx]);
-      if (minD <= encounterR) {
-        const score = minD / encounterR;
-        if (score < bestEncounterSunScore) {
-          bestEncounterSunScore = score;
-          bestEncounterSunIdx = idx;
-          bestEncounterSunRadius = approachR;
-        }
-      }
-    }
-  }
-
-  if (refSunIdx === -1 && bestEncounterSunIdx !== -1) {
-    refSunIdx = bestEncounterSunIdx;
-    refSunRadius = bestEncounterSunRadius;
-  }
+  const sunSelection = selectReferenceBody(
+    subset,
+    'sun',
+    SUN_ENCOUNTER_FACTOR,
+    (b) => computeSunApproachRadius(b, blackHole),
+  );
 
   let systemRelative: RelativeTrajectory | null = null;
   let refSunBody: CelestialBody | null = null;
 
-  if (refSunIdx !== -1) {
+  if (sunSelection !== null) {
+    const refSunIdx = sunSelection.index;
+    const refSunRadius = sunSelection.radius;
     refSunBody = subset[refSunIdx - 1];
     const planetIndices: number[] = [];
     const maxUnlabeledPlanetDist = refSunRadius * 0.75;
@@ -544,61 +575,30 @@ export function predictShipTrajectory(
   }
 
   // Select optional planet-level SOI reference when close to or encountering a planet.
-  let refPlanetIdx = -1;
-  let refPlanetRadius = 0;
-  let bestCurrentPlanetScore = Infinity;
-  let bestEncounterPlanetIdx = -1;
-  let bestEncounterPlanetRadius = 0;
-  let bestEncounterPlanetScore = Infinity;
-
-  for (let i = 0; i < subset.length; i++) {
-    const b = subset[i];
-    if (b.type !== 'planet') continue;
-    const idx = i + 1;
-
-    let hostSun: CelestialBody | null = null;
-    if (refSunBody && (!b.systemName || b.systemName === refSunBody.name)) {
-      hostSun = refSunBody;
-    } else if (b.systemName) {
-      for (let s = 0; s < subset.length; s++) {
-        if (subset[s].type === 'sun' && subset[s].name === b.systemName) {
-          hostSun = subset[s];
-          break;
+  const planetSelection = selectReferenceBody(
+    subset,
+    'planet',
+    PLANET_ENCOUNTER_FACTOR,
+    (b) => {
+      let hostSun: CelestialBody | null = null;
+      if (refSunBody && (!b.systemName || b.systemName === refSunBody.name)) {
+        hostSun = refSunBody;
+      } else if (b.systemName) {
+        for (let s = 0; s < subset.length; s++) {
+          if (subset[s].type === 'sun' && subset[s].name === b.systemName) {
+            hostSun = subset[s];
+            break;
+          }
         }
       }
-    }
-
-    const approachR = computePlanetApproachRadius(b, hostSun);
-    const dist0 = Math.hypot(histX[idx] - histX[0], histY[idx] - histY[0]);
-
-    if (dist0 <= approachR) {
-      const score = dist0 / approachR;
-      if (score < bestCurrentPlanetScore) {
-        bestCurrentPlanetScore = score;
-        refPlanetIdx = idx;
-        refPlanetRadius = approachR;
-      }
-    } else if (refPlanetIdx === -1) {
-      const encounterR = approachR * PLANET_ENCOUNTER_FACTOR;
-      const minD = Math.sqrt(minDistSq[idx]);
-      if (minD <= encounterR) {
-        const score = minD / encounterR;
-        if (score < bestEncounterPlanetScore) {
-          bestEncounterPlanetScore = score;
-          bestEncounterPlanetIdx = idx;
-          bestEncounterPlanetRadius = approachR;
-        }
-      }
-    }
-  }
-
-  if (refPlanetIdx === -1 && bestEncounterPlanetIdx !== -1) {
-    refPlanetIdx = bestEncounterPlanetIdx;
-    refPlanetRadius = bestEncounterPlanetRadius;
-  }
+      return computePlanetApproachRadius(b, hostSun);
+    },
+  );
 
   let planetRelative: RelativeTrajectory | null = null;
-  if (refPlanetIdx !== -1) {
+  if (planetSelection !== null) {
+    const refPlanetIdx = planetSelection.index;
+    const refPlanetRadius = planetSelection.radius;
     const refPlanetBody = subset[refPlanetIdx - 1];
     const moonIndices: number[] = [];
     for (let i = 0; i < subset.length; i++) {

@@ -292,7 +292,7 @@ export function stepStations(
   bodies: CelestialBody[],
   dt: number,
   physics: PhysicsConfig,
-  destroyedBodyIds: Set<string>,
+  destroyedBodyIds: ReadonlySet<string>,
   effects: VisualEffectEvent[],
 ): void {
   const bodyById = new Map<string, CelestialBody>();
