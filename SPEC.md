@@ -235,6 +235,10 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut déclencher un saut in
 - **Minimap interactive** (`.minimap-card`, haut-droite) : bascule entre mode **Radar** local et vue **Galaxie** complète, avec possibilité de placer ou effacer un **Waypoint personnalisé** (`CustomWaypoint`) directement au clic sur le canvas de la minimap.
 - **Textes flottants en monde** (`.floating-text-layer` / `.floating-world-text`) : retours visuels immédiats pour les dégâts, collectes de débris, frondes gravitationnelles, contrats et bonus.
 - **Secousse caméra** (`pendingShake`) : déclenchée lors des explosions, tirs lourds, impacts, supernovas et sauts Hyperdrive.
+- **Fond stellaire & parallaxe adaptative au zoom** (`StarfieldController`, [starfield.ts](src/render/starfield.ts)) :
+  - Déplacement de parallaxe intégré en pixels écran (`Δcaméra × zoom`), proportionnel à la vitesse réelle du monde à l'écran et sans glissement parasite lors du zoom ;
+  - En **vue dézoomée / galaxie** (`zoom <= 0.14`), seules les étoiles lointaines quasi-fixes sont affichées afin de laisser la lecture du mouvement galactique claire ;
+  - En **vue zoomée / vol** (`zoom` croissant entre `0.14` et `0.72+`), apparition progressive d'une couche d'étoiles intermédiaires puis de **particules de poussière cosmique** de premier plan avec légères traînées directionnelles de vitesse pour apprécier son cap et sa vitesse locale.
 - **Agencement HUD & Modales** ([style.css](src/style.css)) :
   - Transition propre de masquage du HUD lorsque `body.in-home-screen` est actif ;
   - Panneau principal haut-gauche (`292 px`, hauteur bornée à `calc(100vh - 150px)`) incluant la barre d'XP (`.xp-banner`) et la bande des perks actifs (`.perks-strip`) ;

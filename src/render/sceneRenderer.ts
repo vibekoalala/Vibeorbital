@@ -5,15 +5,7 @@ import type { CelestialBody } from '../simulation/body';
 import type { VisualEffectEvent } from '../simulation/collisions';
 import type { TrajectoryPrediction } from '../simulation/prediction';
 import type { CameraController } from './camera';
-
-interface StarPoint {
-  nx: number;
-  ny: number;
-  size: number;
-  alpha: number;
-  color: number;
-  depth: number;
-}
+import { StarfieldController } from './starfield';
 
 interface ActiveEffect {
   event: VisualEffectEvent;
@@ -27,11 +19,6 @@ function clamp(v: number, min: number, max: number): number {
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
-}
-
-function mod1(v: number): number {
-  const m = v % 1;
-  return m < 0 ? m + 1 : m;
 }
 
 const FLOATING_TEXT_POOL_SIZE = 24;
@@ -50,13 +37,9 @@ export class SceneRenderer {
   private readonly floatingTextPool: HTMLDivElement[] = [];
 
   private readonly bodyGraphics = new Map<string, Graphics>();
-  private readonly stars: StarPoint[] = [];
+  private readonly starfield = new StarfieldController();
   private readonly activeEffects: ActiveEffect[] = [];
 
-  private lastScreenW = 0;
-  private lastScreenH = 0;
-  private lastStarCamX = Number.NaN;
-  private lastStarCamY = Number.NaN;
   private animTime = 0;
   private trailOpacity = 0.75;
   private bhGraphic: Graphics | null = null;
@@ -104,23 +87,6 @@ export class SceneRenderer {
       this.floatingTextPool.push(el);
     }
     document.body.appendChild(this.floatingTextLayer);
-
-    this.initStars(280);
-  }
-
-  private initStars(count: number): void {
-    const tints = [0xdbe8ff, 0xfff1d6, 0xc7d9ff, 0xffffff, 0xffd6ba];
-    for (let i = 0; i < count; i++) {
-      const layer = i < count * 0.65 ? 0 : 1;
-      this.stars.push({
-        nx: Math.random(),
-        ny: Math.random(),
-        size: layer === 0 ? Math.random() * 1.1 + 0.35 : Math.random() * 1.6 + 0.65,
-        alpha: layer === 0 ? Math.random() * 0.38 + 0.14 : Math.random() * 0.55 + 0.25,
-        color: tints[Math.floor(Math.random() * tints.length)],
-        depth: layer === 0 ? 0.000018 : 0.000042,
-      });
-    }
   }
 
   public setTrailOpacity(opacity: number): void {
@@ -136,6 +102,7 @@ export class SceneRenderer {
     this.bhGraphic = null;
     this.bhId = null;
     this.activeEffects.length = 0;
+    this.starfield.reset();
     this.trailGraphics.clear();
     this.predictionGraphics.clear();
     this.entityGraphics.clear();
@@ -287,7 +254,7 @@ export class SceneRenderer {
     const screenW = this.app.screen.width;
     const screenH = this.app.screen.height;
 
-    this.drawStarfield(camera, screenW, screenH);
+    this.drawStarfield(camera, screenW, screenH, realDt);
     camera.applyToContainer(this.world, screenW, screenH);
 
     const bounds = camera.getViewportWorldBounds(screenW, screenH, 160);
@@ -324,27 +291,45 @@ export class SceneRenderer {
     this.drawEffects(realDt, zoom);
     this.drawOverlay(game, bodies, camera, screenW, screenH);
     this.updateFloatingTexts(game, camera, screenW, screenH);
-
-    this.lastScreenW = screenW;
-    this.lastScreenH = screenH;
   }
 
-  private drawStarfield(camera: CameraController, screenW: number, screenH: number): void {
-    if (
-      this.lastScreenW !== screenW ||
-      this.lastScreenH !== screenH ||
-      this.lastStarCamX !== camera.x ||
-      this.lastStarCamY !== camera.y
-    ) {
-      this.lastStarCamX = camera.x;
-      this.lastStarCamY = camera.y;
-      const g = this.starfieldGraphics;
-      g.clear();
-      for (let i = 0; i < this.stars.length; i++) {
-        const s = this.stars[i];
-        const sx = mod1(s.nx - camera.x * s.depth) * screenW;
-        const sy = mod1(s.ny - camera.y * s.depth) * screenH;
-        g.circle(sx, sy, s.size).fill({ color: s.color, alpha: s.alpha });
+  private drawStarfield(
+    camera: CameraController,
+    screenW: number,
+    screenH: number,
+    realDt: number,
+  ): void {
+    const state = this.starfield.update(camera.x, camera.y, camera.zoom, realDt);
+    const g = this.starfieldGraphics;
+    g.clear();
+
+    const particles = this.starfield.particles;
+    const speed = Math.hypot(state.screenVelX, state.screenVelY);
+    const hasStreak = state.dustAlpha > 0.02 && speed > 45;
+    const invSpeed = hasStreak ? 1 / speed : 0;
+    const dirX = state.screenVelX * invSpeed;
+    const dirY = state.screenVelY * invSpeed;
+    const streakBase = hasStreak ? clamp((speed - 45) * 0.022, 0, 26) * state.dustAlpha : 0;
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      let alpha = p.alpha;
+      if (p.layer === 'mid') {
+        if (state.midAlpha <= 0.01) continue;
+        alpha *= state.midAlpha;
+      } else if (p.layer === 'dust') {
+        if (state.dustAlpha <= 0.01) continue;
+        alpha *= state.dustAlpha;
+      }
+
+      const pos = this.starfield.getParticleScreenPos(p, screenW, screenH);
+      if (p.layer === 'dust' && streakBase > 1.2) {
+        const len = streakBase * (0.55 + p.parallax);
+        g.moveTo(pos.x, pos.y)
+          .lineTo(pos.x + dirX * len, pos.y + dirY * len)
+          .stroke({ width: p.size * 0.9, color: p.color, alpha: alpha * 0.85 });
+      } else {
+        g.circle(pos.x, pos.y, p.size).fill({ color: p.color, alpha });
       }
     }
   }
