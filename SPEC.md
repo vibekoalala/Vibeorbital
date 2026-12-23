@@ -308,3 +308,10 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut dÃ©clencher un saut in
   - [`perkModal.ts`](src/ui/perkModal.ts) (`PerkModalController`), [`gameOverModal.ts`](src/ui/gameOverModal.ts) (`GameOverModalController`), [`minimap.ts`](src/ui/minimap.ts) (`MinimapController`) et [`perfOverlay.ts`](src/ui/perfOverlay.ts) (`PerfOverlayController`) â€” cycle de vie homogÃ©nÃ©isÃ© (`hide()` sur les modales et `dispose()` sur tous les contrÃ´leurs UI) ;
   - Feuilles de style modulaires sous `src/styles/` (`tokens`, `base`, `hud`, `minimap`, `shop`, `home`, `modals`, `perf`, `touch`) importÃ©es dans l'ordre exact de cascade par [`style.css`](src/style.css).
 
+
+## Écran de debug / triche
+
+- Ouverture : double-clic sur le bouton ?? Performances (hors écran d'accueil). Panneau non bloquant (le jeu continue), refermable via ? ; fermé automatiquement à chaque nouvelle partie.
+- Actions : arrimage immédiat à la station la plus proche (sans conditions), +débris ?, +éclats ? (sauvegardés dans le profil), apparition d'ennemis (type au choix, quantité, option élite), suppression des ennemis, téléportation (stations, astres, origine ou coordonnées x/y), soin complet, invincibilité, toutes les armes, améliorations max, +500 XP (perks).
+- Logique pure dans `src/game/debugTools.ts` (testée dans `tests/debugTools.test.ts`), UI dans `src/ui/debugModal.ts`.
+

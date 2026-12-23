@@ -72,6 +72,18 @@ import { PerkModalController } from './ui/perkModal';
 import { ShopModalController } from './ui/shopModal';
 import { isTouchDevice, TouchControlsController } from './ui/touchControls';
 import { evaluateDocking } from './game/stations';
+import {
+  debugAddDebris,
+  debugAddXp,
+  debugClearEnemies,
+  debugDockNearest,
+  debugHealAll,
+  debugMaxUpgrades,
+  debugSpawnEnemies,
+  debugTeleport,
+  debugUnlockAllWeapons,
+} from './game/debugTools';
+import { DebugModalController } from './ui/debugModal';
 
 const FIXED_DT = 1 / 120;
 const PHYSICS_TIME_SCALE = 0.35;
@@ -141,6 +153,7 @@ async function main(): Promise<void> {
   let touchControls: TouchControlsController;
   const perfMonitor = new PerfMonitor();
   const perfOverlay = new PerfOverlayController();
+  let debugModal: DebugModalController;
 
   function setHomeScreenVisible(visible: boolean): void {
     inHomeScreen = visible;
@@ -327,6 +340,7 @@ async function main(): Promise<void> {
 
   function resetSimulation(sandboxInvincible = false, stayInHome = false): void {
     input.clearAllInputs();
+    debugModal.hide();
     renderer.clearAll();
     paused = false;
     hud.setPaused(false);
@@ -481,6 +495,9 @@ async function main(): Promise<void> {
       onToggleInvincible: handleToggleInvincible,
       onToggleMute: handleToggleMute,
       onTogglePerf: handleTogglePerf,
+      onOpenDebug: () => {
+        if (!inHomeScreen) debugModal.toggle();
+      },
       onTriggerWarp: handleWarpDash,
       onTriggerEmp: handleEmpNova,
       onAbandonContract: handleAbandonContract,
@@ -488,6 +505,99 @@ async function main(): Promise<void> {
       onDockClick: tryDockOrUndock,
     },
   );
+
+  function debugRefresh(): void {
+    shopModal.sync(gameState, bodies);
+    perkModal.sync(gameState);
+    hud.updateGameHud(gameState, bodies);
+  }
+
+  debugModal = new DebugModalController({
+    onDockNearest: () => {
+      const fx: VisualEffectEvent[] = [];
+      if (debugDockNearest(gameState, bodies, fx, sound)) {
+        renderer.addEffects(fx);
+        input.clearAllInputs();
+        camera.snapToShip(gameState.player.position);
+        debugRefresh();
+      } else {
+        pushAlert(gameState, 'Debug : arrimage impossible (déjà arrimé ou aucune station).', 'warning', 2.5);
+      }
+    },
+    onAddDebris: (n) => {
+      debugAddDebris(gameState, n);
+      debugRefresh();
+    },
+    onAddShards: (n) => {
+      metaProfile.quantumShards += n;
+      metaProfile.totalShardsEarned += n;
+      saveMetaProfile(metaProfile);
+      pushAlert(gameState, `Debug : +${n} ✦ (total ${metaProfile.quantumShards})`, 'info', 2.5);
+    },
+    onSpawnEnemies: (type, count, elite) => {
+      const n = debugSpawnEnemies(gameState, bodies, type, count, elite);
+      pushAlert(gameState, `Debug : ${n} ennemi(s) créé(s)`, 'warning', 2.0);
+    },
+    onClearEnemies: () => {
+      const n = debugClearEnemies(gameState);
+      pushAlert(gameState, `Debug : ${n} ennemi(s) supprimé(s)`, 'info', 2.0);
+    },
+    onTeleport: (t) => {
+      debugTeleport(gameState, t.x, t.y, t.vx, t.vy);
+      camera.snapToShip(gameState.player.position);
+    },
+    onTeleportXY: (x, y) => {
+      debugTeleport(gameState, x, y);
+      camera.snapToShip(gameState.player.position);
+    },
+    onHeal: () => {
+      debugHealAll(gameState);
+      debugRefresh();
+    },
+    onUnlockWeapons: () => {
+      debugUnlockAllWeapons(gameState);
+      debugRefresh();
+    },
+    onMaxUpgrades: () => {
+      debugMaxUpgrades(gameState);
+      debugRefresh();
+    },
+    onAddXp: (n) => {
+      debugAddXp(gameState, n, sound);
+      debugRefresh();
+    },
+    onToggleInvincible: handleToggleInvincible,
+    getTeleportTargets: () => {
+      const list: { label: string; x: number; y: number; vx: number; vy: number }[] = [];
+      const ship = gameState.player.position;
+      const dist = (x: number, y: number): number => Math.hypot(x - ship.x, y - ship.y);
+      const stations = [...gameState.stations].sort(
+        (a, b) => dist(a.position.x, a.position.y) - dist(b.position.x, b.position.y),
+      );
+      for (const st of stations) {
+        list.push({
+          label: `Station — ${st.name}`,
+          x: st.position.x + st.radius + 40,
+          y: st.position.y,
+          vx: st.velocity.x,
+          vy: st.velocity.y,
+        });
+      }
+      for (const b of bodies) {
+        if (b.type === 'moon') continue;
+        const off = b.radius + 120;
+        list.push({
+          label: `${b.type} — ${b.name}`,
+          x: b.position.x + off,
+          y: b.position.y,
+          vx: b.velocity.x,
+          vy: b.velocity.y,
+        });
+      }
+      list.unshift({ label: 'Origine (0, 0)', x: 0, y: 0, vx: 0, vy: 0 });
+      return list;
+    },
+  });
 
   function handleTogglePerf(): boolean {
     const visible = perfOverlay.toggle();

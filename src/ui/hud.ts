@@ -21,6 +21,7 @@ export interface HudCallbacks {
   onToggleInvincible: () => void;
   onToggleMute: () => boolean;
   onTogglePerf: () => boolean;
+  onOpenDebug?: () => void;
   onTriggerWarp: () => void;
   onTriggerEmp: () => void;
   onAbandonContract: () => void;
@@ -263,6 +264,11 @@ export class HudController {
     this.perfBtn.addEventListener('click', () => {
       const visible = callbacks.onTogglePerf();
       this.setPerfVisible(visible);
+      this.perfBtn.blur();
+    });
+    this.perfBtn.addEventListener('dblclick', () => {
+      // Les 2 clics du double-clic ont déjà basculé le moniteur deux fois (état inchangé).
+      callbacks.onOpenDebug?.();
       this.perfBtn.blur();
     });
     this.muteBtn.addEventListener('click', () => {
