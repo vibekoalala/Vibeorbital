@@ -1,0 +1,58 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--color-bg-deep);
+  color: var(--color-text-base);
+}
+
+#app canvas {
+  display: block;
+  cursor: crosshair;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Floating world texts */
+.floating-text-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 8;
+}
+
+.floating-world-text {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.65);
+  will-change: transform, opacity;
+}
+
+/* Home Screen Transition for In-Game HUD */
+body.in-home-screen .hud,
+body.in-home-screen .minimap-card,
+body.in-home-screen .ability-bar,
+body.in-home-screen .weapon-hotbar,
+body.in-home-screen .dock-panel,
+body.in-home-screen .controls-hint,
+body.in-home-screen .boss-banner,
+body.in-home-screen .alert-stack {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}

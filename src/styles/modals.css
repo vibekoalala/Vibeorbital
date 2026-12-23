@@ -1,0 +1,422 @@
+/* Game Over Overlay */
+.gameover-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 7, 16, 0.78);
+  backdrop-filter: blur(8px);
+  z-index: 50;
+  padding: 20px;
+}
+
+.gameover-card {
+  width: min(480px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 26px;
+  border-radius: 16px;
+  background: rgba(11, 16, 32, 0.94);
+  border: 1px solid rgba(255, 89, 94, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+  text-align: center;
+}
+
+.gameover-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #ff8a8e;
+}
+
+.new-record-badge {
+  display: inline-flex;
+  align-self: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #ffe69a;
+  background: rgba(255, 209, 102, 0.2);
+  border: 1px solid rgba(255, 209, 102, 0.65);
+}
+
+.gameover-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(20, 29, 54, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: #d7e3f7;
+}
+
+.gameover-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.gameover-btn {
+  padding: 9px 18px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.gameover-btn.primary {
+  background: rgba(86, 207, 225, 0.24);
+  border-color: rgba(86, 207, 225, 0.7);
+  color: #e6fbff;
+}
+
+.gameover-btn.primary:hover {
+  background: rgba(86, 207, 225, 0.36);
+}
+
+.gameover-btn.secondary {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #dce7f7;
+}
+
+.gameover-btn.secondary:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.gameover-card.is-extracted {
+  border-color: rgba(82, 183, 136, 0.75);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), 0 0 38px rgba(82, 183, 136, 0.24);
+}
+
+.gameover-card.is-extracted .gameover-title {
+  color: #80ed99;
+}
+
+.shards-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(157, 78, 221, 0.15), rgba(20, 29, 54, 0.78));
+  border: 1px solid rgba(199, 125, 255, 0.34);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.shards-breakdown-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #e0aaff;
+}
+
+.shards-sandbox-msg {
+  font-size: 12px;
+  color: #bfd0ec;
+  font-style: italic;
+}
+
+.shards-breakdown-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shards-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #c7d5ec;
+}
+
+.shards-total,
+.shards-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 7px;
+  margin-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffe69a;
+}
+
+.shards-wallet,
+.shards-wallet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e0aaff;
+}
+
+/* Perk Level-Up Draft Modal */
+.perk-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 7, 16, 0.76);
+  backdrop-filter: blur(8px);
+  z-index: 48;
+}
+
+.perk-modal-card {
+  width: min(940px, 100%);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 26px 28px;
+  border-radius: 18px;
+  background: rgba(9, 13, 26, 0.92);
+  border: 1px solid rgba(199, 125, 255, 0.42);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.75), 0 0 42px rgba(157, 78, 221, 0.22);
+  overflow-y: auto;
+}
+
+.perk-modal-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.perk-modal-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e4d6ff;
+  background: rgba(157, 78, 221, 0.22);
+  border: 1px solid rgba(199, 125, 255, 0.48);
+}
+
+.perk-modal-title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: linear-gradient(95deg, #f4f7fc 0%, #bff6ff 55%, #e0aaff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.perk-modal-subtitle {
+  font-size: 12.5px;
+  color: #9cb2d6;
+}
+
+.perk-modal-subtitle kbd {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f1f5fb;
+}
+
+.perk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 16px;
+  width: 100%;
+}
+
+.perk-card {
+  position: relative;
+  width: 100%;
+  min-height: 248px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 11px;
+  padding: 18px 16px 15px;
+  border-radius: 15px;
+  background: rgba(18, 26, 48, 0.86);
+  border: 1px solid rgba(160, 195, 255, 0.2);
+  color: var(--color-text-base);
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.perk-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--perk-color, #72efdd);
+  opacity: 0.78;
+  transition: opacity 150ms ease;
+}
+
+.perk-card:hover,
+.perk-card:focus-visible {
+  outline: none;
+  transform: translateY(-4px);
+  background: rgba(24, 38, 68, 0.94);
+  border-color: var(--perk-color, #72efdd);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.48),
+    0 0 24px color-mix(in srgb, var(--perk-color, #72efdd) 32%, transparent);
+}
+
+.perk-card:hover::before,
+.perk-card:focus-visible::before {
+  opacity: 1;
+}
+
+.perk-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+
+.perk-hotkey {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: rgba(114, 239, 221, 0.14);
+  border: 1px solid rgba(114, 239, 221, 0.42);
+  color: #bff6ff;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.perk-icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0 2px;
+}
+
+.perk-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  font-size: 24px;
+  background: radial-gradient(
+    circle at 35% 30%,
+    rgba(255, 255, 255, 0.12),
+    rgba(18, 26, 48, 0.65)
+  );
+  border: 1px solid rgba(199, 125, 255, 0.44);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--perk-color, #72efdd) 22%, transparent);
+}
+
+.perk-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #f4f7fc;
+  line-height: 1.25;
+}
+
+.perk-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #a8bcdb;
+  flex: 1;
+}
+
+.perk-select-cta {
+  margin-top: auto;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cfe2ff;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.perk-card:hover .perk-select-cta,
+.perk-card:focus-visible .perk-select-cta {
+  background: color-mix(in srgb, var(--perk-color, #72efdd) 22%, transparent);
+  border-color: color-mix(in srgb, var(--perk-color, #72efdd) 65%, transparent);
+  color: #f4f9ff;
+}
+
+.perk-stack-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #bff6ff;
+  background: rgba(86, 207, 225, 0.16);
+  border: 1px solid rgba(86, 207, 225, 0.45);
+  white-space: nowrap;
+}
+
+.perk-stack-badge.is-new {
+  color: #ffe69a;
+  background: rgba(255, 209, 102, 0.18);
+  border-color: rgba(255, 209, 102, 0.48);
+}
+
+@media (max-width: 860px) {
+  .perk-modal-card {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 720px) {
+  .perk-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .perk-card {
+    min-height: 0;
+  }
+}
