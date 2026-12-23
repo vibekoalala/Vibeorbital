@@ -22,9 +22,15 @@ import {
   refundMetaUpgrades,
   saveMetaProfile,
   unlockOrSelectShip,
+  unlockOrSelectSkin,
   type StorageLike,
 } from '../src/game/metaProfile';
-import { PERK_BALANCE, SHIP_CLASSES } from '../src/game/rogueliteConfig';
+import {
+  PERK_BALANCE,
+  SHIP_CLASSES,
+  SHIP_SKINS,
+  SHIP_SKIN_ORDER,
+} from '../src/game/rogueliteConfig';
 import { createTestState } from './helpers/fixtures';
 
 function createMemoryStorage(initial: Record<string, string> = {}): StorageLike {
@@ -80,12 +86,79 @@ test('loadMetaProfile handles missing data, corrupt JSON, out-of-range values, a
   saved.quantumShards = 240;
   saved.unlockedShips = ['vanguard', 'bastion'];
   saved.selectedShip = 'bastion';
+  saved.unlockedSkins = ['classic', 'aero', 'relic'];
+  saved.selectedSkin = 'relic';
   saved.selectedDifficulty = 'unstable';
   saved.metaUpgrades.meta_weapon = 3;
   saveMetaProfile(saved, storage);
 
   const reloaded = loadMetaProfile(storage);
   assert.deepEqual(reloaded, saved);
+});
+
+test('loadMetaProfile validates unlockedSkins and selectedSkin with classic fallback', () => {
+  const migrated = loadMetaProfile(
+    createMemoryStorage({
+      vibeorbital_meta_v1: JSON.stringify({
+        quantumShards: 100,
+        unlockedShips: ['vanguard'],
+        selectedShip: 'vanguard',
+        // legacy save without unlockedSkins / selectedSkin
+      }),
+    }),
+  );
+  assert.deepEqual(migrated.unlockedSkins, ['classic']);
+  assert.equal(migrated.selectedSkin, 'classic');
+
+  const sanitized = loadMetaProfile(
+    createMemoryStorage({
+      vibeorbital_meta_v1: JSON.stringify({
+        unlockedSkins: ['neon', 'neon', 'invalid_skin'],
+        selectedSkin: 'relic', // not unlocked -> falls back to classic
+      }),
+    }),
+  );
+  assert.deepEqual(sanitized.unlockedSkins, ['classic', 'neon']);
+  assert.equal(sanitized.selectedSkin, 'classic');
+});
+
+test('unlockOrSelectSkin unlocks skins with quantum shards, equips owned skins for free, and preserves classic default', () => {
+  assert.equal(SHIP_SKIN_ORDER[0], 'classic');
+  assert.equal(SHIP_SKINS.classic.unlockCost, 0);
+  for (const id of SHIP_SKIN_ORDER.slice(1)) {
+    assert.ok(SHIP_SKINS[id].unlockCost > 0, `Skin ${id} should cost quantum shards`);
+  }
+
+  const storage = createMemoryStorage();
+  const profile = createDefaultMetaProfile();
+  assert.equal(profile.selectedSkin, 'classic');
+  assert.deepEqual(profile.unlockedSkins, ['classic']);
+
+  profile.quantumShards = 70;
+
+  // relic costs 95 -> rejected
+  assert.equal(unlockOrSelectSkin(profile, 'relic', storage), false);
+  assert.equal(profile.quantumShards, 70);
+  assert.equal(profile.selectedSkin, 'classic');
+
+  // aero costs 45 -> unlocked and equipped
+  assert.equal(unlockOrSelectSkin(profile, 'aero', storage), true);
+  assert.equal(profile.quantumShards, 70 - SHIP_SKINS.aero.unlockCost);
+  assert.ok(profile.unlockedSkins.includes('aero'));
+  assert.equal(profile.selectedSkin, 'aero');
+
+  // switching back to classic and re-equipping aero costs 0
+  const remaining = profile.quantumShards;
+  assert.equal(unlockOrSelectSkin(profile, 'classic', storage), true);
+  assert.equal(profile.selectedSkin, 'classic');
+  assert.equal(unlockOrSelectSkin(profile, 'aero', storage), true);
+  assert.equal(profile.selectedSkin, 'aero');
+  assert.equal(profile.quantumShards, remaining);
+
+  // persisted correctly
+  const reloaded = loadMetaProfile(storage);
+  assert.deepEqual(reloaded.unlockedSkins, ['classic', 'aero']);
+  assert.equal(reloaded.selectedSkin, 'aero');
 });
 
 test('buyMetaUpgrade and refundMetaUpgrades provide exact 100% shard refund', () => {

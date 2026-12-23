@@ -85,6 +85,7 @@ export function createTestState(overrides: TestStateOverrides = {}): GameState {
     usedInvincible: false,
     runEndReason: 'none',
     shipClass,
+    shipSkin: 'classic',
     bonuses: createDefaultShipRunBonuses(shipClass),
     gameOver: false,
     survivalTimeSec: 0,
@@ -203,6 +204,8 @@ export function createTestProfile(overrides: Partial<MetaProfile> = {}): MetaPro
     totalShardsEarned: 0,
     unlockedShips: ['vanguard'],
     selectedShip: 'vanguard',
+    unlockedSkins: ['classic'],
+    selectedSkin: 'classic',
     selectedDifficulty: 'standard',
     metaUpgrades: {
       meta_hull: 0,

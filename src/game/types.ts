@@ -48,6 +48,8 @@ export type PowerUpKind = 'repair' | 'overdrive' | 'shield_boost' | 'relic';
 
 export type ShipClassId = 'vanguard' | 'phantom' | 'bastion' | 'archon';
 
+export type ShipSkinId = 'classic' | 'aero' | 'neon' | 'scifi' | 'relic';
+
 export type DifficultyId = 'standard' | 'unstable' | 'singularity';
 
 export type MetaUpgradeId =
@@ -251,6 +253,7 @@ export interface PlayerShip {
   usedInvincible: boolean;
   runEndReason: RunEndReason;
   shipClass: ShipClassId;
+  shipSkin: ShipSkinId;
   bonuses: ShipRunBonuses;
   gameOver: boolean;
   survivalTimeSec: number;

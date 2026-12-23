@@ -59,6 +59,7 @@ import type {
   PlayerControlsState,
   ShipClassId,
   ShipRunBonuses,
+  ShipSkinId,
   UpgradeId,
   WeaponId,
 } from './types';
@@ -68,6 +69,7 @@ import { spawnWormholesForGalaxy, stepWormholes } from './wormholes';
 export interface CreateGameOptions {
   preferInvincible?: boolean;
   shipClass?: ShipClassId;
+  shipSkin?: ShipSkinId;
   difficulty?: DifficultyId;
   bonuses?: ShipRunBonuses;
 }
@@ -83,6 +85,7 @@ export function createGameState(
       : optionsOrInvincible;
   const preferInvincible = opts.preferInvincible ?? false;
   const shipClass: ShipClassId = opts.shipClass ?? 'vanguard';
+  const shipSkin: ShipSkinId = opts.shipSkin ?? 'classic';
   const difficulty: DifficultyId = opts.difficulty ?? 'standard';
   const bonuses = opts.bonuses ?? createDefaultShipRunBonuses(shipClass);
 
@@ -95,6 +98,7 @@ export function createGameState(
     preferInvincible,
     bonuses,
     shipClass,
+    shipSkin,
   );
   pushTrailPoint(player.trail, player.position.x, player.position.y);
 

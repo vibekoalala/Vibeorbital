@@ -5,6 +5,8 @@ import {
   META_UPGRADE_ORDER,
   SHIP_CLASSES,
   SHIP_CLASS_ORDER,
+  SHIP_SKINS,
+  SHIP_SKIN_ORDER,
 } from './rogueliteConfig';
 import type {
   DifficultyId,
@@ -12,6 +14,7 @@ import type {
   MetaUpgradeId,
   ShipClassId,
   ShipRunBonuses,
+  ShipSkinId,
 } from './types';
 
 export interface StorageLike {
@@ -24,6 +27,8 @@ export interface MetaProfile {
   totalShardsEarned: number;
   unlockedShips: ShipClassId[];
   selectedShip: ShipClassId;
+  unlockedSkins: ShipSkinId[];
+  selectedSkin: ShipSkinId;
   selectedDifficulty: DifficultyId;
   metaUpgrades: Record<MetaUpgradeId, number>;
   runsPlayed: number;
@@ -87,6 +92,8 @@ export function createDefaultMetaProfile(): MetaProfile {
     totalShardsEarned: 0,
     unlockedShips: ['vanguard'],
     selectedShip: 'vanguard',
+    unlockedSkins: ['classic'],
+    selectedSkin: 'classic',
     selectedDifficulty: 'standard',
     metaUpgrades: createEmptyMetaUpgrades(),
     runsPlayed: 0,
@@ -124,6 +131,18 @@ export function loadMetaProfile(storage?: StorageLike): MetaProfile {
 
       const selectedShip: ShipClassId =
         parsed.selectedShip && unlocked.includes(parsed.selectedShip) ? parsed.selectedShip : 'vanguard';
+      const unlockedSkins: ShipSkinId[] = Array.isArray(parsed.unlockedSkins)
+        ? parsed.unlockedSkins.filter(
+            (s, idx, arr): s is ShipSkinId =>
+              SHIP_SKIN_ORDER.includes(s as ShipSkinId) && arr.indexOf(s) === idx,
+          )
+        : ['classic'];
+      if (!unlockedSkins.includes('classic')) unlockedSkins.unshift('classic');
+
+      const selectedSkin: ShipSkinId =
+        parsed.selectedSkin && unlockedSkins.includes(parsed.selectedSkin)
+          ? parsed.selectedSkin
+          : 'classic';
       const selectedDifficulty: DifficultyId =
         parsed.selectedDifficulty && DIFFICULTY_ORDER.includes(parsed.selectedDifficulty)
           ? parsed.selectedDifficulty
@@ -134,6 +153,8 @@ export function loadMetaProfile(storage?: StorageLike): MetaProfile {
         totalShardsEarned: Math.max(0, Math.floor(safeNum(parsed.totalShardsEarned))),
         unlockedShips: unlocked,
         selectedShip,
+        unlockedSkins,
+        selectedSkin,
         selectedDifficulty,
         metaUpgrades: upgrades,
         runsPlayed: Math.max(0, Math.floor(safeNum(parsed.runsPlayed))),
@@ -229,6 +250,25 @@ export function unlockOrSelectShip(
   profile.quantumShards -= spec.unlockCost;
   profile.unlockedShips.push(shipId);
   profile.selectedShip = shipId;
+  saveMetaProfile(profile, storage);
+  return true;
+}
+
+export function unlockOrSelectSkin(
+  profile: MetaProfile,
+  skinId: ShipSkinId,
+  storage?: StorageLike,
+): boolean {
+  if (profile.unlockedSkins.includes(skinId)) {
+    profile.selectedSkin = skinId;
+    saveMetaProfile(profile, storage);
+    return true;
+  }
+  const spec = SHIP_SKINS[skinId];
+  if (!spec || profile.quantumShards < spec.unlockCost) return false;
+  profile.quantumShards -= spec.unlockCost;
+  profile.unlockedSkins.push(skinId);
+  profile.selectedSkin = skinId;
   saveMetaProfile(profile, storage);
   return true;
 }

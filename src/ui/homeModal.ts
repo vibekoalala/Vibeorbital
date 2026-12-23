@@ -7,25 +7,30 @@ import {
   META_UPGRADE_ORDER,
   SHIP_CLASSES,
   SHIP_CLASS_ORDER,
+  SHIP_SKINS,
+  SHIP_SKIN_ORDER,
 } from '../game/rogueliteConfig';
 import type {
   DifficultyId,
   MetaUpgradeId,
   ShipClassId,
+  ShipSkinId,
 } from '../game/types';
 import { queryRequired, renderLevelPips, setTextIfChanged, toHexColor } from './dom';
 import { formatDuration, formatInt } from './format';
+import { renderShipSkinPreview } from './shipSkinPreview';
 
 export interface HomeModalCallbacks {
   onLaunchRun: (sandboxInvincible: boolean) => void;
   onSelectShip: (shipId: ShipClassId) => void;
+  onSelectSkin: (skinId: ShipSkinId) => void;
   onSelectDifficulty: (diffId: DifficultyId) => void;
   onBuyMetaUpgrade: (id: MetaUpgradeId) => void;
   onRefundMetaUpgrades: () => void;
   onToggleMute: () => boolean;
 }
 
-type HomeTabId = 'deploy' | 'meta' | 'archives';
+type HomeTabId = 'deploy' | 'hangar' | 'meta' | 'archives';
 
 export class HomeModalController {
   private readonly callbacks: HomeModalCallbacks;
@@ -35,6 +40,9 @@ export class HomeModalController {
   private readonly tabButtons: Map<HomeTabId, HTMLButtonElement> = new Map();
   private readonly tabPanels: Map<HomeTabId, HTMLDivElement> = new Map();
   private readonly shipGridEl: HTMLDivElement;
+  private readonly hangarClassBarEl: HTMLDivElement;
+  private readonly hangarBoostBtn: HTMLButtonElement;
+  private readonly skinGridEl: HTMLDivElement;
   private readonly difficultyGridEl: HTMLDivElement;
   private readonly metaGridEl: HTMLDivElement;
   private readonly refundBtn: HTMLButtonElement;
@@ -42,6 +50,10 @@ export class HomeModalController {
 
   private activeTab: HomeTabId = 'deploy';
   private lastProfile: MetaProfile | null = null;
+  private hangarPreviewClass: ShipClassId = 'vanguard';
+  private hangarPreviewBoost = false;
+  private hangarCanvases: Array<{ canvas: HTMLCanvasElement; skinId: ShipSkinId }> = [];
+  private hangarRafId: number | null = null;
 
   constructor(callbacks: HomeModalCallbacks) {
     this.callbacks = callbacks;
@@ -68,6 +80,7 @@ export class HomeModalController {
 
         <div class="home-tabs" role="tablist" aria-label="Sections du Hangar">
           <button class="home-tab-btn is-active" data-tab="deploy" type="button" role="tab" aria-selected="true">Déploiement</button>
+          <button class="home-tab-btn" data-tab="hangar" type="button" role="tab" aria-selected="false">Hangar</button>
           <button class="home-tab-btn" data-tab="meta" type="button" role="tab" aria-selected="false">Atelier Méta</button>
           <button class="home-tab-btn" data-tab="archives" type="button" role="tab" aria-selected="false">Archives &amp; Commandes</button>
         </div>
@@ -93,6 +106,20 @@ export class HomeModalController {
             <div class="home-launch-row">
               <button class="home-launch-btn primary" id="home-launch-survival" type="button">🚀 Lancer l'Expédition (Survie)</button>
               <button class="home-launch-btn secondary" id="home-launch-sandbox" type="button">🧪 Bac à Sable (Invincible · 0 ✦)</button>
+            </div>
+          </div>
+
+          <div class="home-tab-panel hidden" data-panel="hangar">
+            <div class="home-section">
+              <div class="home-section-head">
+                <h2 class="home-section-title">Atelier de Livrées &amp; Skins</h2>
+                <span class="home-section-hint">Personnalisez le design de vos vaisseaux avec vos Éclats Quantiques ✦</span>
+              </div>
+              <div class="hangar-toolbar">
+                <div class="hangar-class-bar" id="hangar-class-bar" role="group" aria-label="Aperçu par classe"></div>
+                <button class="hangar-boost-btn" id="hangar-boost-btn" type="button">⚡ Aperçu Boost</button>
+              </div>
+              <div class="skin-grid" id="home-skin-grid"></div>
             </div>
           </div>
 
@@ -147,6 +174,9 @@ export class HomeModalController {
     this.walletEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#home-wallet');
     this.muteBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#home-mute-btn');
     this.shipGridEl = queryRequired<HTMLDivElement>(this.backdropEl, '#home-ship-grid');
+    this.hangarClassBarEl = queryRequired<HTMLDivElement>(this.backdropEl, '#hangar-class-bar');
+    this.hangarBoostBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#hangar-boost-btn');
+    this.skinGridEl = queryRequired<HTMLDivElement>(this.backdropEl, '#home-skin-grid');
     this.difficultyGridEl = queryRequired<HTMLDivElement>(
       this.backdropEl,
       '#home-difficulty-grid',
@@ -202,15 +232,24 @@ export class HomeModalController {
       this.refundBtn.blur();
       this.callbacks.onRefundMetaUpgrades();
     });
+
+    this.hangarBoostBtn.addEventListener('click', () => {
+      this.hangarBoostBtn.blur();
+      this.hangarPreviewBoost = !this.hangarPreviewBoost;
+      this.hangarBoostBtn.classList.toggle('is-active', this.hangarPreviewBoost);
+    });
   }
 
   public show(profile: MetaProfile): void {
+    this.hangarPreviewClass = profile.selectedShip;
     this.backdropEl.classList.remove('hidden');
     this.sync(profile);
+    this.updateHangarAnimationLoop();
   }
 
   public hide(): void {
     this.backdropEl.classList.add('hidden');
+    this.stopHangarAnimation();
   }
 
   public isVisible(): boolean {
@@ -218,6 +257,7 @@ export class HomeModalController {
   }
 
   public dispose(): void {
+    this.stopHangarAnimation();
     this.backdropEl.remove();
   }
 
@@ -232,11 +272,48 @@ export class HomeModalController {
     if (this.activeTab === 'deploy') {
       this.renderShips(profile);
       this.renderDifficulties(profile);
+    } else if (this.activeTab === 'hangar') {
+      this.renderHangar(profile);
     } else if (this.activeTab === 'meta') {
       this.renderMetaUpgrades(profile);
     } else {
       this.renderArchives(profile);
     }
+    this.updateHangarAnimationLoop();
+  }
+
+  private stopHangarAnimation(): void {
+    if (this.hangarRafId !== null) {
+      cancelAnimationFrame(this.hangarRafId);
+      this.hangarRafId = null;
+    }
+  }
+
+  private updateHangarAnimationLoop(): void {
+    const shouldAnimate =
+      this.isVisible() && this.activeTab === 'hangar' && this.hangarCanvases.length > 0;
+    if (!shouldAnimate) {
+      this.stopHangarAnimation();
+      return;
+    }
+    if (this.hangarRafId !== null) return;
+    const tick = (now: number): void => {
+      if (!this.isVisible() || this.activeTab !== 'hangar') {
+        this.hangarRafId = null;
+        return;
+      }
+      const animTime = now * 0.001;
+      for (let i = 0; i < this.hangarCanvases.length; i++) {
+        const entry = this.hangarCanvases[i];
+        renderShipSkinPreview(entry.canvas, entry.skinId, this.hangarPreviewClass, {
+          animTime,
+          boosting: this.hangarPreviewBoost,
+          showRealScale: true,
+        });
+      }
+      this.hangarRafId = requestAnimationFrame(tick);
+    };
+    this.hangarRafId = requestAnimationFrame(tick);
   }
 
   private setActiveTab(tab: HomeTabId): void {
@@ -294,7 +371,7 @@ export class HomeModalController {
       const weaponName = WEAPONS[spec.startingWeapon].name;
       card.innerHTML = `
         <div class="ship-card-head">
-          <span class="ship-swatch" style="background: ${accent}; box-shadow: 0 0 10px ${accent};"></span>
+          <canvas class="ship-preview-mini" width="44" height="44" aria-hidden="true"></canvas>
           <div class="ship-name-wrap">
             <div class="ship-name">${spec.name}</div>
             <div class="ship-weapon">Arme : ${weaponName}</div>
@@ -306,6 +383,14 @@ export class HomeModalController {
           <button class="ship-action-btn ${btnClass}" type="button" ${btnDisabled ? 'disabled' : ''}>${btnLabel}</button>
         </div>
       `;
+
+      const miniCanvas = card.querySelector<HTMLCanvasElement>('.ship-preview-mini');
+      if (miniCanvas) {
+        renderShipSkinPreview(miniCanvas, profile.selectedSkin, shipId, {
+          compact: true,
+          showRealScale: false,
+        });
+      }
 
       const actionBtn = card.querySelector<HTMLButtonElement>('.ship-action-btn')!;
       actionBtn.addEventListener('click', (e) => {
@@ -323,6 +408,107 @@ export class HomeModalController {
       }
 
       this.shipGridEl.appendChild(card);
+    }
+  }
+
+  private renderHangar(profile: MetaProfile): void {
+    // Class preview selector bar
+    this.hangarClassBarEl.innerHTML = '';
+    for (const shipId of SHIP_CLASS_ORDER) {
+      const spec = SHIP_CLASSES[shipId];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hangar-class-btn';
+      if (this.hangarPreviewClass === shipId) btn.classList.add('is-active');
+      const accent = toHexColor(spec.accentColor);
+      btn.style.setProperty('--ship-accent', accent);
+      btn.innerHTML = `<span class="hangar-class-dot" style="background:${accent}"></span>${spec.name}`;
+      btn.addEventListener('click', () => {
+        btn.blur();
+        this.hangarPreviewClass = shipId;
+        this.renderHangar(profile);
+      });
+      this.hangarClassBarEl.appendChild(btn);
+    }
+    this.hangarBoostBtn.classList.toggle('is-active', this.hangarPreviewBoost);
+
+    // Skin shop cards
+    this.skinGridEl.innerHTML = '';
+    this.hangarCanvases = [];
+
+    for (const skinId of SHIP_SKIN_ORDER) {
+      const spec = SHIP_SKINS[skinId];
+      const unlocked = profile.unlockedSkins.includes(skinId);
+      const selected = profile.selectedSkin === skinId;
+      const canAfford = profile.quantumShards >= spec.unlockCost;
+
+      const card = document.createElement('div');
+      card.className = 'skin-card';
+      if (selected) card.classList.add('is-selected');
+      if (!unlocked) card.classList.add('is-locked');
+      card.style.setProperty('--skin-accent', spec.accentColor);
+
+      let statusLabel = `${formatInt(spec.unlockCost)} ✦`;
+      let statusClass = 'is-price';
+      let btnLabel = `Débloquer · ${formatInt(spec.unlockCost)} ✦`;
+      let btnClass = 'is-unlock';
+      let btnDisabled = !canAfford;
+
+      if (selected) {
+        statusLabel = 'Équipé';
+        statusClass = 'is-equipped';
+        btnLabel = 'Équipé';
+        btnClass = 'is-selected';
+        btnDisabled = false;
+      } else if (unlocked) {
+        statusLabel = spec.unlockCost === 0 ? 'Par défaut' : 'Débloqué';
+        statusClass = 'is-owned';
+        btnLabel = 'Équiper';
+        btnClass = 'is-select';
+        btnDisabled = false;
+      }
+
+      card.innerHTML = `
+        <canvas class="skin-preview-canvas" width="280" height="128" aria-label="Aperçu du skin ${spec.name}"></canvas>
+        <div class="skin-card-head">
+          <div class="skin-name-wrap">
+            <div class="skin-name">${spec.name}</div>
+            <div class="skin-subtitle">${spec.subtitle}</div>
+          </div>
+          <span class="skin-status-pill ${statusClass}">${statusLabel}</span>
+        </div>
+        <p class="skin-desc">${spec.description}</p>
+        <div class="skin-card-footer">
+          <button class="ship-action-btn ${btnClass}" type="button" ${btnDisabled ? 'disabled' : ''}>${btnLabel}</button>
+        </div>
+      `;
+
+      const canvas = card.querySelector<HTMLCanvasElement>('.skin-preview-canvas')!;
+      this.hangarCanvases.push({ canvas, skinId });
+
+      const actionBtn = card.querySelector<HTMLButtonElement>('.ship-action-btn')!;
+      actionBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        actionBtn.blur();
+        if (!selected && (unlocked || canAfford)) {
+          this.callbacks.onSelectSkin(skinId);
+        }
+      });
+
+      if (unlocked && !selected) {
+        card.addEventListener('click', () => {
+          this.callbacks.onSelectSkin(skinId);
+        });
+      }
+
+      this.skinGridEl.appendChild(card);
+
+      // Paint initial frame immediately so there's zero blank flash before RAF.
+      renderShipSkinPreview(canvas, skinId, this.hangarPreviewClass, {
+        animTime: 0,
+        boosting: this.hangarPreviewBoost,
+        showRealScale: true,
+      });
     }
   }
 

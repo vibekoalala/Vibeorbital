@@ -33,6 +33,7 @@ import {
   refundMetaUpgrades,
   saveMetaProfile,
   unlockOrSelectShip,
+  unlockOrSelectSkin,
   type MetaProfile,
   type ShardRewardBreakdown,
 } from './game/metaProfile';
@@ -46,6 +47,7 @@ import type {
   MetaUpgradeId,
   PerkId,
   ShipClassId,
+  ShipSkinId,
   Station,
   UpgradeId,
   WeaponId,
@@ -358,6 +360,7 @@ async function main(): Promise<void> {
     gameState = createGameState(bodies, physicsConfig, {
       preferInvincible: sandboxInvincible,
       shipClass: metaProfile.selectedShip,
+      shipSkin: metaProfile.selectedSkin,
       difficulty: metaProfile.selectedDifficulty,
       bonuses,
     });
@@ -400,6 +403,16 @@ async function main(): Promise<void> {
       sound.unlock();
       if (unlockOrSelectShip(metaProfile, shipId)) {
         sound.playBuy();
+      }
+      homeModal.sync(metaProfile);
+    },
+    onSelectSkin: (skinId: ShipSkinId) => {
+      sound.unlock();
+      if (unlockOrSelectSkin(metaProfile, skinId)) {
+        sound.playBuy();
+        if (gameState) {
+          gameState.player.shipSkin = metaProfile.selectedSkin;
+        }
       }
       homeModal.sync(metaProfile);
     },

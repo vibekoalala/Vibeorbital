@@ -3,8 +3,67 @@ import type {
   MetaUpgradeId,
   PerkId,
   ShipClassId,
+  ShipSkinId,
   WeaponId,
 } from './types';
+
+export interface ShipSkinSpec {
+  id: ShipSkinId;
+  name: string;
+  subtitle: string;
+  description: string;
+  unlockCost: number;
+  accentColor: string;
+}
+
+export const SHIP_SKIN_ORDER: ShipSkinId[] = ['classic', 'aero', 'neon', 'scifi', 'relic'];
+
+export const SHIP_SKINS: Record<ShipSkinId, ShipSkinSpec> = {
+  classic: {
+    id: 'classic',
+    name: 'Classique',
+    subtitle: 'Silhouette vectorielle d’origine',
+    description: 'Le châssis triangulaire historique de Vibeorbital, sobre et familier.',
+    unlockCost: 0,
+    accentColor: '#56cfe1',
+  },
+  aero: {
+    id: 'aero',
+    name: 'Aéro-Tactique',
+    subtitle: 'Chasseur multi-couches & relief',
+    description:
+      'Carlingue sculptée en 3 plans, plaques de blindage en relief, verrière effilée et feux de navigation.',
+    unlockCost: 45,
+    accentColor: '#72efdd',
+  },
+  neon: {
+    id: 'neon',
+    name: 'Néo-Vectoriel',
+    subtitle: 'Coque sombre & doubles lignes néon',
+    description:
+      'Blindage noir profond souligné de doubles tracés lumineux haute lisibilité et cœur géométrique.',
+    unlockCost: 60,
+    accentColor: '#f72585',
+  },
+  scifi: {
+    id: 'scifi',
+    name: 'Hard Sci-Fi',
+    subtitle: 'Alliage segmenté & nacelles motrices',
+    description:
+      'Architecture industrielle utilitaire en titane, moteurs sur pylônes et armement apparent.',
+    unlockCost: 75,
+    accentColor: '#ffd166',
+  },
+  relic: {
+    id: 'relic',
+    name: 'Relique Stellaire',
+    subtitle: 'Courbes célestes & lévitation',
+    description:
+      'Lignes organiques fluides accompagnées d’ailettes et d’anneaux en lévitation magnétique.',
+    unlockCost: 95,
+    accentColor: '#c77dff',
+  },
+};
 
 export interface ShipClassSpec {
   id: ShipClassId;

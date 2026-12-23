@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Graphics } from 'pixi.js';
+import { SHIP_CLASSES, SHIP_CLASS_ORDER, SHIP_SKIN_ORDER } from '../src/game/rogueliteConfig';
 import type { Projectile } from '../src/game/types';
 import {
   applySpaghettificationOffset,
   computeSpaghettification,
   createSpaghettificationState,
 } from '../src/render/blackHoleVisual.ts';
+import {
+  drawPlayerHull,
+  drawPlayerThrusters,
+  getPlayerSkinPalette,
+} from '../src/render/playerShipRenderer.ts';
 import { computeEdgeChevronPose } from '../src/render/tacticalOverlayRenderer.ts';
 import { createTrailBuffer } from '../src/simulation/body';
-import { createTestBody } from './helpers/fixtures';
+import { createTestBody, createTestState } from './helpers/fixtures';
 
 test('computeEdgeChevronPose returns null when target is inside padded viewport bounds', () => {
   assert.equal(computeEdgeChevronPose(640, 360, 1280, 720, 26), null);
@@ -138,4 +145,97 @@ test('applySpaghettificationOffset stretches along pull axis and compresses perp
   applySpaghettificationOffset(10, 5, spag, out);
   assert.equal(out.x, 10);
   assert.equal(out.y, 5);
+});
+
+test('drawPlayerHull and drawPlayerThrusters render all 5 skins across all 4 ship classes cleanly', () => {
+  function createMockGraphics() {
+    let draws = 0;
+    let nonFinite = 0;
+    const check = (...vals: number[]) => {
+      for (const v of vals) {
+        if (!Number.isFinite(v)) nonFinite++;
+      }
+    };
+    const g = {
+      moveTo(x: number, y: number) {
+        check(x, y);
+        return g;
+      },
+      lineTo(x: number, y: number) {
+        check(x, y);
+        return g;
+      },
+      closePath() {
+        return g;
+      },
+      circle(x: number, y: number, r: number) {
+        check(x, y, r);
+        return g;
+      },
+      fill() {
+        draws++;
+        return g;
+      },
+      stroke() {
+        draws++;
+        return g;
+      },
+      getStats: () => ({ draws, nonFinite }),
+    };
+    return g;
+  }
+
+  const spag = createSpaghettificationState();
+  spag.strength = 0.65;
+  spag.dirX = 0.6;
+  spag.dirY = 0.8;
+  spag.stretch = 2.4;
+  spag.squeeze = 0.5;
+
+  for (const skinId of SHIP_SKIN_ORDER) {
+    for (const shipClass of SHIP_CLASS_ORDER) {
+      const spec = SHIP_CLASSES[shipClass];
+      const pal = getPlayerSkinPalette(shipClass, spec.hullColor, spec.accentColor);
+      assert.equal(pal.hull, spec.hullColor);
+      assert.equal(pal.accent, spec.accentColor);
+
+      const mock = createMockGraphics();
+      const g = mock as unknown as Graphics;
+
+      drawPlayerHull(
+        g,
+        120,
+        -45,
+        Math.cos(0.7),
+        Math.sin(0.7),
+        12,
+        1.2,
+        shipClass,
+        skinId,
+        spec.hullColor,
+        spec.accentColor,
+        2.5,
+        true,
+        spag,
+      );
+
+      const state = createTestState({
+        player: {
+          shipClass,
+          shipSkin: skinId,
+          localThrust: { x: 1, y: 0.8 },
+          isBoosting: true,
+        },
+      });
+      drawPlayerThrusters(g, 120, -45, Math.cos(0.7), Math.sin(0.7), 12, state.player, 2.5);
+
+      // Also test reverse thrust
+      state.player.localThrust.x = -1;
+      drawPlayerThrusters(g, 120, -45, Math.cos(0.7), Math.sin(0.7), 12, state.player, 2.5);
+
+      const stats = mock.getStats();
+      assert.ok(stats.draws > 0, `Expected draw calls for ${skinId}/${shipClass}`);
+      assert.equal(stats.nonFinite, 0, `Unexpected non-finite coord for ${skinId}/${shipClass}`);
+    }
+  }
 });

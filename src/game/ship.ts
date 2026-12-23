@@ -24,6 +24,7 @@ import type {
   PlayerShip,
   ShipClassId,
   ShipRunBonuses,
+  ShipSkinId,
   Station,
 } from './types';
 
@@ -41,6 +42,7 @@ export function createPlayerShip(
   preferInvincible = false,
   bonuses?: ShipRunBonuses,
   shipClass: ShipClassId = 'vanguard',
+  shipSkin: ShipSkinId = 'classic',
 ): PlayerShip {
   const runBonuses = bonuses ?? createDefaultShipRunBonuses(shipClass);
   let x = 11_000;
@@ -128,6 +130,7 @@ export function createPlayerShip(
     usedInvincible: preferInvincible,
     runEndReason: 'none',
     shipClass,
+    shipSkin,
     bonuses: runBonuses,
     gameOver: false,
     survivalTimeSec: 0,

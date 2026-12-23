@@ -42,8 +42,9 @@ Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante rÃ©gie par 
 
 ### 3.1 Ã‰cran d'accueil sur galaxie N-corps vivante
 - Au lancement (ou aprÃ¨s un retour au hangar), le jeu applique la classe `body.in-home-screen` qui estompe le HUD de vol (`opacity: 0; pointer-events: none`) pour laisser la galaxie N-corps vivre en arriÃ¨re-plan sous un voile radial semi-transparent (`.home-backdrop`, `.home-card`).
-- L'interface d'accueil prÃ©sente l'en-tÃªte de l'Ã©dition, le compteur persistant d'**Ã‰clats Quantiques (`âœ¦`)** (`.shards-pill`) et **3 onglets** dÃ©diÃ©s (`.home-tabs`) :
-  - **DÃ©ploiement** : grille 2Ã—2 des 4 classes de vaisseaux (`.ship-grid`), sÃ©lection des 3 secteurs de difficultÃ© (`.difficulty-grid`) et barre de lancement (`.home-launch-row`) ;
+- L'interface d'accueil prÃ©sente l'en-tÃªte de l'Ã©dition, le compteur persistant d'**Ã‰clats Quantiques (`âœ¦`)** (`.shards-pill`) et **4 onglets** dÃ©diÃ©s (`.home-tabs`) :
+  - **DÃ©ploiement** : grille 2Ã—2 des 4 classes de vaisseaux (`.ship-grid`, avec miniature vectorielle reflÃ©tant le skin Ã©quipÃ©), sÃ©lection des 3 secteurs de difficultÃ© (`.difficulty-grid`) et barre de lancement (`.home-launch-row`) ;
+  - **Hangar** : magasin de livrÃ©es et skins de vaisseaux (`.skin-grid`) avec aperÃ§u vectoriel animÃ© en direct par classe (`.hangar-class-bar`, bascule *Boost* et vignette `1Ã— jeu`), achat permanent en Ã‰clats Quantiques (`âœ¦`) et Ã©quipement instantanÃ© ;
   - **Atelier MÃ©ta** : 8 amÃ©liorations mÃ©ta permanentes (`.meta-grid`) avec barre de remboursement intÃ©gral (`.meta-refund-row`) ;
   - **Archives & Commandes** : records, statistiques cumulÃ©es de carriÃ¨re (`.archives-grid`) et fiche synthÃ©tique des commandes clavier/souris (`.controls-sheet`).
 
@@ -53,6 +54,14 @@ Chaque chÃ¢ssis modifie les statistiques de dÃ©part (`ShipRunBonuses` : coqu
 2. **Intercepteur Nova** (`phantom`) â€” chÃ¢ssis lÃ©ger orientÃ© vitesse, agilitÃ© et cadence (**Saut Warp intÃ©grÃ©** dÃ¨s le dÃ©part, `warp_drive` niv. 1) ;
 3. **Bastion Orbital** (`bastion`) â€” plate-forme blindÃ©e privilÃ©giant coque, bouclier et dÃ©fense ;
 4. **Archonte Gravitationnel** (`archon`) â€” vaisseau avancÃ© axÃ© sur l'Ã©nergie, les capacitÃ©s et la maÃ®trise gravitationnelle (**Nova IEM intÃ©grÃ©e** dÃ¨s le dÃ©part, `emp_nova` niv. 1).
+
+### 3.2 bis Magasin de skins du Hangar (`ShipSkinId`)
+5 styles visuels persistants (`unlockedSkins`, `selectedSkin` dans `MetaProfile`, achetables via `unlockOrSelectSkin`) s'appliquant au vaisseau du joueur en jeu (avec gÃ©omÃ©trie dÃ©diÃ©e pour chacune des 4 classes, tuyÃ¨res/flammes multi-couches et compatibilitÃ© spaghettification) ainsi qu'aux aperÃ§us du Hangar et du DÃ©ploiement :
+1. **Classique** (`classic`, `0 âœ¦`) â€” silhouette vectorielle triangulaire d'origine, dÃ©bloquÃ©e et Ã©quipÃ©e par dÃ©faut ;
+2. **AÃ©ro-Tactique** (`aero`, `45 âœ¦`) â€” chasseur multi-couches en 3 plans, verriÃ¨re effilÃ©e et feux de navigation ;
+3. **NÃ©o-Vectoriel** (`neon`, `60 âœ¦`) â€” coque sombre soulignÃ©e de doubles tracÃ©s nÃ©on haute lisibilitÃ© ;
+4. **Hard Sci-Fi** (`scifi`, `75 âœ¦`) â€” alliage titane segmentÃ©, nacelles motrices sur pylÃ´nes et armement apparent ;
+5. **Relique Stellaire** (`relic`, `95 âœ¦`) â€” courbes cÃ©lestes fluides avec ailettes et anneaux en lÃ©vitation magnÃ©tique.
 
 ### 3.3 Les 3 secteurs de difficultÃ© (`DifficultyId`)
 1. **Standard** (`standard`) â€” Ã©quilibre nominal de la galaxie et des vagues ennemies ;
@@ -297,6 +306,7 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut dÃ©clencher un saut 
   - [`bodySpriteLayer.ts`](src/render/bodySpriteLayer.ts) (`BodySpriteLayer`) â€” gestion incrÃ©mentale des graphismes Pixi des astres, interpolation et mise Ã  l'Ã©chelle LOD ;
   - [`trajectoryRenderer.ts`](src/render/trajectoryRenderer.ts) (`TrajectoryRenderer`) â€” traÃ®nÃ©es orbitales via `forEachTrailPoint` et prÃ©dictions inertielles / relatives SOI ;
   - [`entityRenderer.ts`](src/render/entityRenderer.ts) (`EntityRenderer`) â€” couronnes solaires, scan stellaire, trous de ver, stations, astÃ©roÃ¯des, bonus, dÃ©bris, projectiles, ennemis (flou radar capteur) et vaisseau joueur + drones, avec `isInBounds`, `drawHealthBar`, `drawSwirlArcs` et `drawRotatedPoly` sans allocation ;
+  - [`playerShipRenderer.ts`](src/render/playerShipRenderer.ts) (`drawPlayerHull`, `drawPlayerThrusters`, `getPlayerSkinPalette`) â€” rendu vectoriel PixiJS sans allocation des 5 skins joueur (`classic`, `aero`, `neon`, `scifi`, `relic`) sur les 4 classes de chÃ¢ssis avec flammes multi-couches et support de la spaghettification ;
   - [`vfxRenderer.ts`](src/render/vfxRenderer.ts) (`VfxRenderer`) â€” effets transitoires plafonnÃ©s Ã  `MAX_ACTIVE_EFFECTS = 160` (suppression des plus anciens en dÃ©passement) ;
   - [`tacticalOverlayRenderer.ts`](src/render/tacticalOverlayRenderer.ts) (`TacticalOverlayRenderer`, `computeEdgeChevronPose`) â€” chevrons de bord d'Ã©cran, rÃ©ticules de contrat/balise, plus proches stations/ennemis (tampon prÃ©-allouÃ©) et viseur ;
   - [`floatingTextOverlay.ts`](src/render/floatingTextOverlay.ts) (`FloatingTextOverlay`) â€” pool DOM de `24` emplacements avec vÃ©rification d'Ã©tat sale (*dirty-checking*) par propriÃ©tÃ©.
@@ -305,7 +315,8 @@ Depuis l'onglet **Contrats & Hyperdrive**, le joueur peut dÃ©clencher un saut 
   - [`format.ts`](src/ui/format.ts) â€” formatage numÃ©rique et temporel partagÃ© (`formatInt`, `formatDuration`, `formatMultiplier`) ;
   - [`hud.ts`](src/ui/hud.ts) (`HudController`) â€” panneau principal, dÃ©lÃ©gation vers [`hud/actionBars.ts`](src/ui/hud/actionBars.ts) (`HudActionBars` : barre de capacitÃ©s Warp/IEM et barre d'armes 1â€“6) et [`hud/overlays.ts`](src/ui/hud/overlays.ts) (`HudOverlays` : banniÃ¨re de boss, pile d'alertes indexÃ©e par ID et panneau d'arrimage), avec Ã©critures DOM conditionnelles (*dirty-checking*) et `dispose()` ;
   - [`shopModal.ts`](src/ui/shopModal.ts) (`ShopModalController`) â€” coquille de la modale de station, en-tÃªte, bouton d'extraction, navigation par onglets, `hide()` / `dispose()`, dÃ©lÃ©gation vers [`shop/arsenalTab.ts`](src/ui/shop/arsenalTab.ts) (`ShopArsenalTab`), [`shop/marketTab.ts`](src/ui/shop/marketTab.ts) (`ShopMarketTab`) et [`shop/contractsTab.ts`](src/ui/shop/contractsTab.ts) (`ShopContractsTab` + carte galactique interactive) ;
-  - [`homeModal.ts`](src/ui/homeModal.ts) (`HomeModalController`) â€” Ã©cran d'accueil avec rendu limitÃ© Ã  l'onglet actif lors de `sync()` (et rendu immÃ©diat au changement d'onglet) et `dispose()` ;
+  - [`homeModal.ts`](src/ui/homeModal.ts) (`HomeModalController`) â€” Ã©cran d'accueil Ã  4 onglets (*DÃ©ploiement*, *Hangar*, *Atelier MÃ©ta*, *Archives & Commandes*) avec rendu limitÃ© Ã  l'onglet actif lors de `sync()`, animation des aperÃ§us du Hangar uniquement lorsque l'onglet est visible, et `dispose()` ;
+  - [`shipSkinPreview.ts`](src/ui/shipSkinPreview.ts) (`renderShipSkinPreview`) â€” adaptateur Canvas 2D rÃ©utilisant directement `playerShipRenderer.ts` pour garantir une paritÃ© visuelle 1:1 entre les aperÃ§us du Hangar / DÃ©ploiement et le jeu PixiJS ;
   - [`perkModal.ts`](src/ui/perkModal.ts) (`PerkModalController`), [`gameOverModal.ts`](src/ui/gameOverModal.ts) (`GameOverModalController`), [`minimap.ts`](src/ui/minimap.ts) (`MinimapController`) et [`perfOverlay.ts`](src/ui/perfOverlay.ts) (`PerfOverlayController`) â€” cycle de vie homogÃ©nÃ©isÃ© (`hide()` sur les modales et `dispose()` sur tous les contrÃ´leurs UI) ;
   - Feuilles de style modulaires sous `src/styles/` (`tokens`, `base`, `hud`, `minimap`, `shop`, `home`, `modals`, `perf`, `touch`) importÃ©es dans l'ordre exact de cascade par [`style.css`](src/style.css).
 

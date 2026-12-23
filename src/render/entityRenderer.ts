@@ -10,6 +10,7 @@ import {
   drawBlackHoleVisual,
   type SpaghettificationState,
 } from './blackHoleVisual';
+import { drawPlayerHull, drawPlayerThrusters } from './playerShipRenderer';
 
 const SWARMER_HULL = [1.25, 0, -0.9, 0.85, -0.45, 0, -0.9, -0.85] as const;
 const INTERCEPTOR_HULL = [
@@ -34,9 +35,6 @@ const BOSS_HULL = [
 const DREADNOUGHT_HULL = [
   1.25, 0.32, 1.25, -0.32, 0.4, -0.82, -0.85, -0.92, -1.15, -0.45, -1.15, 0.45, -0.85, 0.92, 0.4,
   0.82,
-] as const;
-const PLAYER_HULL = [
-  1.5, 0, -1.0, 1.05, -0.45, 0.32, -0.9, 0, -0.45, -0.32, -1.0, -1.05,
 ] as const;
 
 const PROJECTILE_TRAIL_BANDS = 6;
@@ -910,54 +908,9 @@ export class EntityRenderer {
     // Ship-local transform for hull & directional thruster jets.
     const c = Math.cos(p.angle);
     const s = Math.sin(p.angle);
-    const rc = c * r;
-    const rs = s * r;
 
     // Hull-mounted directional thruster plumes driven by ship-relative localThrust.
-    if (!p.dockedStationId) {
-      const flicker = 0.96 + 0.1 * Math.sin(animTime * 47) + 0.06 * Math.sin(animTime * 83);
-      const jetColor = p.isBoosting ? 0xffd166 : 0x56cfe1;
-
-      // Main rear engine plume when thrusting forward.
-      if (p.localThrust.x > 0.1) {
-        const len = (p.isBoosting ? 1.85 : 1.05) * p.localThrust.x * flicker;
-        const tipX = -0.85 - len;
-        g.moveTo(x + -0.85 * rc - -0.34 * rs, y + -0.85 * rs + -0.34 * rc)
-          .lineTo(x + tipX * rc, y + tipX * rs)
-          .lineTo(x + -0.85 * rc - 0.34 * rs, y + -0.85 * rs + 0.34 * rc)
-          .closePath()
-          .fill({ color: jetColor, alpha: 0.92 });
-      }
-
-      // Dual forward retro-thruster jets when thrusting backward.
-      if (p.localThrust.x < -0.1) {
-        const len = (p.isBoosting ? 1.15 : 0.72) * -p.localThrust.x * flicker;
-        const tipX = 0.55 + len;
-        for (let side = -1; side <= 1; side += 2) {
-          const ay = side * 0.34;
-          const by = side * 0.52;
-          const ty = side * 0.43;
-          g.moveTo(x + 0.55 * rc - ay * rs, y + 0.55 * rs + ay * rc)
-            .lineTo(x + tipX * rc - ty * rs, y + tipX * rs + ty * rc)
-            .lineTo(x + 0.55 * rc - by * rs, y + 0.55 * rs + by * rc)
-            .closePath()
-            .fill({ color: jetColor, alpha: 0.88 });
-        }
-      }
-
-      // Lateral RCS thruster jet from the opposite flank when strafing.
-      if (Math.abs(p.localThrust.y) > 0.1) {
-        const exhaustSide = p.localThrust.y > 0 ? -1 : 1; // fire port to go starboard, vice versa
-        const len = (p.isBoosting ? 1.15 : 0.72) * Math.abs(p.localThrust.y) * flicker;
-        const baseY = exhaustSide * 0.68;
-        const tipY = exhaustSide * (0.68 + len);
-        g.moveTo(x + -0.4 * rc - baseY * rs, y + -0.4 * rs + baseY * rc)
-          .lineTo(x + -0.25 * rc - tipY * rs, y + -0.25 * rs + tipY * rc)
-          .lineTo(x + -0.1 * rc - baseY * rs, y + -0.1 * rs + baseY * rc)
-          .closePath()
-          .fill({ color: jetColor, alpha: 0.88 });
-      }
-    }
+    drawPlayerThrusters(g, x, y, c, s, r, p, animTime);
 
     // Relative brake retro-glow.
     if (p.isBraking && !p.dockedStationId) {
@@ -1012,14 +965,22 @@ export class EntityRenderer {
         });
     }
 
-    drawRotatedPoly(g, x, y, c, s, r, PLAYER_HULL, playerSpag);
-    g.fill({ color: hullColor }).stroke({ width: strokeW, color: accentColor, alpha: 0.95 });
-
-    applySpaghettificationOffset(0.35 * rc, 0.35 * rs, playerSpag, spagOffsetScratch);
-    g.circle(x + spagOffsetScratch.x, y + spagOffsetScratch.y, r * 0.32 * playerSpag.squeeze).fill({
-      color: accentColor,
-      alpha: 0.95,
-    });
+    drawPlayerHull(
+      g,
+      x,
+      y,
+      c,
+      s,
+      r,
+      strokeW,
+      p.shipClass,
+      p.shipSkin,
+      hullColor,
+      accentColor,
+      animTime,
+      p.isBoosting && !p.dockedStationId,
+      playerSpag,
+    );
 
     // Orbiting defense drones + laser beams.
     const droneOrbitR = 24;
