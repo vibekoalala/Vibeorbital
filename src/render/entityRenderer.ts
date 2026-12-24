@@ -3,6 +3,7 @@ import { clamp, isInBounds, lerp, type ViewportBounds } from '../core/math';
 import { ENEMY_BALANCE, SNIPER_CHARGE_DURATION } from '../game/enemyConfig';
 import type { GameState, Station } from '../game/types';
 import { forEachTrailPoint, type CelestialBody, type Vec2 } from '../simulation/body';
+import { strokeArc } from './arc';
 import {
   applySpaghettificationOffset,
   computeSpaghettification,
@@ -101,12 +102,10 @@ function drawSwirlArcs(
   alpha: number,
 ): void {
   const step = (Math.PI * 2) / arcCount;
+  const style = { width: strokeWidth, color, alpha };
   for (let k = 0; k < arcCount; k++) {
     const a0 = baseAngle + k * step;
-    const a1 = a0 + arcSpan;
-    g.moveTo(cx + Math.cos(a0) * radius, cy + Math.sin(a0) * radius)
-      .arc(cx, cy, radius, a0, a1)
-      .stroke({ width: strokeWidth, color, alpha });
+    strokeArc(g, cx, cy, radius, a0, a0 + arcSpan, style);
   }
 }
 
@@ -240,9 +239,11 @@ export class EntityRenderer {
       const arcR = zoneR * 0.94;
       const startA = -Math.PI * 0.5;
       const endA = startA + Math.PI * 2 * ratio;
-      g.moveTo(bx + Math.cos(startA) * arcR, by + Math.sin(startA) * arcR)
-        .arc(bx, by, arcR, startA, endA)
-        .stroke({ width: strokeW * 1.9, color: 0xffe066, alpha: 0.9 });
+      strokeArc(g, bx, by, arcR, startA, endA, {
+        width: strokeW * 1.9,
+        color: 0xffe066,
+        alpha: 0.9,
+      });
     }
   }
 

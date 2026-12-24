@@ -1,6 +1,7 @@
 import type { Graphics } from 'pixi.js';
 import type { VisualEffectEvent } from '../core/effects';
 import { isInBounds, type ViewportBounds } from '../core/math';
+import { strokeArc } from './arc';
 
 const MAX_ACTIVE_EFFECTS = 160;
 
@@ -195,13 +196,11 @@ export class VfxRenderer {
         const a0 = -Math.PI * 0.65 + t * 2.2;
         const a1 = a0 + Math.PI * 1.15;
         const arcR = currR * 0.78;
-        g.moveTo(ev.x + Math.cos(a0) * arcR, ev.y + Math.sin(a0) * arcR)
-          .arc(ev.x, ev.y, arcR, a0, a1)
-          .stroke({
-            width: Math.max(minStroke * 1.4, 2 / zoom),
-            color: ev.secondaryColor ?? 0xfff3b0,
-            alpha: alpha * 0.8,
-          });
+        strokeArc(g, ev.x, ev.y, arcR, a0, a1, {
+          width: Math.max(minStroke * 1.4, 2 / zoom),
+          color: ev.secondaryColor ?? 0xfff3b0,
+          alpha: alpha * 0.8,
+        });
       } else if (ev.kind === 'asteroid_break') {
         g.circle(ev.x, ev.y, currR).stroke({
           width: Math.max(minStroke * 1.4, 2 / zoom),

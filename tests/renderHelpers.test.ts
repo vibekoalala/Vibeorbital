@@ -3,11 +3,13 @@ import test from 'node:test';
 import type { Graphics } from 'pixi.js';
 import { SHIP_CLASSES, SHIP_CLASS_ORDER, SHIP_SKIN_ORDER } from '../src/game/rogueliteConfig';
 import type { Projectile } from '../src/game/types';
+import { strokeArc } from '../src/render/arc.ts';
 import {
   applySpaghettificationOffset,
   computeSpaghettification,
   createSpaghettificationState,
 } from '../src/render/blackHoleVisual.ts';
+import { EntityRenderer } from '../src/render/entityRenderer.ts';
 import {
   drawPlayerHull,
   drawPlayerThrusters,
@@ -412,3 +414,173 @@ test('TrajectoryRenderer.drawPrediction draws transparent radial lines and inter
     'Expected translucent apoapsis stroke',
   );
 });
+
+test('strokeArc draws open circular arcs with strictly distinct vertices and guards degenerate inputs', () => {
+  const ops: Array<{ op: string; x?: number; y?: number }> = [];
+  const strokes: Array<{ width: number; color: number; alpha: number }> = [];
+  const g = {
+    moveTo(x: number, y: number) {
+      ops.push({ op: 'moveTo', x, y });
+      return g;
+    },
+    lineTo(x: number, y: number) {
+      ops.push({ op: 'lineTo', x, y });
+      return g;
+    },
+    arc() {
+      throw new Error('strokeArc must not call Graphics.arc()');
+    },
+    stroke(style: { width: number; color: number; alpha: number }) {
+      strokes.push(style);
+      return g;
+    },
+  };
+
+  // Degenerate inputs must be ignored cleanly.
+  strokeArc(g as unknown as Graphics, 10, 20, 0, 0, Math.PI, { width: 2, color: 0xffffff, alpha: 1 });
+  strokeArc(g as unknown as Graphics, 10, 20, 50, 1.2, 1.2, { width: 2, color: 0xffffff, alpha: 1 });
+  assert.equal(ops.length, 0);
+  assert.equal(strokes.length, 0);
+
+  // Valid swirl arc: starts with moveTo, followed by strictly distinct lineTo points.
+  strokeArc(g as unknown as Graphics, 250, -120, 80, 0.3, 0.3 + Math.PI * 0.44, {
+    width: 1.5,
+    color: 0xc77dff,
+    alpha: 0.55,
+  });
+
+  assert.equal(strokes.length, 1);
+  assert.equal(ops[0].op, 'moveTo');
+  assert.ok(ops.length >= 7);
+
+  for (let i = 1; i < ops.length; i++) {
+    const prev = ops[i - 1];
+    const curr = ops[i];
+    assert.equal(curr.op, 'lineTo');
+    assert.ok(Number.isFinite(curr.x!) && Number.isFinite(curr.y!));
+    const dist = Math.hypot(curr.x! - prev.x!, curr.y! - prev.y!);
+    assert.ok(dist > 1e-3, `Expected distinct consecutive arc points, got dist=${dist}`);
+  }
+});
+
+test('EntityRenderer renders wormholes and singularity projectiles without calling Graphics.arc()', () => {
+  let strokeCount = 0;
+  let lastPoint: { x: number; y: number } | null = null;
+  let duplicateSegmentCount = 0;
+  let nonFiniteCount = 0;
+
+  const check = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) nonFiniteCount++;
+  };
+
+  const g = {
+    clear() {
+      strokeCount = 0;
+      lastPoint = null;
+      duplicateSegmentCount = 0;
+      nonFiniteCount = 0;
+      return g;
+    },
+    circle(x: number, y: number, r: number) {
+      check(x, y);
+      if (!Number.isFinite(r)) nonFiniteCount++;
+      lastPoint = null;
+      return g;
+    },
+    ellipse(x: number, y: number, rx: number, ry: number) {
+      check(x, y);
+      if (!Number.isFinite(rx) || !Number.isFinite(ry)) nonFiniteCount++;
+      lastPoint = null;
+      return g;
+    },
+    rect(x: number, y: number, w: number, h: number) {
+      check(x, y);
+      if (!Number.isFinite(w) || !Number.isFinite(h)) nonFiniteCount++;
+      lastPoint = null;
+      return g;
+    },
+    moveTo(x: number, y: number) {
+      check(x, y);
+      lastPoint = { x, y };
+      return g;
+    },
+    lineTo(x: number, y: number) {
+      check(x, y);
+      if (lastPoint && Math.hypot(x - lastPoint.x, y - lastPoint.y) < 1e-6) {
+        duplicateSegmentCount++;
+      }
+      lastPoint = { x, y };
+      return g;
+    },
+    closePath() {
+      lastPoint = null;
+      return g;
+    },
+    arc() {
+      throw new Error('EntityRenderer must not call Graphics.arc()');
+    },
+    fill() {
+      return g;
+    },
+    stroke() {
+      strokeCount++;
+      lastPoint = null;
+      return g;
+    },
+  };
+
+  const state = createTestState({
+    wormholes: [
+      {
+        id: 'wh-1',
+        pairId: 'wh-pair-1',
+        label: 'Alpha',
+        position: { x: 400, y: -300 },
+        prevPosition: { x: 400, y: -300 },
+        velocity: { x: 0, y: 0 },
+        radius: 34,
+        phase: 1.2,
+        color: 0x00f5d4,
+      },
+    ],
+    projectiles: [
+      {
+        id: 'sing-1',
+        owner: 'player',
+        weaponId: 'singularity_cannon',
+        position: { x: 180, y: -120 },
+        prevPosition: { x: 180, y: -120 },
+        velocity: { x: 10, y: 0 },
+        radius: 5.5,
+        damage: 8.5,
+        gravityScale: 0.45,
+        age: 0.5,
+        maxAge: 3.5,
+        color: 0x9d4edd,
+        pierceLeft: 99,
+        splashRadius: 95,
+        homingTurnRate: 0,
+        vortexPullRadius: 155,
+        bouncesLeft: 0,
+        hitEnemyIds: new Set(),
+        trail: createTrailBuffer(4),
+      },
+    ],
+  });
+
+  const renderer = new EntityRenderer();
+  renderer.render(
+    g as unknown as Graphics,
+    [],
+    state,
+    { minX: -1000, maxX: 1000, minY: -1000, maxY: 1000 },
+    1.0,
+    2.0,
+    1.0,
+  );
+
+  assert.ok(strokeCount > 0);
+  assert.equal(duplicateSegmentCount, 0);
+  assert.equal(nonFiniteCount, 0);
+});
+
