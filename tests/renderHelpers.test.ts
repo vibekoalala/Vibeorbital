@@ -290,6 +290,8 @@ test('TrajectoryRenderer.drawPrediction draws planetary orbital rings without pl
       ],
       timeTicks: [],
       collisionPoint: null,
+      periapsis: null,
+      apoapsis: null,
       bodyPaths: [
         {
           bodyId: 'planet-1',
@@ -314,4 +316,99 @@ test('TrajectoryRenderer.drawPrediction draws planetary orbital rings without pl
   const planetStrokes = lineStrokes.filter((s) => s.color === planetColor);
   assert.equal(planetStrokes.length, 1);
   assert.equal(planetStrokes[0].alpha, 0.16);
+});
+
+test('TrajectoryRenderer.drawPrediction draws transparent radial lines and intersection dots for periapsis and apoapsis', () => {
+  const circles: Array<{ x: number; y: number; r: number }> = [];
+  const lineSegments: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+  const strokes: Array<{ color: number; alpha: number }> = [];
+  const fills: Array<{ color: number; alpha: number }> = [];
+  let cursor = { x: 0, y: 0 };
+
+  const g = {
+    clear() {
+      circles.length = 0;
+      lineSegments.length = 0;
+      strokes.length = 0;
+      fills.length = 0;
+      return g;
+    },
+    circle(x: number, y: number, r: number) {
+      circles.push({ x, y, r });
+      return g;
+    },
+    moveTo(x: number, y: number) {
+      cursor = { x, y };
+      return g;
+    },
+    lineTo(x: number, y: number) {
+      lineSegments.push({ x1: cursor.x, y1: cursor.y, x2: x, y2: y });
+      cursor = { x, y };
+      return g;
+    },
+    stroke(style: { color: number; alpha: number }) {
+      strokes.push(style);
+      return g;
+    },
+    fill(style: { color: number; alpha: number }) {
+      fills.push(style);
+      return g;
+    },
+  };
+
+  const prediction: TrajectoryPrediction = {
+    points: [
+      { x: 0, y: 0, t: 0 },
+      { x: 100, y: 0, t: 1 },
+    ],
+    timeTicks: [],
+    collision: null,
+    systemRelative: {
+      referenceBodyId: 'sun-1',
+      referenceBodyName: 'Sol',
+      referenceBodyType: 'sun',
+      referenceOrigin: { x: 500, y: 200 },
+      influenceRadius: 1500,
+      points: [
+        { x: 300, y: 200, t: 0 },
+        { x: 800, y: 200, t: 1 },
+      ],
+      timeTicks: [],
+      collisionPoint: null,
+      periapsis: { x: 300, y: 200, t: 0.2, distance: 200 },
+      apoapsis: { x: 800, y: 200, t: 0.8, distance: 300 },
+      bodyPaths: [],
+    },
+  };
+
+  const renderer = new TrajectoryRenderer();
+  renderer.drawPrediction(g as unknown as Graphics, prediction, 1.0, 0);
+
+  // Check radial line segments from the star origin to periapsis and apoapsis.
+  assert.ok(
+    lineSegments.some((s) => s.x1 === 500 && s.y1 === 200 && s.x2 === 300 && s.y2 === 200),
+    'Expected radial guide line from star to periapsis',
+  );
+  assert.ok(
+    lineSegments.some((s) => s.x1 === 500 && s.y1 === 200 && s.x2 === 800 && s.y2 === 200),
+    'Expected radial guide line from star to apoapsis',
+  );
+
+  // Check transparent intersection dots at both apsides (fill + subtle outer ring).
+  const periCircles = circles.filter((c) => c.x === 300 && c.y === 200);
+  const apoCircles = circles.filter((c) => c.x === 800 && c.y === 200);
+  assert.equal(periCircles.length, 2);
+  assert.equal(apoCircles.length, 2);
+
+  // Ensure both dots and lines use translucent alpha values (< 0.5).
+  assert.equal(fills.length, 2);
+  assert.ok(fills.every((f) => f.alpha > 0 && f.alpha < 0.5));
+  assert.ok(
+    strokes.some((s) => s.color === 0xffc87a && s.alpha > 0 && s.alpha < 0.5),
+    'Expected translucent periapsis stroke',
+  );
+  assert.ok(
+    strokes.some((s) => s.color === 0x7fd8ff && s.alpha > 0 && s.alpha < 0.5),
+    'Expected translucent apoapsis stroke',
+  );
 });

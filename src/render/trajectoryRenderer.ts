@@ -3,12 +3,15 @@ import { clamp, isInBounds, lerp, type ViewportBounds } from '../core/math';
 import type { PlayerShip } from '../game/types';
 import { forEachTrailPoint, type CelestialBody } from '../simulation/body';
 import type {
+  OrbitalApsis,
   RelativeTrajectory,
   TrajectoryPoint,
   TrajectoryPrediction,
 } from '../simulation/prediction';
 
 const TRAIL_OPACITY = 0.75;
+const PERIAPSIS_COLOR = 0xffc87a;
+const APOAPSIS_COLOR = 0x7fd8ff;
 
 /**
  * Renders historical orbital trails for celestial bodies & player ship,
@@ -124,8 +127,25 @@ export class TrajectoryRenderer {
     // Planetary orbital rings around the reference star.
     this.drawRelativeBodyRings(g, sysRel, zoom, 0.16);
 
+    // Subtle radial guide lines from the star to periapsis / apoapsis.
+    if (sysRel.periapsis) {
+      this.drawApsisLine(g, sysRel.referenceOrigin, sysRel.periapsis, zoom, PERIAPSIS_COLOR);
+    }
+    if (sysRel.apoapsis) {
+      this.drawApsisLine(g, sysRel.referenceOrigin, sysRel.apoapsis, zoom, APOAPSIS_COLOR);
+    }
+
     // Ship's system-relative orbital curve.
     this.drawTrajectoryCurve(g, sysRel.points, zoom, sysColor, 1.08, 0.95, 0.5, 0.18);
+
+    // Translucent intersection dots right on the curve at periapsis / apoapsis.
+    if (sysRel.periapsis) {
+      this.drawApsisPoint(g, sysRel.periapsis, zoom, PERIAPSIS_COLOR);
+    }
+    if (sysRel.apoapsis) {
+      this.drawApsisPoint(g, sysRel.apoapsis, zoom, APOAPSIS_COLOR);
+    }
+
     this.drawTrajectoryTicks(g, sysRel.timeTicks, zoom, sysColor, 1.0);
     if (sysRel.collisionPoint) {
       this.drawCollisionMarker(
@@ -236,5 +256,34 @@ export class TrajectoryRenderer {
         });
       }
     }
+  }
+
+  private drawApsisLine(
+    g: Graphics,
+    origin: { x: number; y: number },
+    apsis: OrbitalApsis,
+    zoom: number,
+    color: number,
+  ): void {
+    g.moveTo(origin.x, origin.y).lineTo(apsis.x, apsis.y).stroke({
+      width: clamp(1.0 / zoom, 0.7, 10),
+      color,
+      alpha: 0.26,
+    });
+  }
+
+  private drawApsisPoint(
+    g: Graphics,
+    apsis: OrbitalApsis,
+    zoom: number,
+    color: number,
+  ): void {
+    const dotR = 4.0 / zoom;
+    g.circle(apsis.x, apsis.y, dotR).fill({ color, alpha: 0.38 });
+    g.circle(apsis.x, apsis.y, dotR * 1.55).stroke({
+      width: clamp(1.0 / zoom, 0.7, 8),
+      color,
+      alpha: 0.28,
+    });
   }
 }

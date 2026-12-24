@@ -25,6 +25,13 @@ export interface RelativeBodyPath {
   orbitRadius: number;
 }
 
+export interface OrbitalApsis {
+  x: number;
+  y: number;
+  t: number;
+  distance: number;
+}
+
 export interface RelativeTrajectory {
   referenceBodyId: string;
   referenceBodyName: string;
@@ -34,6 +41,8 @@ export interface RelativeTrajectory {
   points: TrajectoryPoint[];
   timeTicks: Vec2[];
   collisionPoint: Vec2 | null;
+  periapsis: OrbitalApsis | null;
+  apoapsis: OrbitalApsis | null;
   bodyPaths: RelativeBodyPath[];
 }
 
@@ -202,6 +211,76 @@ function selectReferenceSun(
   return null;
 }
 
+function refineApsisAtIndex(
+  points: readonly TrajectoryPoint[],
+  index: number,
+  originX: number,
+  originY: number,
+  dPrev: number,
+  dCurr: number,
+  dNext: number,
+): OrbitalApsis {
+  const denom = dPrev - 2 * dCurr + dNext;
+  let offset = 0;
+  if (Math.abs(denom) > 1e-9) {
+    offset = clamp((0.5 * (dPrev - dNext)) / denom, -0.5, 0.5);
+  }
+
+  const pCurr = points[index];
+  const neighbor = offset >= 0 ? points[index + 1] : points[index - 1];
+  const frac = Math.abs(offset);
+  const x = pCurr.x + (neighbor.x - pCurr.x) * frac;
+  const y = pCurr.y + (neighbor.y - pCurr.y) * frac;
+  const t = pCurr.t + (neighbor.t - pCurr.t) * frac;
+  const distance = Math.hypot(x - originX, y - originY);
+
+  return { x, y, t, distance };
+}
+
+/**
+ * Detects the closest local minimum (periapsis) and farthest local maximum (apoapsis)
+ * of radial distance to `(originX, originY)` along a sampled relative trajectory.
+ * Only interior turning points are considered so monotonic escapes or horizon cutoffs
+ * are not misreported as apsides.
+ */
+function findRelativeApsides(
+  points: readonly TrajectoryPoint[],
+  originX: number,
+  originY: number,
+): { periapsis: OrbitalApsis | null; apoapsis: OrbitalApsis | null } {
+  const len = points.length;
+  if (len < 3) {
+    return { periapsis: null, apoapsis: null };
+  }
+
+  let periapsis: OrbitalApsis | null = null;
+  let apoapsis: OrbitalApsis | null = null;
+
+  let dPrev = Math.hypot(points[0].x - originX, points[0].y - originY);
+  let dCurr = Math.hypot(points[1].x - originX, points[1].y - originY);
+
+  for (let i = 1; i < len - 1; i++) {
+    const dNext = Math.hypot(points[i + 1].x - originX, points[i + 1].y - originY);
+
+    if (dCurr <= dPrev && dCurr < dNext) {
+      const candidate = refineApsisAtIndex(points, i, originX, originY, dPrev, dCurr, dNext);
+      if (!periapsis || candidate.distance < periapsis.distance) {
+        periapsis = candidate;
+      }
+    } else if (dCurr >= dPrev && dCurr > dNext) {
+      const candidate = refineApsisAtIndex(points, i, originX, originY, dPrev, dCurr, dNext);
+      if (!apoapsis || candidate.distance > apoapsis.distance) {
+        apoapsis = candidate;
+      }
+    }
+
+    dPrev = dCurr;
+    dCurr = dNext;
+  }
+
+  return { periapsis, apoapsis };
+}
+
 function buildRelativeTrajectory(
   refIdx: number,
   refBody: CelestialBody,
@@ -241,6 +320,8 @@ function buildRelativeTrajectory(
       ? { x: relPoints[sampleCount - 1].x, y: relPoints[sampleCount - 1].y }
       : null;
 
+  const { periapsis, apoapsis } = findRelativeApsides(relPoints, originX, originY);
+
   const bodyPaths: RelativeBodyPath[] = [];
   for (let c = 0; c < childBodyIndices.length; c++) {
     const idx = childBodyIndices[c];
@@ -264,6 +345,8 @@ function buildRelativeTrajectory(
     points: relPoints,
     timeTicks: relTicks,
     collisionPoint,
+    periapsis,
+    apoapsis,
     bodyPaths,
   };
 }

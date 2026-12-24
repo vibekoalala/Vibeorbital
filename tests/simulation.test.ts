@@ -288,6 +288,55 @@ test('predictShipTrajectory respects includeRelativeFrames toggle using shared h
   assert.equal(lastRelative.t, lastInertial.t);
 });
 
+test('predictShipTrajectory detects periapsis and apoapsis on an eccentric sun-relative orbit', () => {
+  const sunMass = 22_000;
+  const sun = makeBody('sun-1', 'sun', 0, 0, 0, 0, sunMass, 25);
+  sun.name = 'Helios';
+  sun.systemName = 'Helios';
+
+  // Start at x=250 with speed above circular velocity to swing out to apoapsis and return to periapsis.
+  const startR = 250;
+  const vCirc = circularSpeed(startR, sunMass, PHYSICS);
+  const ship = {
+    position: { x: startR, y: 0 },
+    velocity: { x: 0, y: vCirc * 1.18 },
+    radius: 5,
+  };
+
+  // Run long enough to complete more than one full eccentric orbit.
+  const prediction = predictShipTrajectory(ship, [sun], 18.0, PHYSICS, 1.0, true);
+  assert.ok(prediction.systemRelative !== null);
+  const { periapsis, apoapsis } = prediction.systemRelative;
+  assert.ok(periapsis !== null, 'Expected periapsis on eccentric orbit');
+  assert.ok(apoapsis !== null, 'Expected apoapsis on eccentric orbit');
+  assert.ok(
+    periapsis.distance < apoapsis.distance,
+    `Expected periapsis (${periapsis.distance}) < apoapsis (${apoapsis.distance})`,
+  );
+  assert.ok(
+    apoapsis.distance > startR * 1.2,
+    `Expected apoapsis beyond start radius ${startR}, got ${apoapsis.distance.toFixed(1)}`,
+  );
+  assert.ok(
+    Math.abs(periapsis.distance - startR) < 15,
+    `Expected periapsis near start radius ${startR}, got ${periapsis.distance.toFixed(1)}`,
+  );
+});
+
+test('predictShipTrajectory omits apsides when distance only increases monotonically', () => {
+  const sun = makeBody('sun-1', 'sun', 0, 0, 0, 0, 18_000, 25);
+  const ship = {
+    position: { x: 300, y: 0 },
+    velocity: { x: 260, y: 0 },
+    radius: 5,
+  };
+
+  const prediction = predictShipTrajectory(ship, [sun], 2.0, PHYSICS, 1.0, true);
+  assert.ok(prediction.systemRelative !== null);
+  assert.equal(prediction.systemRelative.periapsis, null);
+  assert.equal(prediction.systemRelative.apoapsis, null);
+});
+
 test('createGalaxy is deterministic when given a seeded RNG', () => {
   const galaxyA = createGalaxy({
     targetObjectCount: 110,
