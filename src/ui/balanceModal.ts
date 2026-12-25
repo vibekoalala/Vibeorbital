@@ -110,7 +110,7 @@ export class BalanceModalController {
               <label>Optique Critique
                 <input data-field="critLensStacks" type="number" min="0" max="3" step="1" value="0" />
               </label>
-              <label>Rebonds Ricochet
+              <label>Rebonds Ricochet (×0.75ⁿ)
                 <input data-field="ricochetBounces" type="number" min="0" max="2" step="1" value="0" />
               </label>
               <label>Maîtrise Solaire

@@ -329,6 +329,7 @@ export interface PerkSpec {
 
 export const PERK_ORDER: PerkId[] = [
   'ricochet',
+  'targeted_ricochet',
   'crit_lens',
   'shield_leech',
   'hull_scavenger',
@@ -352,7 +353,17 @@ export const PERKS: Record<PerkId, PerkSpec> = {
     icon: '↗',
     color: '#56cfe1',
     maxStacks: 2,
-    description: 'Vos tirs rebondissent sur planètes/lunes (+1 rebond, +25% dégâts après rebond).',
+    description:
+      'Vos tirs ricochent dans une direction aléatoire sur ennemis et astéroïdes (+1 rebond/niv., dégâts ×0.75 après rebond).',
+  },
+  targeted_ricochet: {
+    id: 'targeted_ricochet',
+    name: 'Ricochet Guidé',
+    icon: '⤴',
+    color: '#48bfe3',
+    maxStacks: 1,
+    description:
+      'Vos ricochets visent automatiquement l’ennemi ou l’astéroïde le plus proche (portée 520 u).',
   },
   crit_lens: {
     id: 'crit_lens',

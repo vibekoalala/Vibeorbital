@@ -20,6 +20,7 @@ export function rollPerkChoices(
     if (getPerkStacks(player, id) >= PERKS[id].maxStacks) return false;
     if (id === 'warp_shock' && player.upgrades.warp_drive <= 0) return false;
     if (id === 'reactive_emp' && player.upgrades.emp_nova <= 0) return false;
+    if (id === 'targeted_ricochet' && getPerkStacks(player, 'ricochet') <= 0) return false;
     return true;
   });
   const picked: PerkId[] = [];

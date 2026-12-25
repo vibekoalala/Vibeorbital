@@ -64,6 +64,7 @@ export type MetaUpgradeId =
 
 export type PerkId =
   | 'ricochet'
+  | 'targeted_ricochet'
   | 'crit_lens'
   | 'shield_leech'
   | 'hull_scavenger'

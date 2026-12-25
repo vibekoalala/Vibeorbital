@@ -18,6 +18,25 @@ import {
 import { createTrailBuffer } from '../src/simulation/body';
 import type { PhysicsConfig } from '../src/simulation/physics';
 import { createTestBody, createTestState } from './helpers/fixtures';
+import type { Asteroid } from '../src/game/types';
+
+function makeAsteroid(id: string, x: number, y: number, radius = 12, hp = 50): Asteroid {
+  return {
+    id,
+    position: { x, y },
+    prevPosition: { x, y },
+    velocity: { x: 0, y: 0 },
+    radius,
+    hp,
+    maxHp: hp,
+    rotation: 0,
+    rotSpeed: 0,
+    vertices: [1, 1, 1, 1, 1, 1],
+    rich: false,
+    debrisValue: 5,
+    color: 0xaaaaaa,
+  };
+}
 
 const PHYSICS: PhysicsConfig = { G: 1000, softening: 1.2 };
 const DT = 1 / 60;
@@ -253,7 +272,7 @@ test('tryFirePlayerWeapon scales fire rate with overdrive and solar_mastery', ()
 // stepProjectiles: ricochet, grav_mortar splash, singularity_cannon, cryo_rounds
 // ---------------------------------------------------------------------------
 
-test('stepProjectiles bounces ricochet projectiles off planets and boosts damage', () => {
+test('stepProjectiles destroys ricochet projectiles on planets instead of bouncing', () => {
   const planet = createTestBody({
     id: 'pl-1',
     type: 'planet',
@@ -273,11 +292,150 @@ test('stepProjectiles bounces ricochet projectiles off planets and boosts damage
 
   stepProjectiles(state, [planet], DT, ctx);
 
+  assert.equal(state.projectiles.length, 0);
+  assert.ok(ctx.effects.some((e) => e.kind === 'bullet_impact'));
+});
+
+test('stepProjectiles ricochets randomly on enemy and asteroid hits with reduced damage', () => {
+  const enemy = createEnemy('e-1', 'dreadnought', 'pursuer', 20, 0, 0, 0);
+  enemy.hp = 50;
+  enemy.maxHp = 50;
+
+  // rng() === 0.25 => angle = PI / 2 (+Y direction)
+  const proj = makeProjectile({
+    position: { x: 10, y: 0 },
+    velocity: { x: 900, y: 0 },
+    radius: 3,
+    damage: 10,
+    pierceLeft: 1,
+    bouncesLeft: 2,
+  });
+  const state = createTestState({ enemies: [enemy], projectiles: [proj] });
+  const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, [], () => 0.25);
+
+  stepProjectiles(state, [], DT, ctx);
+
+  assert.equal(state.projectiles.length, 1);
+  assert.equal(proj.bouncesLeft, 1);
+  assert.equal(proj.pierceLeft, 1);
+  assert.equal(proj.damage, 10 * WEAPON_BALANCE.modifiers.ricochetDamageMul);
+  assert.ok(Math.abs(proj.velocity.x) < 1e-6);
+  assert.ok(Math.abs(proj.velocity.y - 900) < 1e-6);
+
+  // Next bounce off an asteroid (rng() === 0.5 => angle = PI, -X direction)
+  const asteroid = makeAsteroid('a-1', proj.position.x, proj.position.y + 10);
+  state.asteroids.push(asteroid);
+  const ctx2 = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, [], () => 0.5);
+
+  stepProjectiles(state, [], DT, ctx2);
+
   assert.equal(state.projectiles.length, 1);
   assert.equal(proj.bouncesLeft, 0);
-  assert.ok(proj.velocity.x < 0, 'Projectile velocity should reverse away from planet');
-  assert.equal(proj.damage, 10 * WEAPON_BALANCE.modifiers.ricochetDamageMul);
-  assert.ok(ctx.effects.some((e) => e.kind === 'bullet_impact'));
+  assert.equal(
+    proj.damage,
+    10 * WEAPON_BALANCE.modifiers.ricochetDamageMul * WEAPON_BALANCE.modifiers.ricochetDamageMul,
+  );
+  assert.ok(Math.abs(proj.velocity.x + 900) < 1e-6);
+  assert.ok(Math.abs(proj.velocity.y) < 1e-6);
+});
+
+test('stepProjectiles ricochets only after the last pierce', () => {
+  const e1 = createEnemy('e-1', 'swarmer', 'pursuer', 20, 0, 0, 0);
+  e1.hp = 50;
+  e1.maxHp = 50;
+  const e2 = createEnemy('e-2', 'swarmer', 'pursuer', 65, 0, 0, 0);
+  e2.hp = 50;
+  e2.maxHp = 50;
+
+  const proj = makeProjectile({
+    position: { x: 10, y: 0 },
+    velocity: { x: 1800, y: 0 }, // 30 u per DT step
+    radius: 3,
+    damage: 10,
+    pierceLeft: 2,
+    bouncesLeft: 1,
+  });
+  const state = createTestState({ enemies: [e1, e2], projectiles: [proj] });
+  const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, [], () => 0.25);
+
+  // Step 1: 10 -> 40, hits e-1 at 20 (pierceLeft 2 -> 1), continues straight without bouncing
+  stepProjectiles(state, [], DT, ctx);
+  assert.equal(state.projectiles.length, 1);
+  assert.equal(proj.pierceLeft, 1);
+  assert.equal(proj.bouncesLeft, 1);
+  assert.equal(proj.velocity.x, 1800);
+
+  // Step 2: 40 -> 70, hits e-2 at 65 (pierceLeft 1 -> 0), triggers ricochet after final pierce
+  stepProjectiles(state, [], DT, ctx);
+  assert.equal(state.projectiles.length, 1);
+  assert.equal(proj.bouncesLeft, 0);
+  assert.equal(proj.pierceLeft, 1);
+  assert.ok(Math.abs(proj.velocity.y - 1800) < 1e-6);
+});
+
+test('stepProjectiles aims targeted_ricochet at the closest unhit enemy or asteroid', () => {
+  const hitEnemy = createEnemy('e-hit', 'dreadnought', 'pursuer', 20, 0, 0, 0);
+  hitEnemy.hp = 50;
+  const farEnemy = createEnemy('e-far', 'dreadnought', 'pursuer', 25, 300, 0, 0);
+  farEnemy.hp = 50;
+  const closeAsteroid = makeAsteroid('a-close', 25, -120);
+
+  const proj = makeProjectile({
+    position: { x: 10, y: 0 },
+    velocity: { x: 900, y: 0 },
+    radius: 3,
+    damage: 10,
+    pierceLeft: 1,
+    bouncesLeft: 1,
+  });
+  const state = createTestState({
+    enemies: [hitEnemy, farEnemy],
+    asteroids: [closeAsteroid],
+    projectiles: [proj],
+    player: { perks: { ricochet: 1, targeted_ricochet: 1 } },
+  });
+  const ctx = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, [], () => 0);
+
+  stepProjectiles(state, [], DT, ctx);
+
+  assert.equal(state.projectiles.length, 1);
+  assert.equal(proj.bouncesLeft, 0);
+  // Should aim toward closeAsteroid at (25, -120) rather than farEnemy at (25, 300) or rng=0 (+X)
+  assert.ok(proj.velocity.y < -850, `Expected upward aim toward asteroid, got vy=${proj.velocity.y}`);
+
+  // When no unhit target is within ricochetTargetRange, falls back to random direction
+  const outOfRangeEnemy = createEnemy(
+    'e-oob',
+    'dreadnought',
+    'pursuer',
+    25,
+    WEAPON_BALANCE.modifiers.ricochetTargetRange + 200,
+    0,
+    0,
+  );
+  outOfRangeEnemy.hp = 50;
+  const proj2 = makeProjectile({
+    id: 'p-2',
+    position: { x: 10, y: 0 },
+    velocity: { x: 900, y: 0 },
+    radius: 3,
+    damage: 10,
+    pierceLeft: 1,
+    bouncesLeft: 1,
+  });
+  const hit2 = createEnemy('e-hit2', 'dreadnought', 'pursuer', 20, 0, 0, 0);
+  hit2.hp = 50;
+  const state2 = createTestState({
+    enemies: [hit2, outOfRangeEnemy],
+    projectiles: [proj2],
+    player: { perks: { ricochet: 1, targeted_ricochet: 1 } },
+  });
+  const ctx2 = createStepContext({ G: 0, softening: 1 }, NOOP_AUDIO, [], () => 0.5);
+
+  stepProjectiles(state2, [], DT, ctx2);
+
+  assert.ok(Math.abs(proj2.velocity.x + 900) < 1e-6);
+  assert.ok(Math.abs(proj2.velocity.y) < 1e-6);
 });
 
 test('stepProjectiles applies grav_mortar splash damage to nearby enemies', () => {

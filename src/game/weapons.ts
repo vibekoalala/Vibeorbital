@@ -458,35 +458,6 @@ function resolveProjectileBodyCollision(
       b.position,
     );
     if (distSq <= radSum * radSum) {
-      if (p.owner === 'player' && p.bouncesLeft > 0 && b.type !== 'sun' && b.type !== 'black_hole') {
-        const dx = p.position.x - b.position.x;
-        const dy = p.position.y - b.position.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const vn = p.velocity.x * nx + p.velocity.y * ny;
-        if (vn < 0) {
-          p.velocity.x -= 2 * vn * nx;
-          p.velocity.y -= 2 * vn * ny;
-        }
-        const outDist = b.radius + p.radius + WEAPON_BALANCE.modifiers.ricochetBouncePadding;
-        p.position.x = b.position.x + nx * outDist;
-        p.position.y = b.position.y + ny * outDist;
-        p.bouncesLeft--;
-        p.damage *= WEAPON_BALANCE.modifiers.ricochetDamageMul;
-        ctx.effects.push({
-          kind: 'bullet_impact',
-          x: p.position.x,
-          y: p.position.y,
-          radius: p.radius,
-          maxRadius: p.radius * 3.5 + 4,
-          color: 0x56cfe1,
-          secondaryColor: 0xffffff,
-          duration: 0.16,
-        });
-        return false;
-      }
-
       if (p.splashRadius > 0 && p.owner === 'player') {
         triggerSplashDamage(
           state,
@@ -517,10 +488,80 @@ function resolveProjectileBodyCollision(
   return false;
 }
 
+function findClosestRicochetTarget(p: Projectile, state: GameState): Vec2 | null {
+  const maxRange = WEAPON_BALANCE.modifiers.ricochetTargetRange;
+  let bestDistSq = maxRange * maxRange;
+  let bestPos: Vec2 | null = null;
+
+  for (let i = 0; i < state.enemies.length; i++) {
+    const e = state.enemies[i];
+    if (e.hp <= 0 || p.hitEnemyIds.has(e.id)) continue;
+    const dx = e.position.x - p.position.x;
+    const dy = e.position.y - p.position.y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestPos = e.position;
+    }
+  }
+
+  for (let i = 0; i < state.asteroids.length; i++) {
+    const a = state.asteroids[i];
+    if (a.hp <= 0 || p.hitEnemyIds.has(a.id)) continue;
+    const dx = a.position.x - p.position.x;
+    const dy = a.position.y - p.position.y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestPos = a.position;
+    }
+  }
+
+  return bestPos;
+}
+
+function tryRicochetProjectile(
+  p: Projectile,
+  state: GameState,
+  ctx: Pick<StepContext, 'effects' | 'rng'>,
+): boolean {
+  if (p.bouncesLeft <= 0 || p.vortexPullRadius > 0) {
+    return false;
+  }
+
+  p.bouncesLeft--;
+  p.pierceLeft = 1;
+  p.homingTargetId = null;
+  p.damage *= WEAPON_BALANCE.modifiers.ricochetDamageMul;
+
+  const speed = Math.hypot(p.velocity.x, p.velocity.y);
+  const targeted = getPerkStacks(state.player, 'targeted_ricochet') > 0;
+  const targetPos = targeted ? findClosestRicochetTarget(p, state) : null;
+  const angle = targetPos
+    ? Math.atan2(targetPos.y - p.position.y, targetPos.x - p.position.x)
+    : ctx.rng() * Math.PI * 2;
+
+  p.velocity.x = Math.cos(angle) * speed;
+  p.velocity.y = Math.sin(angle) * speed;
+
+  ctx.effects.push({
+    kind: 'bullet_impact',
+    x: p.position.x,
+    y: p.position.y,
+    radius: p.radius,
+    maxRadius: p.radius * 3.5 + 4,
+    color: targetPos ? 0x48bfe3 : 0x56cfe1,
+    secondaryColor: 0xffffff,
+    duration: 0.16,
+  });
+
+  return true;
+}
+
 function resolvePlayerProjectileHits(
   p: Projectile,
   state: GameState,
-  ctx: Pick<StepContext, 'effects' | 'audio'>,
+  ctx: Pick<StepContext, 'effects' | 'audio' | 'rng'>,
 ): boolean {
   const player = state.player;
   const enemies = state.enemies;
@@ -586,7 +627,7 @@ function resolvePlayerProjectileHits(
 
       p.pierceLeft--;
       if (p.pierceLeft <= 0) {
-        return true;
+        return !tryRicochetProjectile(p, state, ctx);
       }
     }
   }
@@ -618,7 +659,7 @@ function resolvePlayerProjectileHits(
       }
       p.pierceLeft--;
       if (p.pierceLeft <= 0) {
-        return true;
+        return !tryRicochetProjectile(p, state, ctx);
       }
     }
   }

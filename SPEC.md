@@ -13,7 +13,7 @@ Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante régie par la
 - **4 classes de vaisseaux débloquables** (*Éclaireur Astral*, *Intercepteur Nova*, *Bastion Orbital*, *Archonte Gravitationnel*) ;
 - **3 secteurs de difficulté** (*Standard*, *Instable*, *Singularité Critique*) ;
 - **Progression méta en Éclats Quantiques (`✦`)** et **Atelier à 8 améliorations permanentes** (avec remboursement intégral à 100%) ;
-- **Système XP / Niveaux & 15 modules tactiques (perks)** proposés par tirage de 3 cartes lors des montées de niveau ;
+- **Système XP / Niveaux & 16 modules tactiques (perks)** proposés par tirage de 3 cartes lors des montées de niveau ;
 - **Ennemis Élites à affixes** (`berserk`, `shielded`, `splitter`), **niveau de menace croissant** (`threatLevel`) et **événements galactiques aléatoires** ;
 - **Extraction volontaire en station** octroyant un bonus de **`+25% ✦`** dès la **vague 5** ou **1 boss vaincu** ;
 - **Deux modes de jeu** : mode **Survie** (coque, bouclier, énergie, Game Over / Extraction et records persistants) et mode **Invincible** (navigation libre sans destruction), basculables depuis le HUD ;
@@ -86,29 +86,30 @@ Les **Éclats Quantiques (`✦`)** constituent la ressource persistante conserv�
 
 ---
 
-## 4. Progression en run : XP, Niveaux & 15 Modules Tactiques
+## 4. Progression en run : XP, Niveaux & 16 Modules Tactiques
 
 ### 4.1 Barre d'XP & Montées de niveau
 - Éliminer des ennemis et accomplir des actions de combat confère de l'expérience (`xp`, `xpToNextLevel`, `level`), suivie dans le HUD via `.xp-banner`, `.xp-meta` et `.xp-fill`.
 - À chaque niveau gagné, la partie se met en pause tactique et ouvre la modale de sélection de module (`.perk-backdrop` / `.perk-modal-card`). Si plusieurs niveaux sont franchis d'un coup, les tirages sont mis en file (`pendingPerkDrafts`) et enchaînés un par un.
 
-### 4.2 Les 15 modules tactiques (`PerkId`)
-Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-card`, sélectionnable au clic ou via les touches `1`, `2`, `3`). Les modules liés à une capacité active (`reactive_emp`, `warp_shock`) ne sont proposés qu'une fois la capacité correspondante débloquée. Les modules acquis sont cumulables (`.perk-stack-badge`) et résumés dans la bande du HUD (`.perks-strip` / `.perk-chip`) :
-1. **Tirs à Ricochet** (`ricochet`, max 2) — les tirs rebondissent sur planètes/lunes (`+1` rebond, `+25%` dégâts après rebond) ;
-2. **Optique Critique** (`crit_lens`, max 3) — `+20%` de chance d'infliger un coup critique (`×2` dégâts) ;
-3. **Siphon de Bouclier** (`shield_leech`, max 3) — chaque ennemi détruit restaure `+8` bouclier par niveau ;
-4. **Nano-Récupérateur** (`hull_scavenger`, max 3) — `18%` de chance par niveau de réparer `+4` coque en ramassant des débris ;
-5. **Propulsion de Fronde** (`slingshot_drive`, max 2) — chaque fronde active `6 s` de Surcharge et `+50%` récompense par niveau ;
-6. **Salve Parallèle** (`multishot`, max 2) — `+1` projectile par tir (dégâts unitaires `×0.88`) ;
-7. **Munitions Cryo** (`cryo_rounds`, max 2) — ralentit les ennemis de `32%` pendant `2.6 s+` ;
-8. **IEM Réactif** (`reactive_emp`, max 1) — déclenche une Nova IEM gratuite lorsque le bouclier tombe à `0` (recharge `12 s`) ;
-9. **Onde de Saut** (`warp_shock`, max 2) — le Saut Warp libère une décharge à l'arrivée (dégâts + étourdissement `1.2 s`) ;
-10. **Drone Auxiliaire** (`free_drone`, max 2) — déploie immédiatement `+1` drone laser orbital supplémentaire ;
-11. **Hyper-Aimant** (`hyper_magnet`, max 2) — `+80%` portée magnétique et `+25%` valeur de débris par niveau ;
-12. **Maîtrise Solaire** (`solar_mastery`, max 2) — près d'un soleil : `+25%` cadence de tir et `+18` bouclier/s par niveau ;
-13. **Réaction en Chaîne** (`chain_blast`, max 2) — les ennemis détruits explosent en infligeant des dégâts de zone (`55 u`) ;
-14. **Blindage Réactif** (`armor_plating`, max 3) — `+35` coque max & actuelle, et `-20%` dégâts subis par niveau ;
-15. **Calculateur Orbital** (`orbital_computer`, max 1) — débloque la prédiction de trajectoire dans le référentiel solaire et les orbites planétaires (mutualisée avec la durée du *Calculateur de Trajectoire*).
+### 4.2 Les 16 modules tactiques (`PerkId`)
+Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-card`, sélectionnable au clic ou via les touches `1`, `2`, `3`). Les modules dépendant d'une capacité active (`reactive_emp`, `warp_shock`) ou d'un module de base (`targeted_ricochet`) ne sont proposés qu'une fois le prérequis acquis. Les modules acquis sont cumulables (`.perk-stack-badge`) et résumés dans la bande du HUD (`.perks-strip` / `.perk-chip`) :
+1. **Tirs à Ricochet** (`ricochet`, max 2) — les tirs ricochent dans une direction aléatoire sur ennemis et astéroïdes (`+1` rebond/niv., dégâts `×0.75` après rebond) ;
+2. **Ricochet Guidé** (`targeted_ricochet`, max 1, requiert `ricochet`) — les ricochets visent automatiquement l'ennemi ou l'astéroïde le plus proche (portée `520 u`) ;
+3. **Optique Critique** (`crit_lens`, max 3) — `+20%` de chance d'infliger un coup critique (`×2` dégâts) ;
+4. **Siphon de Bouclier** (`shield_leech`, max 3) — chaque ennemi détruit restaure `+8` bouclier par niveau ;
+5. **Nano-Récupérateur** (`hull_scavenger`, max 3) — `18%` de chance par niveau de réparer `+4` coque en ramassant des débris ;
+6. **Propulsion de Fronde** (`slingshot_drive`, max 2) — chaque fronde active `6 s` de Surcharge et `+50%` récompense par niveau ;
+7. **Salve Parallèle** (`multishot`, max 2) — `+1` projectile par tir (dégâts unitaires `×0.88`) ;
+8. **Munitions Cryo** (`cryo_rounds`, max 2) — ralentit les ennemis de `32%` pendant `2.6 s+` ;
+9. **IEM Réactif** (`reactive_emp`, max 1) — déclenche une Nova IEM gratuite lorsque le bouclier tombe à `0` (recharge `12 s`) ;
+10. **Onde de Saut** (`warp_shock`, max 2) — le Saut Warp libère une décharge à l'arrivée (dégâts + étourdissement `1.2 s`) ;
+11. **Drone Auxiliaire** (`free_drone`, max 2) — déploie immédiatement `+1` drone laser orbital supplémentaire ;
+12. **Hyper-Aimant** (`hyper_magnet`, max 2) — `+80%` portée magnétique et `+25%` valeur de débris par niveau ;
+13. **Maîtrise Solaire** (`solar_mastery`, max 2) — près d'un soleil : `+25%` cadence de tir et `+18` bouclier/s par niveau ;
+14. **Réaction en Chaîne** (`chain_blast`, max 2) — les ennemis détruits explosent en infligeant des dégâts de zone (`55 u`) ;
+15. **Blindage Réactif** (`armor_plating`, max 3) — `+35` coque max & actuelle, et `-20%` dégâts subis par niveau ;
+16. **Calculateur Orbital** (`orbital_computer`, max 1) — débloque la prédiction de trajectoire dans le référentiel solaire et les orbites planétaires (mutualisée avec la durée du *Calculateur de Trajectoire*).
 
 ---
 

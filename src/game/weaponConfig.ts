@@ -196,10 +196,10 @@ export const WEAPON_BALANCE = {
     critDamageMul: 2.0,
     /** Couleur d'un projectile critique (hex RGB 0xRRGGBB). */
     critColor: 0xffd166,
-    /** Multiplicateur de dégâts appliqué à chaque rebond de Ricochet (sans unité ; 1.25 = +25% / rebond). */
-    ricochetDamageMul: 1.25,
-    /** Marge d'éjection hors de la surface d'un astre après rebond (u). */
-    ricochetBouncePadding: 2,
+    /** Multiplicateur de dégâts appliqué à chaque rebond de Ricochet (sans unité ; 0.75 = -25% / rebond). */
+    ricochetDamageMul: 0.75,
+    /** Portée de détection de la cible suivante pour Ricochet Guidé (u). */
+    ricochetTargetRange: 520,
     /** Durée de base du ralentissement Munitions Cryo (s). */
     cryoBaseDuration: 2.0,
     /** Durée supplémentaire par niveau de Munitions Cryo (s / niv.). */

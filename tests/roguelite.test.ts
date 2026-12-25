@@ -176,3 +176,20 @@ test('ability perks are gated behind unlocked abilities and orbital_computer ena
   assert.equal(selectPerkChoice(state, 'orbital_computer', noopSound), true);
   assert.equal(hasSolarTrajectoryPrediction(state.player), true);
 });
+
+test('targeted_ricochet perk is gated behind acquiring ricochet', () => {
+  const state = makeState();
+  for (const id of PERK_ORDER) {
+    if (id !== 'ricochet' && id !== 'targeted_ricochet') {
+      state.player.perks[id] = PERKS[id].maxStacks;
+    }
+  }
+
+  const beforeRicochet = rollPerkChoices(state.player, 3);
+  assert.deepEqual(beforeRicochet, ['ricochet']);
+
+  state.player.perks.ricochet = 1;
+  const afterRicochet = rollPerkChoices(state.player, 3);
+  assert.ok(afterRicochet.includes('ricochet'));
+  assert.ok(afterRicochet.includes('targeted_ricochet'));
+});
