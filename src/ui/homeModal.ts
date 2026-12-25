@@ -108,7 +108,7 @@ export class HomeModalController {
             </div>
 
             <div class="home-launch-row">
-              <button class="home-launch-btn primary" id="home-launch-survival" type="button">🚀 Lancer l'Expédition (Survie)</button>
+              <button class="home-launch-btn primary" id="home-launch-survival" type="button">🚀 Lancer l'Expédition</button>
             </div>
           </div>
 
