@@ -16,7 +16,7 @@ Le joueur pilote un vaisseau spatial au sein d'une galaxie vivante régie par la
 - **Système XP / Niveaux & 16 modules tactiques (perks)** proposés par tirage de 3 cartes lors des montées de niveau ;
 - **Ennemis Élites à affixes** (`berserk`, `shielded`, `splitter`), **niveau de menace croissant** (`threatLevel`) et **événements galactiques aléatoires** ;
 - **Extraction volontaire en station** octroyant un bonus de **`+25% ✦`** dès la **vague 5** ou **1 boss vaincu** ;
-- **Deux modes de jeu** : mode **Survie** (coque, bouclier, énergie, Game Over / Extraction et records persistants) et mode **Invincible** (navigation libre sans destruction), basculables depuis le HUD ;
+- **Deux modes de jeu** : mode **Survie** (coque, bouclier, énergie, Game Over / Extraction et records persistants) et mode **Invincible** (navigation libre sans destruction), accessible uniquement via le panneau de debug/triche ou le choix en fin de partie (après destruction) ;
 - **Moteur audio procédural Web Audio** : synthèse sonore en temps réel (tirs, impacts, explosions, Warp Dash, EMP Nova, achats, contrats, frondes gravitationnelles) avec bouton muet dédié ;
 - **Navigation orbitale avancée** : prédiction de trajectoire, collecteur d'énergie solaire à proximité des étoiles et **frondes gravitationnelles** ;
 - **6 armes** (dont *Essaim Traqueur* guidé et *Orbe de Singularité* à vortex) et **11 améliorations de station** (dont le déblocage/amélioration du **Saut Warp**, de la **Nova IEM** et du **Calculateur de Trajectoire**, répartis par spécialité de station) ;
@@ -116,7 +116,7 @@ Le joueur choisit **1 module parmi 3** cartes tirées (`.perk-grid` / `.perk-car
 ## 5. Menace, Élites, Événements & Extraction
 
 ### 5.1 Modes Survie / Invincible & Records
-- **Badge de mode** (`.mode-badge.is-survival` / `.mode-badge.is-invincible`) dans l'en-tête du HUD permettant d'alterner entre :
+- **Accès au mode Invincible** : le jeu démarre systématiquement en mode **Survie** (aucun mode Bac à Sable dans le menu d'accueil, ni badge/bouton ou raccourci `I` de bascule dans le HUD). Le bouton **Reset** du HUD relance également une expédition en mode **Survie**. Le mode **Invincible** est uniquement accessible depuis le panneau de debug/triche ou via le bouton « Continuer en Invincible (0 ✦) » de l'écran de fin de partie (après destruction).
   - **Survie** : la coque (`hull`, base `100`), le bouclier (`shield`, base `80`, régénération après délai) et l'énergie (`energy`, base `100`) régissent la résistance et les capacités du vaisseau. La destruction de la coque (`runEndReason: 'destroyed'`) déclenche l'écran **Game Over**.
   - **Invincible** : le vaisseau rebondit sur les astres avec un flash de bouclier et ne peut pas être détruit.
 - **Score, Combo & Records persistants** : suivis dans le HUD et récapitulés en fin de partie avec badge **Nouveau Record** (`.new-record-badge`). Les records (score, éliminations, survie, systèmes, extractions, totaux de carrière) et les `✦` ne sont jamais mis à jour si le mode Invincible a été utilisé pendant la run. La simulation s'arrête dès que la run est terminée (`gameOver`).

@@ -20,7 +20,6 @@ export interface HudCallbacks {
   onFrameGalaxy: () => void;
   onRecenterShip: () => void;
   onReset: () => void;
-  onToggleInvincible: () => void;
   onToggleMute: () => boolean;
   onCycleMusic: () => MusicMode;
   onTogglePerf: () => boolean;
@@ -45,7 +44,6 @@ export class HudController {
   private readonly overlays: HudOverlays;
 
   private readonly toggleBtn: HTMLButtonElement;
-  private readonly modeBadgeBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly musicBtn: HTMLButtonElement;
   private readonly fullscreenBtn: HTMLButtonElement;
@@ -95,7 +93,6 @@ export class HudController {
           <div class="hud-subtitle">Exploration &amp; Combat Orbital</div>
         </div>
         <div class="hud-header-actions">
-          <button id="btn-mode-badge" class="mode-badge" type="button">SURVIE [I]</button>
           <button id="btn-perf" class="mute-btn perf-toggle-btn" type="button" title="Performances [F3]" aria-pressed="false">📊</button>
           <button id="btn-music" class="mute-btn music-btn" type="button" title="Musique [N]">🎵A</button>
           <button id="btn-mute" class="mute-btn" type="button" title="Effets sonores [M]">🔊</button>
@@ -210,10 +207,9 @@ export class HudController {
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'controls-hint';
     this.hintEl.textContent =
-      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–6 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · I: Mode · M: SFX · N: Musique · F3: Perf · F/G/P : Caméra/Pause';
+      'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–6 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · M: SFX · N: Musique · F3: Perf · F/G/P : Caméra/Pause';
     document.body.appendChild(this.hintEl);
 
-    this.modeBadgeBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mode-badge');
     this.perfBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-perf');
     this.musicBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-music');
     this.muteBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mute');
@@ -267,10 +263,6 @@ export class HudController {
     );
     const abandonBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-abandon-contract');
 
-    this.modeBadgeBtn.addEventListener('click', () => {
-      callbacks.onToggleInvincible();
-      this.modeBadgeBtn.blur();
-    });
     this.perfBtn.addEventListener('click', () => {
       const visible = callbacks.onTogglePerf();
       this.setPerfVisible(visible);
@@ -397,10 +389,6 @@ export class HudController {
 
   public updateGameHud(game: GameState, _bodies?: CelestialBody[]): void {
     const player = game.player;
-
-    setTextIfChanged(this.modeBadgeBtn, player.invincible ? 'INVINCIBLE [I]' : 'SURVIE [I]');
-    this.modeBadgeBtn.classList.toggle('is-invincible', player.invincible);
-    this.modeBadgeBtn.classList.toggle('is-survival', !player.invincible);
 
     setTextIfChanged(this.debrisValEl, `${Math.floor(player.debris)}`);
     setTextIfChanged(this.scoreValEl, formatInt(player.score));

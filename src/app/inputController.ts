@@ -5,7 +5,6 @@ export interface InputControllerCallbacks {
   onTogglePerf: () => void;
   onToggleMute: () => void;
   onCycleMusic?: () => void;
-  onToggleInvincible: () => void;
   onWarpDash: () => void;
   onEmpNova: () => void;
   onDockOrUndock: () => void;
@@ -223,9 +222,6 @@ export class InputController {
     }
 
     switch (e.code) {
-      case 'KeyI':
-        this.callbacks.onToggleInvincible();
-        return;
       case 'KeyX':
         this.callbacks.onWarpDash();
         return;

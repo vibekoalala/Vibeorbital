@@ -97,7 +97,7 @@ export class DebugModalController {
         <h4>Vaisseau</h4>
         <div class="debug-row">
           <button type="button" data-act="heal">❤ Soin complet</button>
-          <button type="button" data-act="invincible">🛡 Invincible (I)</button>
+          <button type="button" data-act="invincible">🛡 Invincible</button>
           <button type="button" data-act="weapons">🔫 Toutes les armes</button>
           <button type="button" data-act="upgrades">⬆ Améliorations max</button>
           <button type="button" data-act="xp">+500 XP (perk)</button>

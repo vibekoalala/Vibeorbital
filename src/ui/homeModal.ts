@@ -22,7 +22,7 @@ import { formatDuration, formatInt } from './format';
 import { renderShipSkinPreview } from './shipSkinPreview';
 
 export interface HomeModalCallbacks {
-  onLaunchRun: (sandboxInvincible: boolean) => void;
+  onLaunchRun: () => void;
   onSelectShip: (shipId: ShipClassId) => void;
   onSelectSkin: (skinId: ShipSkinId) => void;
   onSelectDifficulty: (diffId: DifficultyId) => void;
@@ -109,7 +109,6 @@ export class HomeModalController {
 
             <div class="home-launch-row">
               <button class="home-launch-btn primary" id="home-launch-survival" type="button">🚀 Lancer l'Expédition (Survie)</button>
-              <button class="home-launch-btn secondary" id="home-launch-sandbox" type="button">🧪 Bac à Sable (Invincible · 0 ✦)</button>
             </div>
           </div>
 
@@ -164,7 +163,6 @@ export class HomeModalController {
                 <div class="control-item"><kbd>X</kbd><span>Saut Warp vers le curseur</span></div>
                 <div class="control-item"><kbd>C</kbd><span>Onde Nova IEM</span></div>
                 <div class="control-item"><kbd>Tab</kbd><span>Radar Local / Carte Galaxie</span></div>
-                <div class="control-item"><kbd>I</kbd><span>Basculer Survie / Invincible</span></div>
                 <div class="control-item"><kbd>M</kbd><span>Couper / Activer les effets sonores</span></div>
                 <div class="control-item"><kbd>N</kbd><span>Changer la musique (A / B / C / Muet)</span></div>
                 <div class="control-item"><kbd>F / G / P</kbd><span>Recentrer / Vue Galaxie / Pause</span></div>
@@ -225,19 +223,10 @@ export class HomeModalController {
       this.backdropEl,
       '#home-launch-survival',
     );
-    const launchSandboxBtn = queryRequired<HTMLButtonElement>(
-      this.backdropEl,
-      '#home-launch-sandbox',
-    );
 
     launchSurvivalBtn.addEventListener('click', () => {
       launchSurvivalBtn.blur();
-      this.callbacks.onLaunchRun(false);
-    });
-
-    launchSandboxBtn.addEventListener('click', () => {
-      launchSandboxBtn.blur();
-      this.callbacks.onLaunchRun(true);
+      this.callbacks.onLaunchRun();
     });
 
     this.refundBtn.addEventListener('click', () => {

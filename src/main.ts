@@ -432,9 +432,9 @@ async function main(): Promise<void> {
   }
 
   homeModal = new HomeModalController({
-    onLaunchRun: (sandboxInvincible) => {
+    onLaunchRun: () => {
       sound.unlock();
-      resetSimulation(sandboxInvincible, false);
+      resetSimulation(false, false);
     },
     onSelectShip: (shipId: ShipClassId) => {
       sound.unlock();
@@ -539,12 +539,11 @@ async function main(): Promise<void> {
         camera.recenterOnShip(gameState.player.position);
       },
       onReset: () => {
-        resetSimulation(gameState.player.invincible, false);
+        resetSimulation(false, false);
       },
       onOpenHome: () => {
         setHomeScreenVisible(true);
       },
-      onToggleInvincible: handleToggleInvincible,
       onToggleMute: handleToggleMute,
       onCycleMusic: handleCycleMusic,
       onTogglePerf: handleTogglePerf,
@@ -716,7 +715,6 @@ async function main(): Promise<void> {
     onTogglePerf: handleTogglePerf,
     onToggleMute: handleToggleMute,
     onCycleMusic: handleCycleMusic,
-    onToggleInvincible: handleToggleInvincible,
     onWarpDash: handleWarpDash,
     onEmpNova: handleEmpNova,
     onDockOrUndock: tryDockOrUndock,

@@ -48,30 +48,6 @@
   gap: 6px;
 }
 
-.mode-badge {
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-
-.mode-badge.is-survival {
-  color: #ffd6a5;
-  background: rgba(255, 138, 76, 0.16);
-  border-color: rgba(255, 138, 76, 0.5);
-}
-
-.mode-badge.is-survival:hover {
-  background: rgba(255, 138, 76, 0.26);
-}
-
-.mode-badge.is-invincible,
 .invincible-badge {
   padding: 3px 8px;
   border-radius: 999px;
@@ -82,10 +58,6 @@
   background: rgba(86, 207, 225, 0.15);
   border: 1px solid rgba(86, 207, 225, 0.45);
   white-space: nowrap;
-}
-
-.mode-badge.is-invincible:hover {
-  background: rgba(86, 207, 225, 0.26);
 }
 
 .mute-btn {
@@ -824,7 +796,6 @@ body.has-touch-controls .ability-bar {
     font-size: 12px;
   }
 
-  .control-panel.is-collapsed .mode-badge,
   .control-panel.is-collapsed .currency-banner,
   .control-panel.is-collapsed .score-banner,
   .control-panel.is-collapsed .xp-banner,
