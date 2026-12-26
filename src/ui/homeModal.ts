@@ -1,3 +1,4 @@
+import type { SavedRunSummary } from '../app/runSave';
 import { MUSIC_MODE_META, type MusicMode } from '../audio/musicEngine';
 import { WEAPONS } from '../game/catalog';
 import { getMetaUpgradeCost, type MetaProfile } from '../game/metaProfile';
@@ -23,6 +24,7 @@ import { renderShipSkinPreview } from './shipSkinPreview';
 
 export interface HomeModalCallbacks {
   onLaunchRun: () => void;
+  onResumeRun: () => void;
   onSelectShip: (shipId: ShipClassId) => void;
   onSelectSkin: (skinId: ShipSkinId) => void;
   onSelectDifficulty: (diffId: DifficultyId) => void;
@@ -50,9 +52,18 @@ export class HomeModalController {
   private readonly metaGridEl: HTMLDivElement;
   private readonly refundBtn: HTMLButtonElement;
   private readonly archivesStatsEl: HTMLDivElement;
+  private readonly resumeBannerEl: HTMLDivElement;
+  private readonly resumeBadgesEl: HTMLSpanElement;
+  private readonly resumeMetaEl: HTMLDivElement;
+  private readonly resumeBtn: HTMLButtonElement;
+  private readonly launchSurvivalBtn: HTMLButtonElement;
+  private readonly overwriteConfirmEl: HTMLDivElement;
+  private readonly overwriteTextEl: HTMLSpanElement;
 
   private activeTab: HomeTabId = 'deploy';
   private lastProfile: MetaProfile | null = null;
+  private savedRun: SavedRunSummary | null = null;
+  private confirmingOverwrite = false;
   private hangarPreviewClass: ShipClassId = 'vanguard';
   private hangarPreviewBoost = false;
   private hangarCanvases: Array<{ canvas: HTMLCanvasElement; skinId: ShipSkinId }> = [];
@@ -91,6 +102,19 @@ export class HomeModalController {
 
         <div class="home-body">
           <div class="home-tab-panel" data-panel="deploy">
+            <div class="home-resume-banner hidden" id="home-resume-banner">
+              <div class="home-resume-info">
+                <div class="home-resume-head">
+                  <span class="home-resume-eyebrow">Expédition en cours</span>
+                  <span class="home-resume-badges" id="home-resume-badges"></span>
+                </div>
+                <div class="home-resume-meta" id="home-resume-meta"></div>
+              </div>
+              <div class="home-resume-actions">
+                <button class="home-resume-btn" id="home-resume-btn" type="button">▶ Reprendre l'Expédition</button>
+              </div>
+            </div>
+
             <div class="home-section">
               <div class="home-section-head">
                 <h2 class="home-section-title">Châssis de Vaisseau</h2>
@@ -109,6 +133,13 @@ export class HomeModalController {
 
             <div class="home-launch-row">
               <button class="home-launch-btn primary" id="home-launch-survival" type="button">🚀 Lancer l'Expédition</button>
+              <div class="home-overwrite-confirm hidden" id="home-overwrite-confirm" role="alert">
+                <span class="home-overwrite-text" id="home-overwrite-text"></span>
+                <div class="home-overwrite-actions">
+                  <button class="home-launch-btn danger" id="home-overwrite-yes" type="button">Confirmer (Écraser)</button>
+                  <button class="home-launch-btn secondary" id="home-overwrite-no" type="button">Annuler</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -191,6 +222,30 @@ export class HomeModalController {
       this.backdropEl,
       '#home-archives-stats',
     );
+    this.resumeBannerEl = queryRequired<HTMLDivElement>(this.backdropEl, '#home-resume-banner');
+    this.resumeBadgesEl = queryRequired<HTMLSpanElement>(this.backdropEl, '#home-resume-badges');
+    this.resumeMetaEl = queryRequired<HTMLDivElement>(this.backdropEl, '#home-resume-meta');
+    this.resumeBtn = queryRequired<HTMLButtonElement>(this.backdropEl, '#home-resume-btn');
+    this.launchSurvivalBtn = queryRequired<HTMLButtonElement>(
+      this.backdropEl,
+      '#home-launch-survival',
+    );
+    this.overwriteConfirmEl = queryRequired<HTMLDivElement>(
+      this.backdropEl,
+      '#home-overwrite-confirm',
+    );
+    this.overwriteTextEl = queryRequired<HTMLSpanElement>(
+      this.backdropEl,
+      '#home-overwrite-text',
+    );
+    const overwriteYesBtn = queryRequired<HTMLButtonElement>(
+      this.backdropEl,
+      '#home-overwrite-yes',
+    );
+    const overwriteNoBtn = queryRequired<HTMLButtonElement>(
+      this.backdropEl,
+      '#home-overwrite-no',
+    );
 
     this.backdropEl.querySelectorAll<HTMLButtonElement>('.home-tab-btn').forEach((btn) => {
       const tab = btn.dataset.tab as HomeTabId | undefined;
@@ -219,14 +274,33 @@ export class HomeModalController {
       this.updateMuteButton(muted);
     });
 
-    const launchSurvivalBtn = queryRequired<HTMLButtonElement>(
-      this.backdropEl,
-      '#home-launch-survival',
-    );
+    this.resumeBtn.addEventListener('click', () => {
+      this.resumeBtn.blur();
+      this.confirmingOverwrite = false;
+      this.callbacks.onResumeRun();
+    });
 
-    launchSurvivalBtn.addEventListener('click', () => {
-      launchSurvivalBtn.blur();
+    this.launchSurvivalBtn.addEventListener('click', () => {
+      this.launchSurvivalBtn.blur();
+      if (this.savedRun && !this.confirmingOverwrite) {
+        this.confirmingOverwrite = true;
+        this.renderResumeState();
+        return;
+      }
+      this.confirmingOverwrite = false;
       this.callbacks.onLaunchRun();
+    });
+
+    overwriteYesBtn.addEventListener('click', () => {
+      overwriteYesBtn.blur();
+      this.confirmingOverwrite = false;
+      this.callbacks.onLaunchRun();
+    });
+
+    overwriteNoBtn.addEventListener('click', () => {
+      overwriteNoBtn.blur();
+      this.confirmingOverwrite = false;
+      this.renderResumeState();
     });
 
     this.refundBtn.addEventListener('click', () => {
@@ -241,14 +315,19 @@ export class HomeModalController {
     });
   }
 
-  public show(profile: MetaProfile): void {
+  public show(profile: MetaProfile, savedRun?: SavedRunSummary | null): void {
     this.hangarPreviewClass = profile.selectedShip;
+    this.confirmingOverwrite = false;
+    if (savedRun !== undefined) {
+      this.savedRun = savedRun;
+    }
     this.backdropEl.classList.remove('hidden');
-    this.sync(profile);
+    this.sync(profile, this.savedRun);
     this.updateHangarAnimationLoop();
   }
 
   public hide(): void {
+    this.confirmingOverwrite = false;
     this.backdropEl.classList.add('hidden');
     this.stopHangarAnimation();
   }
@@ -262,12 +341,75 @@ export class HomeModalController {
     this.backdropEl.remove();
   }
 
-  public sync(profile: MetaProfile): void {
+  public sync(profile: MetaProfile, savedRun?: SavedRunSummary | null): void {
     this.lastProfile = profile;
+    if (savedRun !== undefined) {
+      this.savedRun = savedRun;
+      if (!savedRun) {
+        this.confirmingOverwrite = false;
+      }
+    }
     setTextIfChanged(this.walletEl, `✦ ${formatInt(profile.quantumShards)} Éclats Quantiques`);
     this.updateMuteButton(profile.muted);
     this.updateMusicButton(profile.musicMode);
+    this.renderResumeState();
     this.renderActiveTab(profile);
+  }
+
+  private renderResumeState(): void {
+    const save = this.savedRun;
+    if (!save) {
+      this.resumeBannerEl.classList.add('hidden');
+      this.overwriteConfirmEl.classList.add('hidden');
+      this.launchSurvivalBtn.classList.remove('hidden');
+      setTextIfChanged(this.launchSurvivalBtn, "🚀 Lancer l'Expédition");
+      return;
+    }
+
+    const ship = SHIP_CLASSES[save.shipClass] ?? SHIP_CLASSES.vanguard;
+    const diff = DIFFICULTIES[save.difficulty] ?? DIFFICULTIES.standard;
+    const shipAccent = toHexColor(ship.accentColor);
+
+    this.resumeBadgesEl.innerHTML = '';
+    const appendPill = (text: string, opts?: { className?: string; accent?: string }): void => {
+      const pill = document.createElement('span');
+      pill.className = opts?.className
+        ? `home-resume-pill ${opts.className}`
+        : 'home-resume-pill';
+      if (opts?.accent) {
+        pill.style.borderColor = opts.accent;
+        pill.style.color = opts.accent;
+      }
+      pill.textContent = text;
+      this.resumeBadgesEl.appendChild(pill);
+    };
+
+    appendPill(ship.name, { accent: shipAccent });
+    appendPill(diff.name, { accent: diff.color });
+    if (save.dockedStationName) {
+      appendPill(`Arrimé : ${save.dockedStationName}`, { className: 'is-docked' });
+    }
+    if (save.invincible) {
+      appendPill('Invincible', { className: 'is-invincible' });
+    }
+    setTextIfChanged(
+      this.resumeMetaEl,
+      `Niv. ${save.level} · Score ${formatInt(save.score)} · ${formatDuration(save.survivalTimeSec)} · Vague ${save.waveCount} · ${formatInt(save.debris)} ◆`,
+    );
+    this.resumeBannerEl.classList.remove('hidden');
+
+    if (this.confirmingOverwrite) {
+      setTextIfChanged(
+        this.overwriteTextEl,
+        `Une expédition est en cours (Niv. ${save.level} · Score ${formatInt(save.score)}). Lancer une nouvelle partie écrasera cette sauvegarde.`,
+      );
+      this.launchSurvivalBtn.classList.add('hidden');
+      this.overwriteConfirmEl.classList.remove('hidden');
+    } else {
+      setTextIfChanged(this.launchSurvivalBtn, '🚀 Nouvelle Expédition');
+      this.launchSurvivalBtn.classList.remove('hidden');
+      this.overwriteConfirmEl.classList.add('hidden');
+    }
   }
 
   private renderActiveTab(profile: MetaProfile): void {

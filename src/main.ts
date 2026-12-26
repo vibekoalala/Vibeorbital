@@ -3,6 +3,13 @@ import { Application } from 'pixi.js';
 import { InputController } from './app/inputController';
 import { checkMidRunRecords, finalizeRunRewardsAndRecords } from './app/runRecords';
 import {
+  clearActiveRun,
+  loadActiveRun,
+  readSavedRunSummary,
+  RunAutosaveTracker,
+  saveActiveRun,
+} from './app/runSave';
+import {
   extractMusicSnapshot,
   MUSIC_MODE_META,
   MusicEngine,
@@ -97,7 +104,11 @@ import {
 import { DebugModalController } from './ui/debugModal';
 import { BalanceModalController } from './ui/balanceModal';
 import { isBalanceHash } from './game/balanceStats';
-import { parseWorldSnapshotJson, serializeWorldSnapshot } from './game/snapshot';
+import {
+  parseWorldSnapshotJson,
+  serializeWorldSnapshot,
+  type DeserializedWorldSnapshot,
+} from './game/snapshot';
 
 const FIXED_DT = 1 / 120;
 const MAX_SUBSTEPS_PER_FRAME = 32;
@@ -181,8 +192,32 @@ async function main(): Promise<void> {
   let touchControls: TouchControlsController;
   const perfMonitor = new PerfMonitor();
   const perfOverlay = new PerfOverlayController();
+  const autosaveTracker = new RunAutosaveTracker();
   let debugModal: DebugModalController;
   let balanceModal: BalanceModalController;
+
+  function persistActiveRun(showIndicator = true): boolean {
+    if (inHomeScreen || !gameState || gameState.player.gameOver) return false;
+    const saved = saveActiveRun({
+      seed: currentRunSeed,
+      rngStates: {
+        world: worldRng.getState(),
+        sim: simRng.getState(),
+      },
+      simTime,
+      stepCounter,
+      respawnTimer,
+      plannedNextSystemSize,
+      bodies,
+      gameState,
+    });
+    if (!saved) return false;
+    autosaveTracker.markSaved(gameState);
+    if (showIndicator) {
+      hud.showSaveIndicator();
+    }
+    return true;
+  }
 
   const syncBalanceWithHash = (): void => {
     if (isBalanceHash(window.location.hash)) {
@@ -204,7 +239,7 @@ async function main(): Promise<void> {
       shopModal.hide();
       perkModal.hide();
       gameOverModal.hide();
-      homeModal.show(metaProfile);
+      homeModal.show(metaProfile, readSavedRunSummary());
     } else {
       homeModal.hide();
     }
@@ -229,6 +264,7 @@ async function main(): Promise<void> {
     }
     shopModal.sync(gameState, bodies);
     hud.updateGameHud(gameState, bodies);
+    persistActiveRun(true);
   }
 
   function tryDockOrUndock(): void {
@@ -244,14 +280,18 @@ async function main(): Promise<void> {
       input.clearAllInputs();
       shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
+      persistActiveRun(true);
     }
   }
 
   function handleSelectWeapon(id: WeaponId): void {
     if (inHomeScreen || gameState.perkModalOpen) return;
     if (gameState.shopOpen) {
-      buyOrEquipWeapon(gameState, id, sound);
+      const changed = buyOrEquipWeapon(gameState, id, sound);
       shopModal.sync(gameState, bodies);
+      if (changed) {
+        persistActiveRun(true);
+      }
     } else if (gameState.player.ownedWeapons.includes(id)) {
       gameState.player.equippedWeapon = id;
     }
@@ -259,9 +299,12 @@ async function main(): Promise<void> {
   }
 
   function handleBuyUpgrade(id: UpgradeId): void {
-    buyUpgrade(gameState, id, sound);
+    const bought = buyUpgrade(gameState, id, sound);
     shopModal.sync(gameState);
     hud.updateGameHud(gameState, bodies);
+    if (bought) {
+      persistActiveRun(true);
+    }
   }
 
   function handleBuyCommodity(id: CommodityId, qty: number): void {
@@ -269,9 +312,12 @@ async function main(): Promise<void> {
       ? gameState.stations.find((s) => s.id === gameState.player.dockedStationId)
       : undefined;
     if (!st) return;
-    buyCommodity(gameState, st, id, qty, sound);
+    const boughtQty = buyCommodity(gameState, st, id, qty, sound);
     shopModal.sync(gameState);
     hud.updateGameHud(gameState, bodies);
+    if (boughtQty > 0) {
+      persistActiveRun(true);
+    }
   }
 
   function handleSellCommodity(id: CommodityId, qty: number): void {
@@ -279,21 +325,31 @@ async function main(): Promise<void> {
       ? gameState.stations.find((s) => s.id === gameState.player.dockedStationId)
       : undefined;
     if (!st) return;
-    sellCommodity(gameState, st, id, qty, sound);
+    const soldQty = sellCommodity(gameState, st, id, qty, sound);
     shopModal.sync(gameState);
     hud.updateGameHud(gameState, bodies);
+    if (soldQty > 0) {
+      persistActiveRun(true);
+    }
   }
 
   function handleAcceptContract(contract: Contract): void {
-    acceptContract(gameState, contract, bodies, physicsConfig, sound, simRng.next);
+    const accepted = acceptContract(gameState, contract, bodies, physicsConfig, sound, simRng.next);
     shopModal.sync(gameState);
     hud.updateGameHud(gameState, bodies);
+    if (accepted) {
+      persistActiveRun(true);
+    }
   }
 
   function handleAbandonContract(): void {
+    const hadContract = Boolean(gameState.activeContract);
     abandonActiveContract(gameState);
     shopModal.sync(gameState);
     hud.updateGameHud(gameState, bodies);
+    if (hadContract) {
+      persistActiveRun(true);
+    }
   }
 
   function handleHyperdriveJump(targetStation: Station): void {
@@ -307,11 +363,13 @@ async function main(): Promise<void> {
       camera.snapToShip(gameState.player.position);
       shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
+      persistActiveRun(true);
     }
   }
 
   function handleExtract(): void {
     if (extractAtDockedStation(gameState, sound)) {
+      clearActiveRun();
       shopModal.sync(gameState, bodies);
       hud.updateGameHud(gameState, bodies);
     }
@@ -325,6 +383,7 @@ async function main(): Promise<void> {
       }
       perkModal.sync(gameState);
       hud.updateGameHud(gameState, bodies);
+      persistActiveRun(true);
     }
   }
 
@@ -344,6 +403,7 @@ async function main(): Promise<void> {
       3.8,
     );
     hud.updateGameHud(gameState, bodies);
+    persistActiveRun(true);
   }
 
   function handleToggleMute(): boolean {
@@ -443,12 +503,15 @@ async function main(): Promise<void> {
     if (stayInHome) {
       setHomeScreenVisible(true);
     } else {
+      clearActiveRun();
       setHomeScreenVisible(false);
       if (!sandboxInvincible) {
         metaProfile.runsPlayed += 1;
         saveMetaProfile(metaProfile);
       }
       camera.snapToShip(gameState.player.position, true);
+      autosaveTracker.reset(gameState);
+      persistActiveRun(false);
     }
     shopModal.sync(gameState);
     perkModal.sync(gameState);
@@ -457,11 +520,23 @@ async function main(): Promise<void> {
     refreshStats();
   }
 
+  function resumeSavedRun(): void {
+    sound.unlock();
+    const loaded = loadActiveRun();
+    if (!loaded) {
+      homeModal.sync(metaProfile, null);
+      return;
+    }
+    applyRestoredSnapshot(loaded.snapshot);
+    autosaveTracker.reset(gameState);
+  }
+
   homeModal = new HomeModalController({
     onLaunchRun: () => {
       sound.unlock();
       resetSimulation(false, false);
     },
+    onResumeRun: resumeSavedRun,
     onSelectShip: (shipId: ShipClassId) => {
       sound.unlock();
       if (unlockOrSelectShip(metaProfile, shipId)) {
@@ -533,6 +608,8 @@ async function main(): Promise<void> {
       pushAlert(gameState, 'Reprise en mode Invincible (0 ✦ supplémentaires) — bon vol !', 'info', 3.6);
       gameOverModal.sync(gameState, metaProfile, null, isNewRecordThisRun);
       hud.updateGameHud(gameState, bodies);
+      autosaveTracker.reset(gameState);
+      persistActiveRun(true);
     },
   });
 
@@ -568,6 +645,9 @@ async function main(): Promise<void> {
         resetSimulation(false, false);
       },
       onOpenHome: () => {
+        if (!inHomeScreen && !gameState.player.gameOver) {
+          persistActiveRun(false);
+        }
         setHomeScreenVisible(true);
       },
       onToggleMute: handleToggleMute,
@@ -607,47 +687,59 @@ async function main(): Promise<void> {
     return JSON.stringify(snapshot);
   }
 
+  function applyRestoredSnapshot(restored: DeserializedWorldSnapshot): void {
+    input.clearAllInputs();
+    touchControls.clear();
+    debugModal.hide();
+
+    currentRunSeed = restored.seed;
+    runRng = new SeededRng(currentRunSeed);
+    worldRng = runRng.fork('world');
+    worldRng.setState(restored.rngStates.world);
+    simRng = runRng.fork('sim');
+    simRng.setState(restored.rngStates.sim);
+
+    bodies = restored.bodies;
+    gameState = restored.gameState;
+    simTime = restored.simTime;
+    stepCounter = restored.stepCounter;
+    respawnTimer = restored.respawnTimer;
+    plannedNextSystemSize = restored.plannedNextSystemSize;
+
+    accumulator = 0;
+    cachedPrediction = null;
+    hudStatsElapsed = 0;
+    isNewRecordThisRun = false;
+    wasGameOver = gameState.player.gameOver;
+    lastShardBreakdown = null;
+    paused = false;
+    hud.setPaused(false);
+
+    renderer.clearAll();
+    renderer.syncBodies(bodies);
+
+    if (inHomeScreen) {
+      setHomeScreenVisible(false);
+    }
+
+    camera.snapToShip(gameState.player.position, true);
+    shopModal.sync(gameState, bodies);
+    perkModal.sync(gameState);
+    gameOverModal.sync(gameState, metaProfile, null, false);
+    hud.updateGameHud(gameState, bodies);
+    refreshStats();
+  }
+
   function importWorldSnapshotJson(rawJson: string): { ok: boolean; error?: string } {
     try {
       const restored = parseWorldSnapshotJson(rawJson);
-
-      input.clearAllInputs();
-      touchControls.clear();
-
-      currentRunSeed = restored.seed;
-      runRng = new SeededRng(currentRunSeed);
-      worldRng = runRng.fork('world');
-      worldRng.setState(restored.rngStates.world);
-      simRng = runRng.fork('sim');
-      simRng.setState(restored.rngStates.sim);
-
-      bodies = restored.bodies;
-      gameState = restored.gameState;
-      simTime = restored.simTime;
-      stepCounter = restored.stepCounter;
-      respawnTimer = restored.respawnTimer;
-      plannedNextSystemSize = restored.plannedNextSystemSize;
-
-      accumulator = 0;
-      cachedPrediction = null;
-      hudStatsElapsed = 0;
-      isNewRecordThisRun = false;
-      wasGameOver = gameState.player.gameOver;
-      lastShardBreakdown = null;
-
-      renderer.clearAll();
-      renderer.syncBodies(bodies);
-
-      if (inHomeScreen) {
-        setHomeScreenVisible(false);
+      applyRestoredSnapshot(restored);
+      autosaveTracker.reset(gameState);
+      if (gameState.player.gameOver) {
+        clearActiveRun();
+      } else {
+        persistActiveRun(false);
       }
-
-      camera.snapToShip(gameState.player.position, true);
-      shopModal.sync(gameState, bodies);
-      perkModal.sync(gameState);
-      gameOverModal.sync(gameState, metaProfile, null, false);
-      hud.updateGameHud(gameState, bodies);
-      refreshStats();
 
       pushAlert(
         gameState,
@@ -687,6 +779,7 @@ async function main(): Promise<void> {
         input.clearAllInputs();
         camera.snapToShip(gameState.player.position);
         debugRefresh();
+        persistActiveRun(true);
       } else {
         pushAlert(gameState, 'Debug : arrimage impossible (déjà arrimé ou aucune station).', 'warning', 2.5);
       }
@@ -794,10 +887,13 @@ async function main(): Promise<void> {
   };
   syncTouchMode();
 
-  // Auto-pause and clear inputs when the app goes to background on mobile
+  // Auto-save, auto-pause, and clear inputs when the app goes to background or closes
   document.addEventListener('visibilitychange', () => {
     music.setSuspended(document.hidden);
     if (document.hidden) {
+      if (!inHomeScreen && gameState && !gameState.player.gameOver) {
+        persistActiveRun(false);
+      }
       input.clearAllInputs();
       touchControls.clear();
       if (
@@ -810,6 +906,12 @@ async function main(): Promise<void> {
         paused = true;
         hud.setPaused(true);
       }
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (!inHomeScreen && gameState && !gameState.player.gameOver) {
+      persistActiveRun(false);
     }
   });
 
@@ -1050,12 +1152,18 @@ async function main(): Promise<void> {
     } else {
       if (gameState.player.gameOver && !wasGameOver) {
         wasGameOver = true;
+        clearActiveRun();
         const runResult = finalizeRunRewardsAndRecords(gameState, metaProfile);
         lastShardBreakdown = runResult.breakdown;
         if (runResult.isNewBestScore) {
           isNewRecordThisRun = true;
         }
         gameOverModal.sync(gameState, metaProfile, lastShardBreakdown, isNewRecordThisRun);
+      } else if (!gameState.player.gameOver) {
+        const autosaveReason = autosaveTracker.evaluate(gameState, substeps * FIXED_DT);
+        if (autosaveReason) {
+          persistActiveRun(true);
+        }
       }
 
       perkModal.sync(gameState);

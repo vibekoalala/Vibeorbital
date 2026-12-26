@@ -48,6 +48,35 @@
   gap: 6px;
 }
 
+.hud-save-toast {
+  position: fixed;
+  top: 16px;
+  left: 318px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(10, 17, 34, 0.86);
+  border: 1px solid rgba(114, 239, 221, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42), 0 0 12px rgba(86, 207, 225, 0.16);
+  color: #bff6ff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 240ms ease, transform 240ms ease;
+  z-index: 12;
+}
+
+.hud-save-toast.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .invincible-badge {
   padding: 3px 8px;
   border-radius: 999px;
@@ -917,5 +946,12 @@ body.has-touch-controls .ability-bar {
   .alert-stack {
     top: max(8px, var(--safe-top));
     max-width: calc(100vw - 20px);
+  }
+
+  .hud-save-toast {
+    top: calc(56px + var(--safe-top));
+    left: max(8px, var(--safe-left));
+    padding: 4px 9px;
+    font-size: 10px;
   }
 }

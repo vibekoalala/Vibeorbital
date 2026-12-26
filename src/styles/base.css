@@ -51,6 +51,7 @@ body,
 
 /* Home Screen Transition for In-Game HUD */
 body.in-home-screen .hud,
+body.in-home-screen .hud-save-toast,
 body.in-home-screen .minimap-card,
 body.in-home-screen .ability-bar,
 body.in-home-screen .weapon-hotbar,

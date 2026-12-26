@@ -40,6 +40,8 @@ export interface HudInitialValues {
 export class HudController {
   private readonly panelEl: HTMLElement;
   private readonly hintEl: HTMLDivElement;
+  private readonly saveToastEl: HTMLDivElement;
+  private saveToastTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly actionBars: HudActionBars;
   private readonly overlays: HudOverlays;
 
@@ -210,6 +212,13 @@ export class HudController {
       'ZQSD : Vol · Espace : Boost · Shift : Frein · Clic : Tir · 1–6 : Armes · E : Arrimage · X: Warp · C: IEM · Tab: Radar · M: SFX · N: Musique · F3: Perf · F/G/P : Caméra/Pause';
     document.body.appendChild(this.hintEl);
 
+    this.saveToastEl = document.createElement('div');
+    this.saveToastEl.className = 'hud-save-toast';
+    this.saveToastEl.setAttribute('role', 'status');
+    this.saveToastEl.setAttribute('aria-live', 'polite');
+    this.saveToastEl.textContent = '💾 Sauvegardé';
+    document.body.appendChild(this.saveToastEl);
+
     this.perfBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-perf');
     this.musicBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-music');
     this.muteBtn = queryRequired<HTMLButtonElement>(this.panelEl, '#btn-mute');
@@ -373,6 +382,17 @@ export class HudController {
     setTextIfChanged(this.collapseBtn, collapsed ? '▸' : '▾');
   }
 
+  public showSaveIndicator(): void {
+    this.saveToastEl.classList.add('is-visible');
+    if (this.saveToastTimer !== null) {
+      clearTimeout(this.saveToastTimer);
+    }
+    this.saveToastTimer = setTimeout(() => {
+      this.saveToastEl.classList.remove('is-visible');
+      this.saveToastTimer = null;
+    }, 1800);
+  }
+
   public updateStats(stats: HudStats, _game?: GameState): void {
     setTextIfChanged(this.shipSpeedEl, `${Math.round(stats.shipSpeed)} u/s`);
 
@@ -456,10 +476,15 @@ export class HudController {
   }
 
   public dispose(): void {
+    if (this.saveToastTimer !== null) {
+      clearTimeout(this.saveToastTimer);
+      this.saveToastTimer = null;
+    }
     this.actionBars.dispose();
     this.overlays.dispose();
     this.panelEl.remove();
     this.hintEl.remove();
+    this.saveToastEl.remove();
   }
 
   private updatePerksStrip(game: GameState): void {
