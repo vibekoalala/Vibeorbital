@@ -38,6 +38,7 @@ const BOOST_MULTIPLIER = 1.75;
  * while still falling back if the player does nothing.
  */
 export const SOLAR_BOUNCE_ESCAPE_RATIO = 0.92;
+export const SOLAR_BOUNCE_MIN_RADIAL_RATIO = 0.2;
 export const SOLAR_IMPACT_MIN_DAMAGE = 12;
 export const SOLAR_IMPACT_MAX_DAMAGE = 36;
 export const SOLAR_IMPACT_DAMAGE_PER_SPEED = 0.035;
@@ -685,7 +686,14 @@ export function stepPlayerShip(
       const restitution = 0.65;
       if (isSun) {
         const escapeSpeed = Math.sqrt((2 * physics.G * b.mass) / Math.max(minDist, 1));
-        const minOutSpeed = escapeSpeed * SOLAR_BOUNCE_ESCAPE_RATIO;
+        const maxTotalSpeed = escapeSpeed * SOLAR_BOUNCE_ESCAPE_RATIO;
+        const vtX = relVx - vn * nx;
+        const vtY = relVy - vn * ny;
+        const vtSq = vtX * vtX + vtY * vtY;
+        // Budget radial boost from remaining sub-escape speed so tangential grazes
+        // don't combine existing orbital speed with a full radial kick and eject the ship.
+        const radialBudget = Math.sqrt(Math.max(0, maxTotalSpeed * maxTotalSpeed - vtSq));
+        const minOutSpeed = Math.max(escapeSpeed * SOLAR_BOUNCE_MIN_RADIAL_RATIO, radialBudget);
         const targetVn =
           vn < 0 ? Math.max(minOutSpeed, -vn * restitution) : Math.max(vn, minOutSpeed);
         if (targetVn > vn) {

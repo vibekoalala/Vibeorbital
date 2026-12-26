@@ -11,6 +11,7 @@ import {
   applyDamageToPlayer,
   computePlayerDamageSplit,
   SOLAR_BOUNCE_ESCAPE_RATIO,
+  SOLAR_BOUNCE_MIN_RADIAL_RATIO,
   SOLAR_IMPACT_DAMAGE_PER_SPEED,
   SOLAR_IMPACT_MAX_DAMAGE,
   SOLAR_IMPACT_MIN_DAMAGE,
@@ -246,6 +247,39 @@ test('stepPlayerShip sun collision applies sub-escape bounce, speed-scaled damag
     ) < 1e-4,
   );
   assert.ok(diveState.player.hull < grazeUnshielded.player.hull);
+
+  // 4) Tangential orbital graze -> radial kick is budgeted so total post-bounce speed stays sub-escape
+  const vtOrbital = escapeSpeed * 0.707;
+  const tangentialState = createTestState({
+    player: {
+      position: { x: minDist - 1, y: 0 },
+      velocity: { x: -80, y: vtOrbital },
+      shield: 20,
+      hull: 100,
+    },
+  });
+  stepPlayerShip(
+    tangentialState,
+    idleControls,
+    [sun],
+    [],
+    DT,
+    1e-6,
+    createStepContext(PHYSICS, NOOP_AUDIO, []),
+  );
+  const postSpeed = Math.hypot(tangentialState.player.velocity.x, tangentialState.player.velocity.y);
+  assert.ok(
+    postSpeed <= escapeSpeed * SOLAR_BOUNCE_ESCAPE_RATIO + 1,
+    `expected tangential bounce speed ${postSpeed} <= ${escapeSpeed * SOLAR_BOUNCE_ESCAPE_RATIO}`,
+  );
+  assert.ok(
+    tangentialState.player.velocity.x >= escapeSpeed * SOLAR_BOUNCE_MIN_RADIAL_RATIO,
+    'expected positive radial nudge to clear surface',
+  );
+  assert.ok(
+    tangentialState.player.velocity.x < escapeSpeed * SOLAR_BOUNCE_ESCAPE_RATIO * 0.8,
+    'expected smaller radial kick than a head-on impact',
+  );
 });
 
 test('stepPlayerShip planet collision still overflows shield damage into hull', () => {
