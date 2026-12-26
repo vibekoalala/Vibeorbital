@@ -1,3 +1,4 @@
+import type { Rng } from '../core/context';
 import type { VisualEffectEvent } from '../core/effects';
 import { clamp, hillRadius } from '../core/math';
 import type { CelestialBody, Vec2 } from '../simulation/body';
@@ -22,6 +23,7 @@ function createStationAroundPlanet(
   sun: CelestialBody | undefined,
   physics: PhysicsConfig,
   idIndex: number,
+  rng: Rng,
 ): Station {
   const minR = planet.radius + 12;
   let maxR = planet.radius + 16;
@@ -31,8 +33,8 @@ function createStationAroundPlanet(
     maxR = Math.max(planet.radius + 13, 0.48 * hillR);
   }
   const orbitRadius = clamp(planet.radius + 15, minR, maxR);
-  const orbitAngle = Math.random() * Math.PI * 2;
-  const orbitSpin = Math.random() < 0.75 ? 1 : -1;
+  const orbitAngle = rng() * Math.PI * 2;
+  const orbitSpin = rng() < 0.75 ? 1 : -1;
 
   const relX = Math.cos(orbitAngle) * orbitRadius;
   const relY = Math.sin(orbitAngle) * orbitRadius;
@@ -52,7 +54,7 @@ function createStationAroundPlanet(
     systemName: planet.systemName ?? '',
     specialty,
     discovered: false,
-    market: createStationMarket(specialty),
+    market: createStationMarket(specialty, rng),
     contracts: [],
     orbitRadius,
     orbitAngle,
@@ -61,7 +63,7 @@ function createStationAroundPlanet(
     prevPosition: { x: px, y: py },
     velocity: { x: planet.velocity.x + relVx, y: planet.velocity.y + relVy },
     radius: STATION_RADIUS,
-    rotation: Math.random() * Math.PI * 2,
+    rotation: rng() * Math.PI * 2,
   };
 }
 
@@ -69,6 +71,7 @@ function createFrontierStarterStation(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
   idIndex: number,
+  rng: Rng,
 ): Station {
   const bh = bodies.find((b) => b.type === 'black_hole');
   const bhX = bh ? bh.position.x : 0;
@@ -96,7 +99,7 @@ function createFrontierStarterStation(
       .sort((a, b) => b.distFromBh - a.distFromBh);
 
     const candidateCount = Math.min(3, outerSuns.length);
-    const chosen = outerSuns[Math.floor(Math.random() * candidateCount)];
+    const chosen = outerSuns[Math.floor(rng() * candidateCount)];
     anchorSun = chosen.sun;
     const anchorSunR = chosen.distFromBh;
     const outwardAngle = Math.atan2(anchorSun.position.y - bhY, anchorSun.position.x - bhX);
@@ -120,9 +123,9 @@ function createFrontierStarterStation(
 
     for (let i = 0; i < samples; i++) {
       // Favor the outer rim side of the anchor solar system so the ship stays at the galaxy edge.
-      const offsetAngle = ((i / (samples - 1)) * 2 - 1) * (Math.PI * 0.65) + (Math.random() - 0.5) * 0.08;
+      const offsetAngle = ((i / (samples - 1)) * 2 - 1) * (Math.PI * 0.65) + (rng() - 0.5) * 0.08;
       const angle = outwardAngle + offsetAngle;
-      const dist = minSafeSunDist + Math.random() * (maxSafeSunDist - minSafeSunDist);
+      const dist = minSafeSunDist + rng() * (maxSafeSunDist - minSafeSunDist);
       const cx = anchorSun.position.x + Math.cos(angle) * dist;
       const cy = anchorSun.position.y + Math.sin(angle) * dist;
       const r = Math.hypot(cx - bhX, cy - bhY);
@@ -195,7 +198,7 @@ function createFrontierStarterStation(
     systemName: '',
     specialty,
     discovered: true,
-    market: createStationMarket(specialty),
+    market: createStationMarket(specialty, rng),
     contracts: [],
     orbitRadius,
     orbitAngle,
@@ -204,13 +207,14 @@ function createFrontierStarterStation(
     prevPosition: { x: bestX, y: bestY },
     velocity: { x: vx, y: vy },
     radius: STATION_RADIUS,
-    rotation: Math.random() * Math.PI * 2,
+    rotation: rng() * Math.PI * 2,
   };
 }
 
 export function spawnStationsForGalaxy(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
+  rng: Rng = Math.random,
 ): { stations: Station[]; starterPlanet: CelestialBody | null; starterStation: Station | null } {
   const bySystem = new Map<string, { sun?: CelestialBody; planets: CelestialBody[] }>();
 
@@ -235,23 +239,23 @@ export function spawnStationsForGalaxy(
     const pickedIndices: number[] = [];
 
     for (let i = 0; i < entry.planets.length; i++) {
-      if (Math.random() < 0.38) {
+      if (rng() < 0.38) {
         pickedIndices.push(i);
       }
     }
 
     if (pickedIndices.length === 0) {
-      pickedIndices.push(Math.floor(Math.random() * entry.planets.length));
+      pickedIndices.push(Math.floor(rng() * entry.planets.length));
     }
 
     for (let k = 0; k < pickedIndices.length; k++) {
       const planet = entry.planets[pickedIndices[k]];
-      const st = createStationAroundPlanet(planet, entry.sun, physics, stationIdx++);
+      const st = createStationAroundPlanet(planet, entry.sun, physics, stationIdx++, rng);
       stations.push(st);
     }
   }
 
-  const starterStation = createFrontierStarterStation(bodies, physics, stationIdx++);
+  const starterStation = createFrontierStarterStation(bodies, physics, stationIdx++, rng);
   stations.push(starterStation);
 
   return {
@@ -266,20 +270,21 @@ export function spawnStationsForSystem(
   existingStations: Station[],
   physics: PhysicsConfig,
   nextIdCounter: () => number,
+  rng: Rng = Math.random,
 ): Station[] {
   const sun = systemBodies.find((b) => b.type === 'sun');
   const planets = systemBodies.filter((b) => b.type === 'planet');
   if (planets.length === 0) return [];
 
-  const desired = planets.length >= 4 && Math.random() < 0.55 ? 2 : 1;
+  const desired = planets.length >= 4 && rng() < 0.55 ? 2 : 1;
   const created: Station[] = [];
   const used = new Set<number>();
 
   while (created.length < desired && used.size < planets.length) {
-    const idx = Math.floor(Math.random() * planets.length);
+    const idx = Math.floor(rng() * planets.length);
     if (used.has(idx)) continue;
     used.add(idx);
-    const st = createStationAroundPlanet(planets[idx], sun, physics, nextIdCounter());
+    const st = createStationAroundPlanet(planets[idx], sun, physics, nextIdCounter(), rng);
     created.push(st);
     existingStations.push(st);
   }

@@ -1,4 +1,4 @@
-import type { StepContext } from '../core/context';
+import type { Rng, StepContext } from '../core/context';
 import { randRange } from '../core/math';
 import { clearTrail, type CelestialBody } from '../simulation/body';
 import { circularSpeed, type PhysicsConfig } from '../simulation/physics';
@@ -15,6 +15,7 @@ const WORMHOLE_PAIRS: Array<{ pairId: string; label: string; color: number }> = 
 export function spawnWormholesForGalaxy(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
+  rng: Rng = Math.random,
 ): Wormhole[] {
   const bh = bodies.find((b) => b.type === 'black_hole');
   const bhX = bh ? bh.position.x : 0;
@@ -26,11 +27,11 @@ export function spawnWormholesForGalaxy(
   const wormholes: Wormhole[] = [];
   for (let i = 0; i < WORMHOLE_PAIRS.length; i++) {
     const def = WORMHOLE_PAIRS[i];
-    const baseAngle = (i * Math.PI) / WORMHOLE_PAIRS.length + randRange(-0.22, 0.22);
-    const rA = randRange(7_000, 14_500);
-    const rB = randRange(15_500, 23_000);
+    const baseAngle = (i * Math.PI) / WORMHOLE_PAIRS.length + randRange(-0.22, 0.22, rng);
+    const rA = randRange(7_000, 14_500, rng);
+    const rB = randRange(15_500, 23_000, rng);
     const angleA = baseAngle;
-    const angleB = baseAngle + Math.PI + randRange(-0.25, 0.25);
+    const angleB = baseAngle + Math.PI + randRange(-0.25, 0.25, rng);
 
     const makeEnd = (suffix: string, angle: number, r: number): Wormhole => {
       const x = bhX + Math.cos(angle) * r;
@@ -48,7 +49,7 @@ export function spawnWormholesForGalaxy(
         },
         radius: WORMHOLE_RADIUS,
         color: def.color,
-        phase: randRange(0, Math.PI * 2),
+        phase: randRange(0, Math.PI * 2, rng),
       };
     };
 

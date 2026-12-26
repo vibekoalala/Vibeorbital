@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { NOOP_AUDIO } from '../src/core/audio';
-import { createStepContext } from '../src/core/context';
+import { createStepContext, type Rng } from '../src/core/context';
 import {
   clamp,
   computeCircularOrbitState,
@@ -11,6 +11,7 @@ import {
   lerp,
   randRange,
 } from '../src/core/math';
+import { normalizeSeed, SeededRng } from '../src/core/rng';
 import { createSeededRng } from './helpers/fixtures';
 
 test('math helpers clamp, lerp, randRange, hillRadius, isInBounds, and computeCircularOrbitState work as expected', () => {
@@ -68,4 +69,100 @@ test('createStepContext provides default NOOP_AUDIO, empty effects, and custom o
   const seeded = createSeededRng(1);
   const customCtx = createStepContext(physics, NOOP_AUDIO, [], seeded);
   assert.equal(customCtx.rng, seeded);
+});
+
+test('normalizeSeed hashes strings, floats, non-finite numbers, and normalizes integers to uint32', () => {
+  assert.equal(normalizeSeed(0), 0);
+  assert.equal(normalizeSeed(42), 42);
+  assert.equal(normalizeSeed(-1), 0xffffffff);
+  assert.equal(normalizeSeed(Number.NaN), 0);
+  assert.equal(normalizeSeed(Number.POSITIVE_INFINITY), 0);
+  assert.equal(normalizeSeed(Number.NEGATIVE_INFINITY), 0);
+
+  const floatA = normalizeSeed(3.14159);
+  const floatB = normalizeSeed(3.14159);
+  assert.equal(floatA, floatB);
+  assert.ok(Number.isInteger(floatA) && floatA >= 0 && floatA <= 0xffffffff);
+  assert.notEqual(normalizeSeed(3.14159), normalizeSeed(2.71828));
+
+  const strA = normalizeSeed('vibeorbital-seed-alpha');
+  const strB = normalizeSeed('vibeorbital-seed-alpha');
+  const strC = normalizeSeed('vibeorbital-seed-beta');
+  assert.equal(strA, strB);
+  assert.ok(Number.isInteger(strA) && strA >= 0 && strA <= 0xffffffff);
+  assert.notEqual(strA, strC);
+});
+
+test('SeededRng.next is deterministic, stays in [0, 1[, works detached, and diverges across seeds', () => {
+  const rngA = new SeededRng('galaxy-42');
+  const rngB = new SeededRng('galaxy-42');
+  const rngC = new SeededRng('galaxy-43');
+
+  const detachedNext: Rng = rngB.next;
+  const seqA: number[] = [];
+  const seqB: number[] = [];
+  const seqC: number[] = [];
+  for (let i = 0; i < 64; i++) {
+    const a = rngA.next();
+    const b = detachedNext();
+    const c = rngC.next();
+    assert.ok(a >= 0 && a < 1);
+    assert.equal(a, b);
+    seqA.push(a);
+    seqB.push(b);
+    seqC.push(c);
+  }
+  assert.deepEqual(seqA, seqB);
+  assert.notDeepEqual(seqA, seqC);
+});
+
+test('SeededRng getState/setState replays exact sequences and rejects non-finite states', () => {
+  const rng = new SeededRng(12345);
+  for (let i = 0; i < 10; i++) {
+    rng.next();
+  }
+
+  const savedState = rng.getState();
+  assert.ok(Number.isInteger(savedState) && savedState >= 0 && savedState <= 0xffffffff);
+
+  const expected = Array.from({ length: 16 }, () => rng.next());
+
+  // Restore on same instance
+  rng.setState(savedState);
+  const replayedSame = Array.from({ length: 16 }, () => rng.next());
+  assert.deepEqual(replayedSame, expected);
+
+  // Restore on fresh instance
+  const fresh = new SeededRng(0);
+  fresh.setState(savedState);
+  const replayedFresh = Array.from({ length: 16 }, () => fresh.next());
+  assert.deepEqual(replayedFresh, expected);
+
+  assert.throws(() => rng.setState(Number.NaN), RangeError);
+  assert.throws(() => rng.setState(Number.POSITIVE_INFINITY), RangeError);
+});
+
+test('SeededRng.fork produces deterministic, independent streams without mutating parent state', () => {
+  const parentA = new SeededRng('run-1');
+  const parentB = new SeededRng('run-1');
+  const initialState = parentA.getState();
+
+  const worldA = parentA.fork('world');
+  const worldB = parentB.fork('world');
+  const spawning = parentA.fork('spawning');
+  const combat = parentA.fork('combat');
+
+  const worldSeqA = Array.from({ length: 12 }, () => worldA.next());
+  const worldSeqB = Array.from({ length: 12 }, () => worldB.next());
+  const spawningSeq = Array.from({ length: 12 }, () => spawning.next());
+  const combatSeq = Array.from({ length: 12 }, () => combat.next());
+
+  assert.deepEqual(worldSeqA, worldSeqB);
+  assert.notDeepEqual(worldSeqA, spawningSeq);
+  assert.notDeepEqual(worldSeqA, combatSeq);
+  assert.notDeepEqual(spawningSeq, combatSeq);
+
+  // Parent state must remain untouched by forking and consuming children
+  assert.equal(parentA.getState(), initialState);
+  assert.equal(parentA.next(), parentB.next());
 });

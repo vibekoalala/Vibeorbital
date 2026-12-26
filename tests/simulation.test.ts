@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { NOOP_AUDIO } from '../src/core/audio';
+import { SeededRng } from '../src/core/rng';
+import {
+  createGameState,
+  dockAtNearestStation,
+  onNewStarSystemSpawned,
+} from '../src/game/gameWorld';
 import {
   clearTrail,
   createTrailBuffer,
@@ -536,4 +543,115 @@ test('TrailBuffer clamps minimum capacity to 2 and clearTrail resets count and h
     visitedCount++;
   });
   assert.equal(visitedCount, 0);
+});
+
+test('createGalaxy and createGameState (plus new system spawn & contract refill) are 100% deterministic with SeededRng and never touch Math.random', () => {
+  const originalRandom = Math.random;
+  const buildWorld = (seed: string) => {
+    const rng = new SeededRng(seed);
+    const bodies = createGalaxy({
+      targetObjectCount: 95,
+      physics: DEFAULT_PHYSICS_CONFIG,
+      rng: rng.fork('galaxy').next,
+    });
+    const state = createGameState(bodies, DEFAULT_PHYSICS_CONFIG, {
+      rng: rng.fork('world').next,
+    });
+    return { rng, bodies, state };
+  };
+
+  let worldA: ReturnType<typeof buildWorld>;
+  let worldB: ReturnType<typeof buildWorld>;
+  let worldC: ReturnType<typeof buildWorld>;
+
+  try {
+    Math.random = () => {
+      throw new Error('Unexpected call to Math.random during seeded world generation');
+    };
+
+    worldA = buildWorld('vibeorbital-seed-42');
+    worldB = buildWorld('vibeorbital-seed-42');
+    worldC = buildWorld('vibeorbital-seed-99');
+
+    // Initial full state equality (bodies, stations, markets, contracts, asteroids, wormholes, player, timers)
+    assert.deepEqual(worldA.bodies, worldB.bodies);
+    assert.deepEqual(worldA.state, worldB.state);
+
+    // Different seed produces distinct world across all generated categories
+    assert.notDeepEqual(worldA.bodies, worldC.bodies);
+    assert.notDeepEqual(worldA.state.stations, worldC.state.stations);
+    assert.notDeepEqual(worldA.state.asteroids, worldC.state.asteroids);
+    assert.notDeepEqual(worldA.state.wormholes, worldC.state.wormholes);
+    assert.notDeepEqual(worldA.state.player.position, worldC.state.player.position);
+    assert.notDeepEqual(
+      worldA.state.stations[0].market,
+      worldC.state.stations[0].market,
+    );
+    assert.notDeepEqual(
+      worldA.state.stations[0].contracts,
+      worldC.state.stations[0].contracts,
+    );
+
+    // Dynamic star system spawn + station/contract/asteroid generation stays deterministic
+    const spawnRngA = worldA.rng.fork('spawn');
+    const spawnRngB = worldB.rng.fork('spawn');
+    const spawnedA = spawnNewStarSystem(
+      worldA.bodies,
+      DEFAULT_PHYSICS_CONFIG,
+      12.5,
+      spawnRngA.next,
+    );
+    const spawnedB = spawnNewStarSystem(
+      worldB.bodies,
+      DEFAULT_PHYSICS_CONFIG,
+      12.5,
+      spawnRngB.next,
+    );
+    onNewStarSystemSpawned(
+      worldA.state,
+      spawnedA.spawnedBodies,
+      worldA.bodies,
+      DEFAULT_PHYSICS_CONFIG,
+      spawnRngA.next,
+    );
+    onNewStarSystemSpawned(
+      worldB.state,
+      spawnedB.spawnedBodies,
+      worldB.bodies,
+      DEFAULT_PHYSICS_CONFIG,
+      spawnRngB.next,
+    );
+    assert.deepEqual(worldA.bodies, worldB.bodies);
+    assert.deepEqual(worldA.state, worldB.state);
+
+    // Refilling empty station contracts inside dockAtNearestStation is deterministic
+    const prepareDock = (world: ReturnType<typeof buildWorld>) => {
+      const st = world.state.stations[world.state.stations.length - 1];
+      st.contracts = [];
+      world.state.dockingStatus = {
+        station: st,
+        distance: 10,
+        relSpeed: 0,
+        maxDistance: 54,
+        maxRelSpeed: 58,
+        distanceOk: true,
+        speedOk: true,
+        canDock: true,
+      };
+      const docked = dockAtNearestStation(
+        world.state,
+        world.bodies,
+        [],
+        NOOP_AUDIO,
+        world.rng.fork('dock').next,
+      );
+      assert.equal(docked, true);
+    };
+
+    prepareDock(worldA);
+    prepareDock(worldB);
+    assert.deepEqual(worldA.state, worldB.state);
+  } finally {
+    Math.random = originalRandom;
+  }
 });

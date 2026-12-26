@@ -4,15 +4,7 @@ import { createDefaultShipRunBonuses, type MetaProfile } from '../../src/game/me
 import type { GameState, PlayerShip, Station } from '../../src/game/types';
 import { createTrailBuffer, type CelestialBody } from '../../src/simulation/body';
 
-export function createSeededRng(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
+export { createSeededRng } from '../../src/core/rng';
 
 export function createNoopSound(): AudioSink {
   return NOOP_AUDIO;

@@ -1,5 +1,5 @@
 import type { AudioSink } from '../core/audio';
-import type { StepContext } from '../core/context';
+import type { Rng, StepContext } from '../core/context';
 import type { VisualEffectEvent } from '../core/effects';
 import { randRange } from '../core/math';
 import type { CelestialBody, Vec2 } from '../simulation/body';
@@ -23,23 +23,24 @@ function createAsteroidAroundSun(
   sun: CelestialBody,
   physics: PhysicsConfig,
   id: string,
+  rng: Rng,
 ): Asteroid {
-  const orbitR = randRange(Math.max(sun.radius * 5.2, 240), 700);
-  const angle = randRange(0, Math.PI * 2);
-  const spin = Math.random() < 0.75 ? 1 : -1;
-  const speed = circularSpeed(orbitR, sun.mass, physics) * randRange(0.92, 1.08);
+  const orbitR = randRange(Math.max(sun.radius * 5.2, 240), 700, rng);
+  const angle = randRange(0, Math.PI * 2, rng);
+  const spin = rng() < 0.75 ? 1 : -1;
+  const speed = circularSpeed(orbitR, sun.mass, physics) * randRange(0.92, 1.08, rng);
   const x = sun.position.x + Math.cos(angle) * orbitR;
   const y = sun.position.y + Math.sin(angle) * orbitR;
   const vx = sun.velocity.x - Math.sin(angle) * speed * spin;
   const vy = sun.velocity.y + Math.cos(angle) * speed * spin;
-  const rich = Math.random() < 0.3;
-  const radius = randRange(rich ? 8.5 : 7.0, rich ? 14.5 : 13.0);
+  const rich = rng() < 0.3;
+  const radius = randRange(rich ? 8.5 : 7.0, rich ? 14.5 : 13.0, rng);
   const hp = Math.round((rich ? 9 : 6) + radius * 0.65);
 
-  const vCount = 7 + Math.floor(Math.random() * 3);
+  const vCount = 7 + Math.floor(rng() * 3);
   const vertices: number[] = [];
   for (let i = 0; i < vCount; i++) {
-    vertices.push(randRange(0.72, 1.18));
+    vertices.push(randRange(0.72, 1.18, rng));
   }
 
   return {
@@ -50,8 +51,8 @@ function createAsteroidAroundSun(
     radius,
     hp,
     maxHp: hp,
-    rotation: randRange(0, Math.PI * 2),
-    rotSpeed: randRange(-0.9, 0.9),
+    rotation: randRange(0, Math.PI * 2, rng),
+    rotSpeed: randRange(-0.9, 0.9, rng),
     vertices,
     rich,
     debrisValue: rich ? Math.round(20 + radius * 1.4) : Math.round(10 + radius * 0.9),
@@ -63,6 +64,7 @@ export function spawnAsteroidsForGalaxy(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
   nextId: () => string,
+  rng: Rng = Math.random,
 ): Asteroid[] {
   const suns = bodies.filter((b) => b.type === 'sun');
   const asteroids: Asteroid[] = [];
@@ -71,7 +73,7 @@ export function spawnAsteroidsForGalaxy(
   const targetCount = 42;
   for (let i = 0; i < targetCount && asteroids.length < MAX_ASTEROIDS; i++) {
     const sun = suns[i % suns.length];
-    asteroids.push(createAsteroidAroundSun(sun, physics, nextId()));
+    asteroids.push(createAsteroidAroundSun(sun, physics, nextId(), rng));
   }
   return asteroids;
 }
@@ -81,12 +83,13 @@ export function spawnAsteroidsForSystem(
   existingAsteroids: Asteroid[],
   physics: PhysicsConfig,
   nextId: () => string,
+  rng: Rng = Math.random,
 ): void {
   const sun = systemBodies.find((b) => b.type === 'sun');
   if (!sun) return;
-  const count = Math.random() < 0.5 ? 2 : 3;
+  const count = rng() < 0.5 ? 2 : 3;
   for (let i = 0; i < count && existingAsteroids.length < MAX_ASTEROIDS; i++) {
-    existingAsteroids.push(createAsteroidAroundSun(sun, physics, nextId()));
+    existingAsteroids.push(createAsteroidAroundSun(sun, physics, nextId(), rng));
   }
 }
 

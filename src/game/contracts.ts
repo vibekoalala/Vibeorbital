@@ -1,5 +1,5 @@
 import type { AudioSink } from '../core/audio';
-import type { StepContext } from '../core/context';
+import type { Rng, StepContext } from '../core/context';
 import type { CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
 import { spawnBountyBoss } from './enemySpawning';
@@ -33,10 +33,10 @@ function distBetween(ax: number, ay: number, bx: number, by: number): number {
   return Math.hypot(ax - bx, ay - by);
 }
 
-function shuffledTiers(): ContractDistanceTier[] {
+function shuffledTiers(rng: Rng): ContractDistanceTier[] {
   const tiers: ContractDistanceTier[] = ['near', 'relay', 'deep'];
   for (let i = tiers.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     const tmp = tiers[i];
     tiers[i] = tiers[j];
     tiers[j] = tmp;
@@ -120,6 +120,7 @@ function selectContractTargetByTier<T>(
   getPos: (c: T) => { x: number; y: number },
   getSystemName: (c: T) => string,
   getTargetStationId: (c: T) => string | undefined,
+  rng: Rng,
 ): ContractTargetSelection<T> | null {
   if (candidates.length === 0) return null;
 
@@ -138,7 +139,7 @@ function selectContractTargetByTier<T>(
     const sorted = [...scored].sort((a, b) => a.directDist - b.directDist);
     const nearby = sorted.filter((x) => x.directDist <= 12_000);
     const pool = nearby.length > 0 ? nearby.slice(0, 5) : sorted.slice(0, 3);
-    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const pick = pool[Math.floor(rng() * pool.length)];
     return {
       target: pick.target,
       tier: 'near',
@@ -164,7 +165,7 @@ function selectContractTargetByTier<T>(
 
     if (pool.length > 0) {
       pool.sort((a, b) => a.bestRelayDist - b.bestRelayDist);
-      const pick = pool[Math.floor(Math.random() * Math.min(4, pool.length))];
+      const pick = pool[Math.floor(rng() * Math.min(4, pool.length))];
       return {
         target: pick.target,
         tier: 'relay',
@@ -179,7 +180,7 @@ function selectContractTargetByTier<T>(
   const deepCandidates = scored.filter((x) => x.directDist >= 15_000);
   const deepPool = deepCandidates.length > 0 ? deepCandidates : scored;
   const sortedDeep = [...deepPool].sort((a, b) => b.closestAnchorDist - a.closestAnchorDist);
-  const pick = sortedDeep[Math.floor(Math.random() * Math.min(4, sortedDeep.length))];
+  const pick = sortedDeep[Math.floor(rng() * Math.min(4, sortedDeep.length))];
   return {
     target: pick.target,
     tier: 'deep',
@@ -217,9 +218,10 @@ export function generateContractsForStation(
   allStations: Station[],
   bodies: CelestialBody[],
   nextId: () => string,
+  rng: Rng = Math.random,
 ): Contract[] {
   const contracts: Contract[] = [];
-  const tiers = shuffledTiers();
+  const tiers = shuffledTiers(rng);
 
   const isOtherSystemBody = (b: CelestialBody): boolean => {
     if (!station.systemName) return true;
@@ -241,11 +243,12 @@ export function generateContractsForStation(
     (b) => b.position,
     (b) => b.systemName || b.name,
     () => undefined,
+    rng,
   );
   if (bountyPick) {
     const targetBody = bountyPick.target;
     const targetSystemName = targetBody.systemName || targetBody.name;
-    const bossName = BOSS_NAMES[Math.floor(Math.random() * BOSS_NAMES.length)];
+    const bossName = BOSS_NAMES[Math.floor(rng() * BOSS_NAMES.length)];
     const reward = computeContractReward(
       170,
       bountyPick.directDist,
@@ -287,6 +290,7 @@ export function generateContractsForStation(
     (s) => s.position,
     (s) => s.systemName || s.name,
     (s) => s.id,
+    rng,
   );
   if (deliveryPick) {
     const dest = deliveryPick.target;
@@ -329,6 +333,7 @@ export function generateContractsForStation(
     (b) => b.position,
     (b) => (b.type === 'black_hole' ? b.name : b.systemName || b.name),
     () => undefined,
+    rng,
   );
   if (starPick) {
     const star = starPick.target;

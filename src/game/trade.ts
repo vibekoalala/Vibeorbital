@@ -1,4 +1,5 @@
 import type { AudioSink } from '../core/audio';
+import type { Rng } from '../core/context';
 import { randRange } from '../core/math';
 import type {
   CommodityId,
@@ -170,22 +171,25 @@ export function isUpgradeAvailableAtStation(
   return STATION_SPECIALTIES[specialty].upgrades.includes(upgradeId);
 }
 
-export function createStationMarket(specialty: StationSpecialty): Record<CommodityId, StationMarketEntry> {
+export function createStationMarket(
+  specialty: StationSpecialty,
+  rng: Rng = Math.random,
+): Record<CommodityId, StationMarketEntry> {
   const meta = STATION_SPECIALTIES[specialty];
   const market = {} as Record<CommodityId, StationMarketEntry>;
 
   for (let i = 0; i < COMMODITY_ORDER.length; i++) {
     const id = COMMODITY_ORDER[i];
     const base = COMMODITIES[id].basePrice;
-    let ratio = randRange(0.92, 1.08);
-    let maxStock = 6 + Math.floor(Math.random() * 5);
+    let ratio = randRange(0.92, 1.08, rng);
+    let maxStock = 6 + Math.floor(rng() * 5);
 
     if (meta.cheap.includes(id)) {
-      ratio = randRange(0.58, 0.7);
-      maxStock = 10 + Math.floor(Math.random() * 6);
+      ratio = randRange(0.58, 0.7, rng);
+      maxStock = 10 + Math.floor(rng() * 6);
     } else if (meta.expensive.includes(id)) {
-      ratio = randRange(1.38, 1.56);
-      maxStock = 2 + Math.floor(Math.random() * 3);
+      ratio = randRange(1.38, 1.56, rng);
+      maxStock = 2 + Math.floor(rng() * 3);
     }
 
     if (id === 'relic' && !meta.cheap.includes(id)) {

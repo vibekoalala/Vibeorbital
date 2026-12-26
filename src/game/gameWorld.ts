@@ -1,5 +1,5 @@
 import type { AudioSink } from '../core/audio';
-import { createStepContext } from '../core/context';
+import { createStepContext, type Rng } from '../core/context';
 import type { VisualEffectEvent } from '../core/effects';
 import { pushTrailPoint, type CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
@@ -72,6 +72,7 @@ export interface CreateGameOptions {
   shipSkin?: ShipSkinId;
   difficulty?: DifficultyId;
   bonuses?: ShipRunBonuses;
+  rng?: Rng;
 }
 
 export function createGameState(
@@ -88,8 +89,9 @@ export function createGameState(
   const shipSkin: ShipSkinId = opts.shipSkin ?? 'classic';
   const difficulty: DifficultyId = opts.difficulty ?? 'standard';
   const bonuses = opts.bonuses ?? createDefaultShipRunBonuses(shipClass);
+  const rng: Rng = opts.rng ?? Math.random;
 
-  const { stations, starterPlanet, starterStation } = spawnStationsForGalaxy(bodies, physics);
+  const { stations, starterPlanet, starterStation } = spawnStationsForGalaxy(bodies, physics, rng);
   const player = createPlayerShip(
     starterPlanet,
     starterStation,
@@ -104,8 +106,8 @@ export function createGameState(
 
   let nextEntityId = 1000;
   const enemies: GameState['enemies'] = [];
-  const asteroids = spawnAsteroidsForGalaxy(bodies, physics, () => `ast-${nextEntityId++}`);
-  const wormholes = spawnWormholesForGalaxy(bodies, physics);
+  const asteroids = spawnAsteroidsForGalaxy(bodies, physics, () => `ast-${nextEntityId++}`, rng);
+  const wormholes = spawnWormholesForGalaxy(bodies, physics, rng);
 
   // Discover starter system immediately
   const discoveredSystems = new Set<string>();
@@ -135,6 +137,7 @@ export function createGameState(
       stations,
       bodies,
       () => `ct-${nextEntityId++}`,
+      rng,
     );
   }
 
@@ -152,7 +155,7 @@ export function createGameState(
     difficulty,
     threatLevel: 1,
     perkModalOpen: false,
-    nextEventTimer: 38 + Math.random() * 14,
+    nextEventTimer: 38 + rng() * 14,
     solarStormTimer: 0,
     activeContract: null,
     discoveredSystems,
@@ -268,12 +271,14 @@ export function onNewStarSystemSpawned(
   spawnedBodies: CelestialBody[],
   allBodies: CelestialBody[],
   physics: PhysicsConfig,
+  rng: Rng = Math.random,
 ): void {
   const newStations = spawnStationsForSystem(
     spawnedBodies,
     state.stations,
     physics,
     () => state.nextEntityId++,
+    rng,
   );
   for (let i = 0; i < newStations.length; i++) {
     newStations[i].contracts = generateContractsForStation(
@@ -281,9 +286,16 @@ export function onNewStarSystemSpawned(
       state.stations,
       allBodies,
       () => `ct-${state.nextEntityId++}`,
+      rng,
     );
   }
-  spawnAsteroidsForSystem(spawnedBodies, state.asteroids, physics, () => `ast-${state.nextEntityId++}`);
+  spawnAsteroidsForSystem(
+    spawnedBodies,
+    state.asteroids,
+    physics,
+    () => `ast-${state.nextEntityId++}`,
+    rng,
+  );
 }
 
 export function dockAtNearestStation(
@@ -291,6 +303,7 @@ export function dockAtNearestStation(
   bodies: CelestialBody[],
   effects: VisualEffectEvent[],
   sound: AudioSink,
+  rng: Rng = Math.random,
 ): boolean {
   const status = state.dockingStatus;
   if (!status || !status.canDock || state.player.gameOver) return false;
@@ -304,6 +317,7 @@ export function dockAtNearestStation(
       state.stations,
       bodies,
       () => `ct-${state.nextEntityId++}`,
+      rng,
     );
   }
 
