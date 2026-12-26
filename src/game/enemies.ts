@@ -139,6 +139,19 @@ export function stepEnemies(
     e.prevPosition.x = e.position.x;
     e.prevPosition.y = e.position.y;
 
+    const anchor = e.anchorBodyId ? bodyById.get(e.anchorBodyId) : undefined;
+    if (e.anchorBodyId && !anchor) {
+      e.anchorBodyId = null;
+      if (e.role === 'guardian') {
+        e.role = 'pursuer';
+        e.alerted = distToPlayer < ENEMY_BALANCE.aggro.orphanGuardianAlertRadius;
+      }
+    }
+    if (e.evadeBodyId && !bodyById.has(e.evadeBodyId)) {
+      e.evadeBodyId = null;
+      e.evadeSide = 0;
+    }
+
     // EMP Stunned enemies drift under gravity only
     if (e.stunTimer > 0) {
       e.stunTimer = Math.max(0, e.stunTimer - dt);
@@ -161,7 +174,6 @@ export function stepEnemies(
     const openingSpeed =
       ((player.velocity.x - e.velocity.x) * toPx + (player.velocity.y - e.velocity.y) * toPy) /
       Math.max(distToPlayer, 1);
-    const anchor = e.anchorBodyId ? bodyById.get(e.anchorBodyId) : undefined;
     const aggroCfg = ENEMY_BALANCE.aggro;
     if (e.role === 'guardian') {
       if (!anchor) {

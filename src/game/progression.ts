@@ -150,10 +150,14 @@ export function stepProgression(
   }
   state.floatingTexts.length = ftWrite;
 
-  // Tick slingshot cooldowns per body
+  // Tick slingshot cooldowns per body (prune entries whose body no longer exists)
+  const existingBodyIds = new Set<string>();
+  for (let i = 0; i < bodies.length; i++) {
+    existingBodyIds.add(bodies[i].id);
+  }
   for (const [bodyId, cd] of state.slingshotCooldownByBody.entries()) {
     const next = cd - dt;
-    if (next <= 0) {
+    if (next <= 0 || !existingBodyIds.has(bodyId)) {
       state.slingshotCooldownByBody.delete(bodyId);
     } else {
       state.slingshotCooldownByBody.set(bodyId, next);

@@ -317,7 +317,13 @@ export function stepStations(
     let ay = gravityScratch.y;
 
     // Gentle PD station-keeping around host planet while it survives and stays near orbit.
-    const host = destroyedBodyIds.has(st.hostPlanetId) ? undefined : bodyById.get(st.hostPlanetId);
+    const host =
+      st.hostPlanetId && !destroyedBodyIds.has(st.hostPlanetId)
+        ? bodyById.get(st.hostPlanetId)
+        : undefined;
+    if (!host && st.hostPlanetId) {
+      st.hostPlanetId = '';
+    }
     if (host) {
       const dx = st.position.x - host.position.x;
       const dy = st.position.y - host.position.y;

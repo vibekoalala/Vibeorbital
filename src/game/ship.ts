@@ -490,6 +490,7 @@ export function stepPlayerShip(
     }
     player.dockedStationId = null;
     player.dockedState = null;
+    state.shopOpen = false;
   }
 
   // Regenerate shield when out of combat delay
