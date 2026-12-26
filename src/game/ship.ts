@@ -32,6 +32,16 @@ const SHIP_RADIUS = 5.0;
 const MAX_REL_BH_SPEED = 3_500;
 const BOOST_MULTIPLIER = 1.75;
 
+/**
+ * Fraction of the local solar escape speed imparted radially on impact so the
+ * ship clears the surface long enough to maneuver away with active thrust,
+ * while still falling back if the player does nothing.
+ */
+export const SOLAR_BOUNCE_ESCAPE_RATIO = 0.92;
+export const SOLAR_IMPACT_MIN_DAMAGE = 12;
+export const SOLAR_IMPACT_MAX_DAMAGE = 36;
+export const SOLAR_IMPACT_DAMAGE_PER_SPEED = 0.035;
+
 const gravityScratch: Vec2 = { x: 0, y: 0 };
 
 export function createPlayerShip(
@@ -202,6 +212,7 @@ export function computePlayerDamageSplit(
   amount: number,
   currentShield: number,
   armorStacks: number,
+  shieldGating = false,
 ): PlayerDamageSplit {
   const safeAmount = Math.max(0, amount);
   const safeShield = Math.max(0, currentShield);
@@ -210,8 +221,9 @@ export function computePlayerDamageSplit(
       ? safeAmount * Math.pow(1 - PERK_BALANCE.armorPlatingDamageReductionPerStack, armorStacks)
       : safeAmount;
   const shieldLoss = Math.min(safeShield, effectiveDamage);
-  const hullLoss = Math.max(0, effectiveDamage - shieldLoss);
   const shieldBroke = safeShield > 0 && safeShield - shieldLoss <= 0;
+  const hullLoss =
+    shieldGating && safeShield > 0 ? 0 : Math.max(0, effectiveDamage - shieldLoss);
   return { effectiveDamage, shieldLoss, hullLoss, shieldBroke };
 }
 
@@ -221,6 +233,7 @@ export function applyDamageToPlayer(
   hitX: number,
   hitY: number,
   ctx: Pick<StepContext, 'effects' | 'audio'>,
+  options?: { shieldGating?: boolean },
 ): void {
   const player = state.player;
   if (player.gameOver || player.dockedStationId) return;
@@ -254,6 +267,7 @@ export function applyDamageToPlayer(
     rawDamage,
     player.shield,
     armorStacks,
+    options?.shieldGating ?? false,
   );
   player.shield -= shieldLoss;
 
@@ -667,8 +681,18 @@ export function stepPlayerShip(
       const relVx = player.velocity.x - b.velocity.x;
       const relVy = player.velocity.y - b.velocity.y;
       const vn = relVx * nx + relVy * ny;
-      if (vn < 0) {
-        const restitution = 0.65;
+      const isSun = b.type === 'sun';
+      const restitution = 0.65;
+      if (isSun) {
+        const escapeSpeed = Math.sqrt((2 * physics.G * b.mass) / Math.max(minDist, 1));
+        const minOutSpeed = escapeSpeed * SOLAR_BOUNCE_ESCAPE_RATIO;
+        const targetVn =
+          vn < 0 ? Math.max(minOutSpeed, -vn * restitution) : Math.max(vn, minOutSpeed);
+        if (targetVn > vn) {
+          player.velocity.x += (targetVn - vn) * nx;
+          player.velocity.y += (targetVn - vn) * ny;
+        }
+      } else if (vn < 0) {
         player.velocity.x -= (1 + restitution) * vn * nx;
         player.velocity.y -= (1 + restitution) * vn * ny;
       }
@@ -676,8 +700,11 @@ export function stepPlayerShip(
       const impactDmg =
         b.type === 'black_hole'
           ? 45
-          : b.type === 'sun'
-            ? 28
+          : isSun
+            ? Math.min(
+                SOLAR_IMPACT_MAX_DAMAGE,
+                Math.max(SOLAR_IMPACT_MIN_DAMAGE, Math.abs(vn) * SOLAR_IMPACT_DAMAGE_PER_SPEED),
+              )
             : Math.min(22, Math.max(8, Math.abs(vn) * 0.08));
       applyDamageToPlayer(
         state,
@@ -685,6 +712,7 @@ export function stepPlayerShip(
         player.position.x - nx * player.radius,
         player.position.y - ny * player.radius,
         ctx,
+        isSun ? { shieldGating: true } : undefined,
       );
     }
   }

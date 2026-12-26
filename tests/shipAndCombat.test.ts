@@ -7,8 +7,16 @@ import { tryTriggerWarpDash } from '../src/game/abilities';
 import { getDamageMultiplier, getFireRateMultiplier, WEAPONS } from '../src/game/catalog';
 import { createEnemy } from '../src/game/enemyFactory';
 import { PERK_BALANCE } from '../src/game/rogueliteConfig';
-import { applyDamageToPlayer, computePlayerDamageSplit } from '../src/game/ship';
-import type { Projectile } from '../src/game/types';
+import {
+  applyDamageToPlayer,
+  computePlayerDamageSplit,
+  SOLAR_BOUNCE_ESCAPE_RATIO,
+  SOLAR_IMPACT_DAMAGE_PER_SPEED,
+  SOLAR_IMPACT_MAX_DAMAGE,
+  SOLAR_IMPACT_MIN_DAMAGE,
+  stepPlayerShip,
+} from '../src/game/ship';
+import type { PlayerControlsState, Projectile } from '../src/game/types';
 import { WEAPON_BALANCE } from '../src/game/weaponConfig';
 import {
   computeSingularityVortexDps,
@@ -133,6 +141,144 @@ test('applyDamageToPlayer handles armor_plating, shield-to-hull overflow, and tr
   assert.equal(state.player.runEndReason, 'destroyed');
   assert.ok(ctx.effects.some((e) => e.kind === 'hit'));
   assert.ok(ctx.effects.some((e) => e.kind === 'enemy_explode'));
+});
+
+test('computePlayerDamageSplit supports shieldGating to block overflow into hull when shield > 0', () => {
+  const gatedBreak = computePlayerDamageSplit(36, 5, 0, true);
+  assert.equal(gatedBreak.shieldLoss, 5);
+  assert.equal(gatedBreak.hullLoss, 0);
+  assert.equal(gatedBreak.shieldBroke, true);
+
+  const gatedNoShield = computePlayerDamageSplit(36, 0, 0, true);
+  assert.equal(gatedNoShield.shieldLoss, 0);
+  assert.equal(gatedNoShield.hullLoss, 36);
+  assert.equal(gatedNoShield.shieldBroke, false);
+
+  const ungatedBreak = computePlayerDamageSplit(36, 5, 0, false);
+  assert.equal(ungatedBreak.shieldLoss, 5);
+  assert.equal(ungatedBreak.hullLoss, 31);
+  assert.equal(ungatedBreak.shieldBroke, true);
+});
+
+test('stepPlayerShip sun collision applies sub-escape bounce, speed-scaled damage, and solar shield gating', () => {
+  const idleControls: PlayerControlsState = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    boost: false,
+    brake: false,
+    firing: false,
+    aimWorldX: 100,
+    aimWorldY: 0,
+  };
+
+  const sun = createTestBody({
+    id: 'sun-1',
+    type: 'sun',
+    mass: 20_000,
+    radius: 25,
+    position: { x: 0, y: 0 },
+    velocity: { x: 0, y: 0 },
+  });
+  const minDist = sun.radius + 5;
+  const escapeSpeed = Math.sqrt((2 * PHYSICS.G * sun.mass) / minDist);
+
+  // 1) Grazing hit with tiny remaining shield -> shield breaks to 0, hull stays intact, radial bounce >= SOLAR_BOUNCE_ESCAPE_RATIO * escapeSpeed
+  const grazeState = createTestState({
+    player: {
+      position: { x: minDist - 1, y: 0 },
+      velocity: { x: -120, y: 0 },
+      shield: 4,
+      hull: 100,
+    },
+  });
+  stepPlayerShip(grazeState, idleControls, [sun], [], DT, DT, createStepContext(PHYSICS, NOOP_AUDIO, []));
+  assert.equal(grazeState.player.shield, 0);
+  assert.equal(grazeState.player.hull, 100);
+  assert.ok(grazeState.player.velocity.x >= escapeSpeed * SOLAR_BOUNCE_ESCAPE_RATIO - 25);
+  assert.ok(grazeState.player.velocity.x < escapeSpeed);
+
+  // 2) Unshielded grazing hit (shield broken / in regen delay, negligible physDt) -> SOLAR_IMPACT_MIN_DAMAGE
+  const grazeUnshielded = createTestState({
+    player: {
+      position: { x: minDist - 1, y: 0 },
+      velocity: { x: -100, y: 0 },
+      shield: 0,
+      shieldRegenDelayTimer: 2.8,
+      hull: 100,
+    },
+  });
+  stepPlayerShip(
+    grazeUnshielded,
+    idleControls,
+    [sun],
+    [],
+    DT,
+    1e-6,
+    createStepContext(PHYSICS, NOOP_AUDIO, []),
+  );
+  assert.equal(grazeUnshielded.player.hull, 100 - SOLAR_IMPACT_MIN_DAMAGE);
+
+  // 3) Hard headfirst dive unshielded -> higher speed-scaled damage capped at SOLAR_IMPACT_MAX_DAMAGE
+  const diveState = createTestState({
+    player: {
+      position: { x: minDist - 1, y: 0 },
+      velocity: { x: -1200, y: 0 },
+      shield: 0,
+      shieldRegenDelayTimer: 2.8,
+      hull: 100,
+    },
+  });
+  stepPlayerShip(
+    diveState,
+    idleControls,
+    [sun],
+    [],
+    DT,
+    1e-6,
+    createStepContext(PHYSICS, NOOP_AUDIO, []),
+  );
+  assert.ok(
+    Math.abs(
+      diveState.player.hull -
+        (100 - Math.min(SOLAR_IMPACT_MAX_DAMAGE, Math.max(SOLAR_IMPACT_MIN_DAMAGE, 1200 * SOLAR_IMPACT_DAMAGE_PER_SPEED))),
+    ) < 1e-4,
+  );
+  assert.ok(diveState.player.hull < grazeUnshielded.player.hull);
+});
+
+test('stepPlayerShip planet collision still overflows shield damage into hull', () => {
+  const idleControls: PlayerControlsState = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    boost: false,
+    brake: false,
+    firing: false,
+    aimWorldX: 100,
+    aimWorldY: 0,
+  };
+  const planet = createTestBody({
+    id: 'pl-1',
+    type: 'planet',
+    mass: 40,
+    radius: 10,
+    position: { x: 0, y: 0 },
+    velocity: { x: 0, y: 0 },
+  });
+  const state = createTestState({
+    player: {
+      position: { x: 14, y: 0 },
+      velocity: { x: -200, y: 0 },
+      shield: 3,
+      hull: 100,
+    },
+  });
+  stepPlayerShip(state, idleControls, [planet], [], DT, DT, createStepContext(PHYSICS, NOOP_AUDIO, []));
+  assert.equal(state.player.shield, 0);
+  assert.ok(state.player.hull < 100);
 });
 
 // ---------------------------------------------------------------------------
