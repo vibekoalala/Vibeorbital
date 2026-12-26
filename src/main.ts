@@ -97,6 +97,7 @@ import {
 import { DebugModalController } from './ui/debugModal';
 import { BalanceModalController } from './ui/balanceModal';
 import { isBalanceHash } from './game/balanceStats';
+import { parseWorldSnapshotJson, serializeWorldSnapshot } from './game/snapshot';
 
 const FIXED_DT = 1 / 120;
 const MAX_SUBSTEPS_PER_FRAME = 32;
@@ -589,6 +590,80 @@ async function main(): Promise<void> {
     hud.updateGameHud(gameState, bodies);
   }
 
+  function exportWorldSnapshotJson(): string {
+    const snapshot = serializeWorldSnapshot({
+      seed: currentRunSeed,
+      rngStates: {
+        world: worldRng.getState(),
+        sim: simRng.getState(),
+      },
+      simTime,
+      stepCounter,
+      respawnTimer,
+      plannedNextSystemSize,
+      bodies,
+      gameState,
+    });
+    return JSON.stringify(snapshot);
+  }
+
+  function importWorldSnapshotJson(rawJson: string): { ok: boolean; error?: string } {
+    try {
+      const restored = parseWorldSnapshotJson(rawJson);
+
+      input.clearAllInputs();
+      touchControls.clear();
+
+      currentRunSeed = restored.seed;
+      runRng = new SeededRng(currentRunSeed);
+      worldRng = runRng.fork('world');
+      worldRng.setState(restored.rngStates.world);
+      simRng = runRng.fork('sim');
+      simRng.setState(restored.rngStates.sim);
+
+      bodies = restored.bodies;
+      gameState = restored.gameState;
+      simTime = restored.simTime;
+      stepCounter = restored.stepCounter;
+      respawnTimer = restored.respawnTimer;
+      plannedNextSystemSize = restored.plannedNextSystemSize;
+
+      accumulator = 0;
+      cachedPrediction = null;
+      hudStatsElapsed = 0;
+      isNewRecordThisRun = false;
+      wasGameOver = gameState.player.gameOver;
+      lastShardBreakdown = null;
+
+      renderer.clearAll();
+      renderer.syncBodies(bodies);
+
+      if (inHomeScreen) {
+        setHomeScreenVisible(false);
+      }
+
+      camera.snapToShip(gameState.player.position, true);
+      shopModal.sync(gameState, bodies);
+      perkModal.sync(gameState);
+      gameOverModal.sync(gameState, metaProfile, null, false);
+      hud.updateGameHud(gameState, bodies);
+      refreshStats();
+
+      pushAlert(
+        gameState,
+        `Snapshot restauré (t=${simTime.toFixed(1)}s, step ${stepCounter})`,
+        'success',
+        3.0,
+      );
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   balanceModal = new BalanceModalController({
     onClose: () => {
       if (isBalanceHash(window.location.hash)) {
@@ -599,6 +674,8 @@ async function main(): Promise<void> {
 
   debugModal = new DebugModalController({
     getRunSeed: () => String(currentRunSeed),
+    onExportSnapshot: exportWorldSnapshotJson,
+    onImportSnapshot: importWorldSnapshotJson,
     onOpenBalance: () => {
       input.clearAllInputs();
       balanceModal.toggle();

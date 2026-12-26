@@ -26,6 +26,10 @@ export interface DebugModalCallbacks {
   onOpenBalance?: () => void;
   /** Returns the current run seed string for read-only display in the panel. */
   getRunSeed?: () => string;
+  /** Exports the current simulation world snapshot as a JSON string. */
+  onExportSnapshot?: () => string;
+  /** Parses and restores a simulation world snapshot from a JSON string. */
+  onImportSnapshot?: (json: string) => { ok: boolean; error?: string };
   /** Called when the panel opens so the caller can supply fresh teleport targets. */
   getTeleportTargets: () => DebugTeleportTarget[];
 }
@@ -37,6 +41,9 @@ export class DebugModalController {
   private readonly root: HTMLElement;
   private readonly callbacks: DebugModalCallbacks;
   private readonly seedInput: HTMLInputElement;
+  private readonly snapshotFileInput: HTMLInputElement;
+  private readonly snapshotTextarea: HTMLTextAreaElement;
+  private readonly snapshotStatus: HTMLElement;
   private readonly enemySelect: HTMLSelectElement;
   private readonly countInput: HTMLInputElement;
   private readonly eliteInput: HTMLInputElement;
@@ -60,6 +67,22 @@ export class DebugModalController {
         <div class="debug-row">
           <input data-role="seed" type="text" readonly class="debug-seed-input" aria-label="Seed de la run courante" />
         </div>
+      </section>
+      <section>
+        <h4>Snapshot (JSON)</h4>
+        <div class="debug-row">
+          <button type="button" data-act="snapshot-download">💾 Télécharger .json</button>
+          <button type="button" data-act="snapshot-copy">📋 Copier JSON</button>
+        </div>
+        <div class="debug-row">
+          <button type="button" data-act="snapshot-upload">📂 Importer fichier</button>
+          <input data-role="snapshot-file" type="file" accept="application/json,.json" hidden />
+        </div>
+        <div class="debug-row">
+          <textarea data-role="snapshot-json" class="debug-snapshot-textarea" rows="3" placeholder="Coller un snapshot JSON ici..." aria-label="Snapshot JSON"></textarea>
+          <button type="button" data-act="snapshot-paste">📥 Charger le JSON collé</button>
+        </div>
+        <div data-role="snapshot-status" class="debug-snapshot-status" aria-live="polite"></div>
       </section>
       <section>
         <h4>Équilibrage</h4>
@@ -114,6 +137,9 @@ export class DebugModalController {
       </section>
     `;
     this.seedInput = queryRequired(this.root, '[data-role="seed"]');
+    this.snapshotFileInput = queryRequired(this.root, '[data-role="snapshot-file"]');
+    this.snapshotTextarea = queryRequired(this.root, '[data-role="snapshot-json"]');
+    this.snapshotStatus = queryRequired(this.root, '[data-role="snapshot-status"]');
     this.enemySelect = queryRequired(this.root, '[data-role="enemy"]');
     this.countInput = queryRequired(this.root, '[data-role="count"]');
     this.eliteInput = queryRequired(this.root, '[data-role="elite"]');
@@ -122,9 +148,13 @@ export class DebugModalController {
     this.yInput = queryRequired(this.root, '[data-role="y"]');
 
     this.root.addEventListener('click', (ev) => this.onClick(ev));
+    this.snapshotFileInput.addEventListener('change', () => {
+      void this.onSnapshotFileSelected();
+    });
     // Ne pas laisser les touches de jeu (ZQSD…) agir pendant la saisie.
     this.root.addEventListener('keydown', (ev) => {
-      if ((ev.target as HTMLElement).tagName === 'INPUT') ev.stopPropagation();
+      const tag = (ev.target as HTMLElement).tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') ev.stopPropagation();
     });
     mountParent.appendChild(this.root);
   }
@@ -139,16 +169,66 @@ export class DebugModalController {
   }
 
   public show(): void {
-    this.seedInput.value = this.callbacks.getRunSeed?.() ?? '';
-    this.targets = this.callbacks.getTeleportTargets();
-    this.teleportSelect.innerHTML = this.targets
-      .map((t, i) => `<option value="${i}">${t.label}</option>`)
-      .join('');
+    this.refreshDynamicFields();
     this.root.hidden = false;
   }
 
   public hide(): void {
     this.root.hidden = true;
+  }
+
+  private refreshDynamicFields(): void {
+    this.seedInput.value = this.callbacks.getRunSeed?.() ?? '';
+    this.targets = this.callbacks.getTeleportTargets();
+    this.teleportSelect.innerHTML = this.targets
+      .map((t, i) => `<option value="${i}">${t.label}</option>`)
+      .join('');
+  }
+
+  private setSnapshotStatus(message: string, ok: boolean): void {
+    this.snapshotStatus.textContent = message;
+    this.snapshotStatus.classList.toggle('is-ok', ok);
+    this.snapshotStatus.classList.toggle('is-error', !ok);
+  }
+
+  private applyImportedSnapshot(raw: string): void {
+    if (!this.callbacks.onImportSnapshot) return;
+    const res = this.callbacks.onImportSnapshot(raw);
+    if (res.ok) {
+      this.refreshDynamicFields();
+      this.setSnapshotStatus('Snapshot restauré avec succès.', true);
+    } else {
+      this.setSnapshotStatus(`Erreur : ${res.error ?? 'snapshot invalide'}`, false);
+    }
+  }
+
+  private async onSnapshotFileSelected(): Promise<void> {
+    const file = this.snapshotFileInput.files?.[0];
+    this.snapshotFileInput.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      this.applyImportedSnapshot(text);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.setSnapshotStatus(`Erreur lecture fichier : ${msg}`, false);
+    }
+  }
+
+  private async copySnapshotJson(json: string): Promise<void> {
+    this.snapshotTextarea.value = json;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(json);
+        this.setSnapshotStatus('Snapshot copié dans le presse-papiers.', true);
+        return;
+      }
+    } catch {
+      // Fallback below when clipboard access is denied or unavailable.
+    }
+    this.snapshotTextarea.focus();
+    this.snapshotTextarea.select();
+    this.setSnapshotStatus('JSON affiché et sélectionné (copie manuelle Ctrl+C).', true);
   }
 
   private onClick(ev: MouseEvent): void {
@@ -160,6 +240,40 @@ export class DebugModalController {
       case 'close':
         this.hide();
         break;
+      case 'snapshot-download': {
+        if (!cb.onExportSnapshot) break;
+        const json = cb.onExportSnapshot();
+        const rawSeed = (cb.getRunSeed?.() ?? 'run').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `vibeorbital-snapshot-${rawSeed}.json`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        this.setSnapshotStatus(`Snapshot téléchargé (${json.length} octets).`, true);
+        break;
+      }
+      case 'snapshot-copy': {
+        if (!cb.onExportSnapshot) break;
+        const json = cb.onExportSnapshot();
+        void this.copySnapshotJson(json);
+        break;
+      }
+      case 'snapshot-upload':
+        this.snapshotFileInput.click();
+        break;
+      case 'snapshot-paste': {
+        const raw = this.snapshotTextarea.value.trim();
+        if (!raw) {
+          this.setSnapshotStatus('Collez d’abord un snapshot JSON.', false);
+          break;
+        }
+        this.applyImportedSnapshot(raw);
+        break;
+      }
       case 'balance':
         cb.onOpenBalance?.();
         break;
