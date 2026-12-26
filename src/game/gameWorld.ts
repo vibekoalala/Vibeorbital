@@ -75,6 +75,44 @@ export interface CreateGameOptions {
   rng?: Rng;
 }
 
+export type WorldEventKind = 'asteroid_rain' | 'elite_squad' | 'solar_storm';
+
+export interface StepWorldOptions {
+  disableWaveSpawning?: boolean;
+  disableGuardianSpawning?: boolean;
+  disableRandomEvents?: boolean;
+}
+
+export function triggerWorldEvent(
+  state: GameState,
+  bodies: CelestialBody[],
+  physics: PhysicsConfig,
+  kind: WorldEventKind,
+  rng: Rng = Math.random,
+): void {
+  if (kind === 'asteroid_rain') {
+    for (let i = 0; i < 4; i++) {
+      spawnRichAsteroidNearPlayer(state, bodies, physics, rng);
+    }
+    pushAlert(
+      state,
+      '✦ Événement : Pluie d’Astéroïdes Cristallins à proximité !',
+      'info',
+      5.0,
+    );
+  } else if (kind === 'elite_squad') {
+    spawnElitePursuerSquad(state, bodies, 2, rng);
+  } else {
+    state.solarStormTimer = 15;
+    pushAlert(
+      state,
+      '☀ Événement : Tempête Solaire (15 s) — portée & recharge solaire doublées !',
+      'info',
+      5.2,
+    );
+  }
+}
+
 export function createGameState(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
@@ -190,6 +228,7 @@ export function stepGameWorld(
   physics: PhysicsConfig,
   sound: AudioSink,
   rng: Rng = Math.random,
+  options?: StepWorldOptions,
 ): VisualEffectEvent[] {
   const effects: VisualEffectEvent[] = [];
 
@@ -198,32 +237,14 @@ export function stepGameWorld(
     state.solarStormTimer = Math.max(0, state.solarStormTimer - dt);
   }
 
-  if (!state.player.gameOver && !state.player.dockedStationId) {
+  if (!options?.disableRandomEvents && !state.player.gameOver && !state.player.dockedStationId) {
     state.nextEventTimer -= dt;
     if (state.nextEventTimer <= 0) {
       state.nextEventTimer = 38 + rng() * 14;
       const roll = Math.floor(rng() * 3);
-      if (roll === 0) {
-        for (let i = 0; i < 4; i++) {
-          spawnRichAsteroidNearPlayer(state, bodies, physics, rng);
-        }
-        pushAlert(
-          state,
-          '✦ Événement : Pluie d’Astéroïdes Cristallins à proximité !',
-          'info',
-          5.0,
-        );
-      } else if (roll === 1) {
-        spawnElitePursuerSquad(state, bodies, 2, rng);
-      } else {
-        state.solarStormTimer = 15;
-        pushAlert(
-          state,
-          '☀ Événement : Tempête Solaire (15 s) — portée & recharge solaire doublées !',
-          'info',
-          5.2,
-        );
-      }
+      const kind: WorldEventKind =
+        roll === 0 ? 'asteroid_rain' : roll === 1 ? 'elite_squad' : 'solar_storm';
+      triggerWorldEvent(state, bodies, physics, kind, rng);
     }
   }
 
@@ -235,8 +256,12 @@ export function stepGameWorld(
   stepPlayerShip(state, controls, bodies, state.stations, dt, physDt, ctx);
   tryFirePlayerWeapon(state, controls.firing, ctx);
   stepPlayerDrones(state, dt, ctx);
-  stepLazyGuardianSpawning(state, bodies, physics, rng);
-  stepEnemySpawner(state, bodies, dt, rng);
+  if (!options?.disableGuardianSpawning) {
+    stepLazyGuardianSpawning(state, bodies, physics, rng);
+  }
+  if (!options?.disableWaveSpawning) {
+    stepEnemySpawner(state, bodies, dt, rng);
+  }
   stepEnemies(state, bodies, dt, physDt, ctx);
   stepProjectiles(state, bodies, physDt, ctx);
   stepPowerups(state, dt, physDt, ctx);
