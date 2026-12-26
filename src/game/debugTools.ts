@@ -1,7 +1,9 @@
-import type { VisualEffectEvent } from '../core/effects';
 import type { AudioSink } from '../core/audio';
+import type { Rng } from '../core/context';
+import type { VisualEffectEvent } from '../core/effects';
 import { clearTrail, type CelestialBody } from '../simulation/body';
 import { UPGRADES, UPGRADE_ORDER, WEAPON_ORDER } from './catalog';
+import { ENEMY_BALANCE } from './enemyConfig';
 import { createEnemy, configureSpawnedEnemy } from './enemyFactory';
 import { grantPlayerXp } from './perks';
 import { pickClearSpawnPointNearPlayer } from './enemySpawning';
@@ -51,6 +53,7 @@ export function debugDockNearest(
   bodies: CelestialBody[],
   effects: VisualEffectEvent[],
   sound: AudioSink,
+  rng: Rng = Math.random,
 ): boolean {
   const st = findNearestStation(state);
   if (!st || state.player.gameOver || state.player.dockedStationId) return false;
@@ -66,7 +69,7 @@ export function debugDockNearest(
     speedOk: true,
     canDock: true,
   };
-  return dockAtNearestStation(state, bodies, effects, sound);
+  return dockAtNearestStation(state, bodies, effects, sound, rng);
 }
 
 export function debugAddDebris(state: GameState, amount: number): void {
@@ -81,24 +84,32 @@ export function debugSpawnEnemies(
   type: EnemyType,
   count: number,
   elite = false,
+  rng: Rng = Math.random,
 ): number {
   const pl = state.player;
   let spawned = 0;
   for (let i = 0; i < count; i++) {
-    const pt = pickClearSpawnPointNearPlayer(pl.position.x, pl.position.y, bodies);
+    const pt = pickClearSpawnPointNearPlayer(pl.position.x, pl.position.y, bodies, rng);
     const enemy = configureSpawnedEnemy(
       createEnemy(
         `en-${state.nextEntityId++}`,
         type,
         'pursuer',
-        pt.x + (Math.random() - 0.5) * 60,
-        pt.y + (Math.random() - 0.5) * 60,
+        pt.x + (rng() - 0.5) * 60,
+        pt.y + (rng() - 0.5) * 60,
         pl.velocity.x,
         pl.velocity.y,
+        null,
+        0,
+        0,
+        1,
+        ENEMY_BALANCE.aggro.defaultAlertRadius,
+        rng,
       ),
       state.difficulty,
       state.threatLevel,
       elite ? true : false,
+      rng,
     );
     enemy.alerted = true;
     state.enemies.push(enemy);
@@ -135,6 +146,11 @@ export function debugMaxUpgrades(state: GameState): void {
   }
 }
 
-export function debugAddXp(state: GameState, amount: number, sound: AudioSink): void {
-  grantPlayerXp(state, amount, sound);
+export function debugAddXp(
+  state: GameState,
+  amount: number,
+  sound: AudioSink,
+  rng: Rng = Math.random,
+): void {
+  grantPlayerXp(state, amount, sound, rng);
 }

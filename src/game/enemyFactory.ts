@@ -1,3 +1,4 @@
+import type { Rng } from '../core/context';
 import { ELITE_AFFIXES, ENEMY_BALANCE, ENEMY_SPECS } from './enemyConfig';
 import { DIFFICULTIES } from './rogueliteConfig';
 import type { DifficultyId, Enemy, EnemyRole, EnemyType } from './types';
@@ -15,6 +16,7 @@ export function createEnemy(
   orbitAngle = 0,
   orbitSpin = 1,
   alertRadius: number = ENEMY_BALANCE.aggro.defaultAlertRadius,
+  rng: Rng = Math.random,
 ): Enemy {
   const spec = ENEMY_SPECS[type];
   return {
@@ -28,7 +30,7 @@ export function createEnemy(
     position: { x, y },
     prevPosition: { x, y },
     velocity: { x: vx, y: vy },
-    angle: Math.random() * Math.PI * 2,
+    angle: rng() * Math.PI * 2,
     radius: spec.radius,
     hp: spec.hp,
     maxHp: spec.hp,
@@ -37,7 +39,7 @@ export function createEnemy(
     debrisValue: spec.debrisValue,
     debrisCount: spec.debrisCount,
     color: spec.color,
-    fireCooldown: spec.fireCooldown > 0 ? 0.6 + Math.random() * spec.fireCooldown : 999,
+    fireCooldown: spec.fireCooldown > 0 ? 0.6 + rng() * spec.fireCooldown : 999,
     hitFlashTimer: 0,
     stunTimer: 0,
     sniperChargeTimer: 0,
@@ -50,12 +52,12 @@ export function createEnemy(
     evadeBodyId: null,
     evadeSide: 1,
     isEvading: false,
-    dodgeCooldown: 0.6 + Math.random() * 0.8,
+    dodgeCooldown: 0.6 + rng() * 0.8,
     dodgeTimer: 0,
     dodgeDirX: 0,
     dodgeDirY: 0,
     fleeTimer: 0,
-    strafePhase: Math.random() * Math.PI * 2,
+    strafePhase: rng() * Math.PI * 2,
   };
 }
 
@@ -90,15 +92,16 @@ export function configureSpawnedEnemy(
   difficulty: DifficultyId,
   threatLevel: number,
   forceElite?: boolean,
+  rng: Rng = Math.random,
 ): Enemy {
   const diff = DIFFICULTIES[difficulty];
   const shouldRollElite =
     enemy.type !== 'boss' &&
     (forceElite === true ||
-      (forceElite !== false && enemy.role === 'pursuer' && Math.random() < diff.eliteChance));
+      (forceElite !== false && enemy.role === 'pursuer' && rng() < diff.eliteChance));
 
   if (shouldRollElite) {
-    enemy.eliteAffix = ELITE_AFFIXES[Math.floor(Math.random() * ELITE_AFFIXES.length)];
+    enemy.eliteAffix = ELITE_AFFIXES[Math.floor(rng() * ELITE_AFFIXES.length)];
     enemy.hp *= ENEMY_BALANCE.elites.hpMul;
     enemy.maxHp *= ENEMY_BALANCE.elites.hpMul;
     enemy.radius *= ENEMY_BALANCE.elites.radiusMul;

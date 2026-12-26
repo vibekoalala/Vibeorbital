@@ -244,7 +244,7 @@ function triggerSplashDamage(
   damage: number,
   primaryEnemyId: string | null,
   color: number,
-  ctx: Pick<StepContext, 'effects' | 'audio'>,
+  ctx: Pick<StepContext, 'effects' | 'audio' | 'rng'>,
   isSingularity = false,
 ): void {
   ctx.effects.push({
@@ -282,7 +282,7 @@ function triggerSplashDamage(
       e.alerted = true;
       if (e.hp <= 0) {
         e.hp = 0;
-        awardEnemyKillRewards(state, e, ctx.effects, ctx.audio);
+        awardEnemyKillRewards(state, e, ctx.effects, ctx.audio, true, ctx.rng);
       }
     }
   }
@@ -293,7 +293,7 @@ function triggerSplashDamage(
     const dx = a.position.x - x;
     const dy = a.position.y - y;
     if (dx * dx + dy * dy <= rSq) {
-      damageAsteroid(state, a, damage * splashCfg.asteroidDamageMul, ctx.effects, ctx.audio);
+      damageAsteroid(state, a, damage * splashCfg.asteroidDamageMul, ctx.effects, ctx.audio, true, ctx.rng);
     }
   }
 }
@@ -324,7 +324,7 @@ function applySingularityVortex(
   state: GameState,
   physDt: number,
   consumedEnemyProjIds: Set<string>,
-  ctx: Pick<StepContext, 'effects' | 'audio'>,
+  ctx: Pick<StepContext, 'effects' | 'audio' | 'rng'>,
 ): void {
   const vortexCfg = WEAPON_BALANCE.vortex;
   const pullRSq = p.vortexPullRadius * p.vortexPullRadius;
@@ -374,7 +374,7 @@ function applySingularityVortex(
         }
         if (e.hp <= 0) {
           e.hp = 0;
-          awardEnemyKillRewards(state, e, ctx.effects, ctx.audio);
+          awardEnemyKillRewards(state, e, ctx.effects, ctx.audio, true, ctx.rng);
         }
       }
     }
@@ -405,7 +405,7 @@ function applySingularityVortex(
       const dps =
         computeSingularityVortexDps(p.damage, d, p.vortexPullRadius) * vortexCfg.asteroidDamageMul;
       if (dps > 0) {
-        damageAsteroid(state, a, dps * physDt, ctx.effects, ctx.audio, false);
+        damageAsteroid(state, a, dps * physDt, ctx.effects, ctx.audio, false, ctx.rng);
       }
     }
   }
@@ -446,7 +446,7 @@ function resolveProjectileBodyCollision(
   p: Projectile,
   state: GameState,
   bodies: CelestialBody[],
-  ctx: Pick<StepContext, 'effects' | 'audio'>,
+  ctx: Pick<StepContext, 'effects' | 'audio' | 'rng'>,
 ): boolean {
   for (let bIdx = 0; bIdx < bodies.length; bIdx++) {
     const b = bodies[bIdx];
@@ -622,7 +622,7 @@ function resolvePlayerProjectileHits(
 
       if (e.hp <= 0) {
         e.hp = 0;
-        awardEnemyKillRewards(state, e, ctx.effects, ctx.audio);
+        awardEnemyKillRewards(state, e, ctx.effects, ctx.audio, true, ctx.rng);
       }
 
       p.pierceLeft--;
@@ -644,7 +644,7 @@ function resolvePlayerProjectileHits(
     );
     if (distSq <= radSum * radSum) {
       p.hitEnemyIds.add(a.id);
-      damageAsteroid(state, a, p.damage, ctx.effects, ctx.audio);
+      damageAsteroid(state, a, p.damage, ctx.effects, ctx.audio, true, ctx.rng);
       if (p.splashRadius > 0 && p.vortexPullRadius <= 0) {
         triggerSplashDamage(
           state,

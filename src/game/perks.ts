@@ -31,12 +31,12 @@ export function rollPerkChoices(
   return picked;
 }
 
-function openNextPerkDraft(state: GameState): void {
+function openNextPerkDraft(state: GameState, rng: Rng = Math.random): void {
   const player = state.player;
   if (player.pendingPerkDrafts <= 0 || player.pendingPerkChoices.length > 0 || player.gameOver) {
     return;
   }
-  const choices = rollPerkChoices(player, 3);
+  const choices = rollPerkChoices(player, 3, rng);
   if (choices.length > 0) {
     player.pendingPerkChoices = choices;
     state.perkModalOpen = true;
@@ -45,7 +45,12 @@ function openNextPerkDraft(state: GameState): void {
   }
 }
 
-export function grantPlayerXp(state: GameState, amount: number, sound: AudioSink): void {
+export function grantPlayerXp(
+  state: GameState,
+  amount: number,
+  sound: AudioSink,
+  rng: Rng = Math.random,
+): void {
   const player = state.player;
   if (amount <= 0 || player.gameOver) return;
   player.xp += amount;
@@ -59,14 +64,19 @@ export function grantPlayerXp(state: GameState, amount: number, sound: AudioSink
     leveledUp = true;
   }
 
-  openNextPerkDraft(state);
+  openNextPerkDraft(state, rng);
 
   if (leveledUp) {
     sound.playLevelUp();
   }
 }
 
-export function selectPerkChoice(state: GameState, perkId: PerkId, sound: AudioSink): boolean {
+export function selectPerkChoice(
+  state: GameState,
+  perkId: PerkId,
+  sound: AudioSink,
+  rng: Rng = Math.random,
+): boolean {
   const player = state.player;
   if (!player.pendingPerkChoices.includes(perkId)) return false;
 
@@ -84,6 +94,6 @@ export function selectPerkChoice(state: GameState, perkId: PerkId, sound: AudioS
   state.perkModalOpen = false;
   sound.playPowerup();
 
-  openNextPerkDraft(state);
+  openNextPerkDraft(state, rng);
   return true;
 }

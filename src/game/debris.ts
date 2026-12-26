@@ -1,4 +1,4 @@
-import type { StepContext } from '../core/context';
+import type { Rng, StepContext } from '../core/context';
 import { randRange } from '../core/math';
 import type { CelestialBody, Vec2 } from '../simulation/body';
 import { computeGravitationalAccelerationInto } from '../simulation/physics';
@@ -29,6 +29,7 @@ export interface DebrisBurstOptions {
   maxRotSpeed?: number;
   colors?: readonly number[];
   minPieceRadius?: number;
+  rng?: Rng;
 }
 
 export function spawnDebrisBurst(options: DebrisBurstOptions): void {
@@ -46,6 +47,7 @@ export function spawnDebrisBurst(options: DebrisBurstOptions): void {
     maxRotSpeed = 4.5,
     colors = DEBRIS_COLORS,
     minPieceRadius = 2.5,
+    rng = Math.random,
   } = options;
 
   const count = Math.max(1, options.count);
@@ -57,8 +59,8 @@ export function spawnDebrisBurst(options: DebrisBurstOptions): void {
     const pieceValue = baseValue + (remainder > 0 ? 1 : 0);
     if (remainder > 0) remainder--;
 
-    const angle = (Math.PI * 2 * i) / count + randRange(-angleJitter * 0.5, angleJitter * 0.5);
-    const scatterSpeed = randRange(minSpeed, maxSpeed);
+    const angle = (Math.PI * 2 * i) / count + randRange(-angleJitter * 0.5, angleJitter * 0.5, rng);
+    const scatterSpeed = randRange(minSpeed, maxSpeed, rng);
     const color = colors[i % colors.length];
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
@@ -78,8 +80,8 @@ export function spawnDebrisBurst(options: DebrisBurstOptions): void {
       radius: pieceValue >= 8 ? 3.8 : pieceValue >= 4 ? Math.max(3.1, minPieceRadius) : minPieceRadius,
       age: 0,
       maxAge: 45,
-      rotation: randRange(0, Math.PI * 2),
-      rotSpeed: randRange(-maxRotSpeed * 0.5, maxRotSpeed * 0.5),
+      rotation: randRange(0, Math.PI * 2, rng),
+      rotSpeed: randRange(-maxRotSpeed * 0.5, maxRotSpeed * 0.5, rng),
       magnetized: false,
       color,
     });
@@ -96,6 +98,7 @@ export function spawnDebrisFromEnemy(
   debrisList: DebrisPiece[],
   nextId: () => string,
   valueMultiplier = 1,
+  rng: Rng = Math.random,
 ): void {
   spawnDebrisBurst({
     x: enemy.position.x,
@@ -111,6 +114,7 @@ export function spawnDebrisFromEnemy(
     maxSpeed: 80,
     angleJitter: 0.55,
     maxRotSpeed: 4.5,
+    rng,
   });
 }
 

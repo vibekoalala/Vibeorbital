@@ -3,11 +3,19 @@ import assert from 'node:assert/strict';
 
 import { NOOP_AUDIO } from '../src/core/audio';
 import { SeededRng } from '../src/core/rng';
+import { damageAsteroid } from '../src/game/asteroids';
+import { acceptContract } from '../src/game/contracts';
+import { debugSpawnEnemies } from '../src/game/debugTools';
+import { awardEnemyKillRewards } from '../src/game/enemyRewards';
 import {
   createGameState,
   dockAtNearestStation,
   onNewStarSystemSpawned,
+  stepGameWorld,
 } from '../src/game/gameWorld';
+import { executeHyperdriveJump } from '../src/game/hyperdrive';
+import { selectPerkChoice } from '../src/game/perks';
+import type { PlayerControlsState } from '../src/game/types';
 import {
   clearTrail,
   createTrailBuffer,
@@ -15,7 +23,8 @@ import {
   pushTrailPoint,
   type CelestialBody,
 } from '../src/simulation/body';
-import { minSegmentDistanceSq } from '../src/simulation/collisions';
+import { minSegmentDistanceSq, resolveCollisionsAndEscapes } from '../src/simulation/collisions';
+import { PHYSICS_TIME_SCALE } from '../src/simulation/constants';
 import {
   createGalaxy,
   DEFAULT_PHYSICS_CONFIG,
@@ -651,6 +660,195 @@ test('createGalaxy and createGameState (plus new system spawn & contract refill)
     prepareDock(worldA);
     prepareDock(worldB);
     assert.deepEqual(worldA.state, worldB.state);
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
+test('stepGameWorld full simulation loop is strictly deterministic over 1320 ticks with identical seed and inputs', () => {
+  const originalRandom = Math.random;
+  const FIXED_DT = 1 / 120;
+  const PHYS_DT = FIXED_DT * PHYSICS_TIME_SCALE;
+  const TICKS = 1320; // 11 seconds of gameplay: triggers wave spawn, random event, firing, asteroid combat, movement
+
+  const runSimulation = (seed: string) => {
+    const runRng = new SeededRng(seed);
+    const bodies = createGalaxy({
+      targetObjectCount: 70,
+      physics: DEFAULT_PHYSICS_CONFIG,
+      rng: runRng.fork('galaxy').next,
+    });
+    const state = createGameState(bodies, DEFAULT_PHYSICS_CONFIG, {
+      rng: runRng.fork('world').next,
+    });
+    // Pull first random event into the 11-second window so random events (rich asteroids / elite squad / solar storm) run too
+    state.nextEventTimer = 4.0;
+    const simRng = runRng.fork('sim');
+
+    let totalEffects = 0;
+    let totalShotsFired = 0;
+
+    for (let tick = 0; tick < TICKS; tick++) {
+      // Aim at nearest enemy or asteroid when present, otherwise sweep ahead of ship
+      const px = state.player.position.x;
+      const py = state.player.position.y;
+      let aimX = px + Math.cos(tick * 0.02) * 300;
+      let aimY = py + Math.sin(tick * 0.02) * 300;
+      let bestDistSq = 900 * 900;
+
+      for (let i = 0; i < state.enemies.length; i++) {
+        const e = state.enemies[i];
+        const dSq = (e.position.x - px) ** 2 + (e.position.y - py) ** 2;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          aimX = e.position.x;
+          aimY = e.position.y;
+        }
+      }
+      if (bestDistSq === 900 * 900) {
+        for (let i = 0; i < state.asteroids.length; i++) {
+          const a = state.asteroids[i];
+          const dSq = (a.position.x - px) ** 2 + (a.position.y - py) ** 2;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            aimX = a.position.x;
+            aimY = a.position.y;
+          }
+        }
+      }
+
+      const controls: PlayerControlsState = {
+        up: tick % 180 < 90,
+        down: false,
+        left: tick % 240 < 40,
+        right: tick % 240 >= 120 && tick % 240 < 160,
+        boost: tick % 300 < 30,
+        brake: false,
+        firing: tick % 24 < 12,
+        aimWorldX: aimX,
+        aimWorldY: aimY,
+      };
+
+      stepVelocityVerlet(bodies, PHYS_DT, DEFAULT_PHYSICS_CONFIG);
+      const colResult = resolveCollisionsAndEscapes(bodies, DEFAULT_PHYSICS_CONFIG);
+      const prevProjCount = state.projectiles.length;
+      const fx = stepGameWorld(
+        state,
+        controls,
+        bodies,
+        colResult.destroyedIds,
+        FIXED_DT,
+        PHYS_DT,
+        DEFAULT_PHYSICS_CONFIG,
+        NOOP_AUDIO,
+        simRng.next,
+      );
+      totalEffects += fx.length;
+      if (state.projectiles.length > prevProjCount) {
+        totalShotsFired += state.projectiles.length - prevProjCount;
+      }
+    }
+
+    return { bodies, state, simRngState: simRng.getState(), totalEffects, totalShotsFired };
+  };
+
+  try {
+    Math.random = () => {
+      throw new Error('Unexpected call to Math.random during seeded gameplay simulation');
+    };
+
+    const runA = runSimulation('vibeorbital-loop-seed-101');
+    const runB = runSimulation('vibeorbital-loop-seed-101');
+    const runC = runSimulation('vibeorbital-loop-seed-202');
+
+    // Verify meaningful gameplay actually happened
+    assert.ok(runA.state.waveCount >= 1, 'Expected at least one enemy wave to spawn');
+    assert.ok(runA.state.enemies.length > 0, 'Expected enemies present during simulation');
+    assert.ok(runA.totalShotsFired > 0, 'Expected player projectiles fired');
+    assert.ok(runA.state.player.survivalTimeSec > 10, 'Expected simulation survival clock to advance');
+
+    // Strict bit-for-bit equality across identical seeds
+    assert.equal(runA.simRngState, runB.simRngState);
+    assert.equal(runA.totalEffects, runB.totalEffects);
+    assert.equal(runA.totalShotsFired, runB.totalShotsFired);
+    assert.deepEqual(runA.bodies, runB.bodies);
+    assert.deepEqual(runA.state, runB.state);
+
+    // Distinct seed yields distinct end state
+    assert.notEqual(runA.simRngState, runC.simRngState);
+    assert.notDeepEqual(runA.state, runC.state);
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
+test('seeded gameplay actions (asteroid drops, elite splitter rewards, bounty contracts, perks, hyperdrive, debug spawn) never call Math.random', () => {
+  const originalRandom = Math.random;
+
+  const runActions = (seed: string) => {
+    const runRng = new SeededRng(seed);
+    const bodies = createGalaxy({
+      targetObjectCount: 60,
+      physics: DEFAULT_PHYSICS_CONFIG,
+      rng: runRng.fork('galaxy').next,
+    });
+    const state = createGameState(bodies, DEFAULT_PHYSICS_CONFIG, {
+      rng: runRng.fork('world').next,
+    });
+    const simRng = runRng.fork('sim');
+    const fx: ReturnType<typeof stepGameWorld> = [];
+
+    // 1. Debug-spawn elite enemies and force splitter kill rewards + XP perk draft
+    debugSpawnEnemies(state, bodies, 'dreadnought', 3, true, simRng.next);
+    state.enemies[0].eliteAffix = 'splitter';
+    state.enemies[0].hp = 0;
+    awardEnemyKillRewards(state, state.enemies[0], fx, NOOP_AUDIO, true, simRng.next);
+
+    // 2. Break several asteroids to exercise debris, iridium cargo & powerup drops
+    for (let i = 0; i < Math.min(8, state.asteroids.length); i++) {
+      damageAsteroid(state, state.asteroids[i], 999, fx, NOOP_AUDIO, true, simRng.next);
+    }
+
+    // 3. Pick perk if a draft opened
+    if (state.player.pendingPerkChoices.length > 0) {
+      selectPerkChoice(state, state.player.pendingPerkChoices[0], NOOP_AUDIO, simRng.next);
+    }
+
+    // 4. Accept a bounty contract (spawns bounty boss + escorts)
+    const bounty = state.stations.flatMap((s) => s.contracts).find((c) => c.type === 'bounty');
+    assert.ok(bounty, 'Expected a bounty contract to exist');
+    assert.equal(
+      acceptContract(state, bounty, bodies, DEFAULT_PHYSICS_CONFIG, NOOP_AUDIO, simRng.next),
+      true,
+    );
+
+    // 5. Execute a hyperdrive jump to a non-target-system station
+    state.player.debris += 100;
+    const jumpTarget = state.stations.find(
+      (s) => s.systemName && s.systemName !== bounty.targetSystemName,
+    );
+    assert.ok(jumpTarget, 'Expected a valid hyperdrive destination');
+    assert.equal(
+      executeHyperdriveJump(state, jumpTarget, fx, NOOP_AUDIO, simRng.next),
+      true,
+    );
+
+    return { state, simRngState: simRng.getState(), effectCount: fx.length };
+  };
+
+  try {
+    Math.random = () => {
+      throw new Error('Unexpected call to Math.random during seeded gameplay actions');
+    };
+
+    const a = runActions('actions-seed-7');
+    const b = runActions('actions-seed-7');
+    const c = runActions('actions-seed-8');
+
+    assert.equal(a.simRngState, b.simRngState);
+    assert.equal(a.effectCount, b.effectCount);
+    assert.deepEqual(a.state, b.state);
+    assert.notDeepEqual(a.state, c.state);
   } finally {
     Math.random = originalRandom;
   }

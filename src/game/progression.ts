@@ -1,5 +1,5 @@
 import type { AudioSink } from '../core/audio';
-import type { StepContext } from '../core/context';
+import type { Rng, StepContext } from '../core/context';
 import type { CelestialBody } from '../simulation/body';
 import type { PhysicsConfig } from '../simulation/physics';
 import { getMaxEnergy } from './catalog';
@@ -19,6 +19,7 @@ export function discoverSystem(
   x: number,
   y: number,
   sound: AudioSink,
+  rng: Rng = Math.random,
 ): boolean {
   if (!systemName || state.discoveredSystems.has(systemName)) return false;
   state.discoveredSystems.add(systemName);
@@ -31,7 +32,7 @@ export function discoverSystem(
   player.debris += 20;
   player.totalDebrisCollected += 20;
   player.score += 200;
-  grantPlayerXp(state, 45, sound);
+  grantPlayerXp(state, 45, sound, rng);
   pushAlert(state, `Système découvert : ${systemName} (+20 ◆)`, 'success', 4.5);
   pushFloatingText(state, x, y - 22, `★ ${systemName} +20 ◆`, '#80ed99', 1.8);
   sound.playDiscovery();
@@ -176,7 +177,7 @@ export function stepProgression(
     if (b.type === 'sun' && b.systemName && !state.discoveredSystems.has(b.systemName)) {
       const dist = Math.hypot(px - b.position.x, py - b.position.y);
       if (dist < 560) {
-        discoverSystem(state, b.systemName, px, py, ctx.audio);
+        discoverSystem(state, b.systemName, px, py, ctx.audio, ctx.rng);
       }
     }
 
@@ -209,7 +210,7 @@ export function stepProgression(
               PERK_BALANCE.slingshotDriveOverdriveDurationPerStack * slStacks,
             );
           }
-          grantPlayerXp(state, 35, ctx.audio);
+          grantPlayerXp(state, 35, ctx.audio, ctx.rng);
           ctx.effects.push({
             kind: 'slingshot',
             x: px,

@@ -1,4 +1,4 @@
-import type { StepContext } from '../core/context';
+import type { Rng, StepContext } from '../core/context';
 import { randRange } from '../core/math';
 import {
   getCargoCapacity,
@@ -18,11 +18,12 @@ export function spawnPowerup(
   vx: number,
   vy: number,
   kind?: PowerUpKind,
+  rng: Rng = Math.random,
 ): void {
   const chosen: PowerUpKind =
     kind ??
     (() => {
-      const r = Math.random();
+      const r = rng();
       if (r < 0.34) return 'repair';
       if (r < 0.62) return 'overdrive';
       if (r < 0.86) return 'shield_boost';
@@ -34,11 +35,11 @@ export function spawnPowerup(
     kind: chosen,
     position: { x, y },
     prevPosition: { x, y },
-    velocity: { x: vx + randRange(-24, 24), y: vy + randRange(-24, 24) },
+    velocity: { x: vx + randRange(-24, 24, rng), y: vy + randRange(-24, 24, rng) },
     radius: 7.5,
     age: 0,
     maxAge: 36,
-    phase: randRange(0, Math.PI * 2),
+    phase: randRange(0, Math.PI * 2, rng),
   });
 
   if (state.powerups.length > 28) {
@@ -46,18 +47,22 @@ export function spawnPowerup(
   }
 }
 
-export function maybeSpawnEnemyPowerup(state: GameState, enemy: Enemy): void {
+export function maybeSpawnEnemyPowerup(
+  state: GameState,
+  enemy: Enemy,
+  rng: Rng = Math.random,
+): void {
   if (enemy.type === 'boss') {
-    spawnPowerup(state, enemy.position.x - 10, enemy.position.y, enemy.velocity.x, enemy.velocity.y, 'repair');
-    spawnPowerup(state, enemy.position.x + 10, enemy.position.y, enemy.velocity.x, enemy.velocity.y, 'relic');
+    spawnPowerup(state, enemy.position.x - 10, enemy.position.y, enemy.velocity.x, enemy.velocity.y, 'repair', rng);
+    spawnPowerup(state, enemy.position.x + 10, enemy.position.y, enemy.velocity.x, enemy.velocity.y, 'relic', rng);
     return;
   }
-  if (enemy.type === 'dreadnought' && Math.random() < 0.55) {
-    spawnPowerup(state, enemy.position.x, enemy.position.y, enemy.velocity.x, enemy.velocity.y);
+  if (enemy.type === 'dreadnought' && rng() < 0.55) {
+    spawnPowerup(state, enemy.position.x, enemy.position.y, enemy.velocity.x, enemy.velocity.y, undefined, rng);
     return;
   }
-  if (enemy.type === 'gunship' && Math.random() < 0.22) {
-    spawnPowerup(state, enemy.position.x, enemy.position.y, enemy.velocity.x, enemy.velocity.y);
+  if (enemy.type === 'gunship' && rng() < 0.22) {
+    spawnPowerup(state, enemy.position.x, enemy.position.y, enemy.velocity.x, enemy.velocity.y, undefined, rng);
   }
 }
 

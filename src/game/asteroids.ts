@@ -97,6 +97,7 @@ export function spawnRichAsteroidNearPlayer(
   state: GameState,
   bodies: CelestialBody[],
   physics: PhysicsConfig,
+  rng: Rng = Math.random,
 ): void {
   if (state.asteroids.length >= MAX_ASTEROIDS + 8) return;
 
@@ -105,8 +106,8 @@ export function spawnRichAsteroidNearPlayer(
   let spawnY = player.position.y;
 
   for (let attempt = 0; attempt < 16; attempt++) {
-    const angle = Math.random() * Math.PI * 2;
-    const dist = randRange(420, 680);
+    const angle = rng() * Math.PI * 2;
+    const dist = randRange(420, 680, rng);
     const cx = player.position.x + Math.cos(angle) * dist;
     const cy = player.position.y + Math.sin(angle) * dist;
     let clear = true;
@@ -131,15 +132,15 @@ export function spawnRichAsteroidNearPlayer(
   computeGravitationalAccelerationInto(spawnX, spawnY, bodies, physics, gravityScratch);
   const gMag = Math.hypot(gravityScratch.x, gravityScratch.y);
   const driftScale = gMag > 1e-3 ? 16 / gMag : 0;
-  const vx = player.velocity.x - gravityScratch.y * driftScale + randRange(-26, 26);
-  const vy = player.velocity.y + gravityScratch.x * driftScale + randRange(-26, 26);
+  const vx = player.velocity.x - gravityScratch.y * driftScale + randRange(-26, 26, rng);
+  const vy = player.velocity.y + gravityScratch.x * driftScale + randRange(-26, 26, rng);
 
-  const radius = randRange(10.0, 15.0);
+  const radius = randRange(10.0, 15.0, rng);
   const hp = Math.round(9 + radius * 0.65);
-  const vCount = 7 + Math.floor(Math.random() * 3);
+  const vCount = 7 + Math.floor(rng() * 3);
   const vertices: number[] = [];
   for (let i = 0; i < vCount; i++) {
-    vertices.push(randRange(0.72, 1.18));
+    vertices.push(randRange(0.72, 1.18, rng));
   }
 
   state.asteroids.push({
@@ -150,8 +151,8 @@ export function spawnRichAsteroidNearPlayer(
     radius,
     hp,
     maxHp: hp,
-    rotation: randRange(0, Math.PI * 2),
-    rotSpeed: randRange(-0.9, 0.9),
+    rotation: randRange(0, Math.PI * 2, rng),
+    rotSpeed: randRange(-0.9, 0.9, rng),
     vertices,
     rich: true,
     debrisValue: Math.round(24 + radius * 1.6),
@@ -166,6 +167,7 @@ export function damageAsteroid(
   effects: VisualEffectEvent[],
   sound: AudioSink,
   emitHitEffect = true,
+  rng: Rng = Math.random,
 ): boolean {
   if (asteroid.hp <= 0) return false;
   asteroid.hp -= damage;
@@ -203,12 +205,13 @@ export function damageAsteroid(
     maxRotSpeed: 8,
     colors: [asteroid.rich ? 0x72efdd : 0xffd166],
     minPieceRadius: 3.0,
+    rng,
   });
 
   // Chance to drop bonus powerup or add Iridium cargo
   const bonusChance = asteroid.rich ? 0.45 : 0.18;
-  if (Math.random() < bonusChance) {
-    if (Math.random() < 0.58 && getCargoUsed(state.player) < getCargoCapacity(state.player)) {
+  if (rng() < bonusChance) {
+    if (rng() < 0.58 && getCargoUsed(state.player) < getCargoCapacity(state.player)) {
       state.player.cargo.iridium += 1;
       pushFloatingText(
         state,
@@ -225,12 +228,14 @@ export function damageAsteroid(
         asteroid.position.y,
         asteroid.velocity.x,
         asteroid.velocity.y,
+        undefined,
+        rng,
       );
     }
   }
 
   state.player.score += asteroid.rich ? 65 : 30;
-  grantPlayerXp(state, asteroid.rich ? 24 : 12, sound);
+  grantPlayerXp(state, asteroid.rich ? 24 : 12, sound, rng);
   effects.push({
     kind: 'asteroid_break',
     x: asteroid.position.x,

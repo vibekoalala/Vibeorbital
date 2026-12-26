@@ -24,6 +24,8 @@ export interface DebugModalCallbacks {
   onAddXp: (amount: number) => void;
   onToggleInvincible: () => void;
   onOpenBalance?: () => void;
+  /** Returns the current run seed string for read-only display in the panel. */
+  getRunSeed?: () => string;
   /** Called when the panel opens so the caller can supply fresh teleport targets. */
   getTeleportTargets: () => DebugTeleportTarget[];
 }
@@ -34,6 +36,7 @@ const ENEMY_TYPES = Object.keys(ENEMY_SPECS) as EnemyType[];
 export class DebugModalController {
   private readonly root: HTMLElement;
   private readonly callbacks: DebugModalCallbacks;
+  private readonly seedInput: HTMLInputElement;
   private readonly enemySelect: HTMLSelectElement;
   private readonly countInput: HTMLInputElement;
   private readonly eliteInput: HTMLInputElement;
@@ -52,6 +55,12 @@ export class DebugModalController {
     ).join('');
     this.root.innerHTML = `
       <div class="debug-header"><strong>🛠 DEBUG / TRICHE</strong><button type="button" data-act="close">✕</button></div>
+      <section>
+        <h4>Seed de run</h4>
+        <div class="debug-row">
+          <input data-role="seed" type="text" readonly class="debug-seed-input" aria-label="Seed de la run courante" />
+        </div>
+      </section>
       <section>
         <h4>Équilibrage</h4>
         <button type="button" data-act="balance">⚖ Laboratoire DPS / TTK (#balance)</button>
@@ -104,6 +113,7 @@ export class DebugModalController {
         </div>
       </section>
     `;
+    this.seedInput = queryRequired(this.root, '[data-role="seed"]');
     this.enemySelect = queryRequired(this.root, '[data-role="enemy"]');
     this.countInput = queryRequired(this.root, '[data-role="count"]');
     this.eliteInput = queryRequired(this.root, '[data-role="elite"]');
@@ -129,6 +139,7 @@ export class DebugModalController {
   }
 
   public show(): void {
+    this.seedInput.value = this.callbacks.getRunSeed?.() ?? '';
     this.targets = this.callbacks.getTeleportTargets();
     this.teleportSelect.innerHTML = this.targets
       .map((t, i) => `<option value="${i}">${t.label}</option>`)

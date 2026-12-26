@@ -79,7 +79,7 @@ export function stepPlayerDrones(
       });
       if (bestEnemy.hp <= 0) {
         bestEnemy.hp = 0;
-        awardEnemyKillRewards(state, bestEnemy, ctx.effects, ctx.audio);
+        awardEnemyKillRewards(state, bestEnemy, ctx.effects, ctx.audio, true, ctx.rng);
         enemyKilled = true;
       }
       continue;
@@ -101,7 +101,7 @@ export function stepPlayerDrones(
       d.fireCooldown = 0.65;
       d.lastShotTarget = { x: bestAst.position.x, y: bestAst.position.y };
       d.beamTimer = 0.11;
-      damageAsteroid(state, bestAst, droneDmg, ctx.effects, ctx.audio);
+      damageAsteroid(state, bestAst, droneDmg, ctx.effects, ctx.audio, true, ctx.rng);
     }
   }
 

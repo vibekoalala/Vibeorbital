@@ -451,10 +451,17 @@ export function stepEnemies(
                 e.position.y + Math.sin(a) * (e.radius + spawnCfg.bossMinionSpawnOffset),
                 e.velocity.x + Math.cos(a) * spawnCfg.bossMinionLaunchSpeed,
                 e.velocity.y + Math.sin(a) * spawnCfg.bossMinionLaunchSpeed,
+                null,
+                0,
+                0,
+                1,
+                ENEMY_BALANCE.aggro.defaultAlertRadius,
+                rng,
               ),
               state.difficulty,
               state.threatLevel,
               false,
+              rng,
             ),
           );
         }
@@ -548,7 +555,7 @@ export function stepEnemies(
       if (dx * dx + dy * dy <= minDist * minDist) {
         crashed = true;
         if (distToPlayer < combatCfg.crashDebrisDropMaxPlayerDist) {
-          spawnDebrisFromEnemy(e, state.debris, () => `db-${state.nextEntityId++}`);
+          spawnDebrisFromEnemy(e, state.debris, () => `db-${state.nextEntityId++}`, 1, rng);
         }
         effects.push({
           kind: 'enemy_explode',

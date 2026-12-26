@@ -85,3 +85,20 @@ export class SeededRng {
 export function createSeededRng(seed: number | string): Rng {
   return new SeededRng(seed).next;
 }
+
+/**
+ * Parses an optional URL/CLI seed string into a safe integer (when purely integer)
+ * or a trimmed string seed. Returns null when empty or missing.
+ */
+export function parseSeedParam(raw: string | null | undefined): number | string | null {
+  if (raw == null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^-?\d+$/.test(trimmed)) {
+    const asNum = Number(trimmed);
+    if (Number.isSafeInteger(asNum)) {
+      return asNum;
+    }
+  }
+  return trimmed;
+}

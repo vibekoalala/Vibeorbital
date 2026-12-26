@@ -11,7 +11,7 @@ import {
   lerp,
   randRange,
 } from '../src/core/math';
-import { normalizeSeed, SeededRng } from '../src/core/rng';
+import { normalizeSeed, parseSeedParam, SeededRng } from '../src/core/rng';
 import { createSeededRng } from './helpers/fixtures';
 
 test('math helpers clamp, lerp, randRange, hillRadius, isInBounds, and computeCircularOrbitState work as expected', () => {
@@ -165,4 +165,24 @@ test('SeededRng.fork produces deterministic, independent streams without mutatin
   // Parent state must remain untouched by forking and consuming children
   assert.equal(parentA.getState(), initialState);
   assert.equal(parentA.next(), parentB.next());
+});
+
+test('parseSeedParam parses integers, strings, whitespace, and missing values consistently with SeededRng', () => {
+  assert.equal(parseSeedParam(null), null);
+  assert.equal(parseSeedParam(undefined), null);
+  assert.equal(parseSeedParam(''), null);
+  assert.equal(parseSeedParam('   '), null);
+
+  assert.equal(parseSeedParam('42'), 42);
+  assert.equal(parseSeedParam('  42  '), 42);
+  assert.equal(parseSeedParam('-7'), -7);
+  assert.equal(parseSeedParam('vibe-run-alpha'), 'vibe-run-alpha');
+  assert.equal(parseSeedParam('  vibe-run-alpha  '), 'vibe-run-alpha');
+  assert.equal(parseSeedParam('3.14'), '3.14');
+  assert.equal(parseSeedParam('9999999999999999999999999'), '9999999999999999999999999');
+
+  // Round-trip: uint32 seed formatted as string parses back to identical SeededRng stream
+  const parsed = parseSeedParam('2849103841');
+  assert.equal(parsed, 2849103841);
+  assert.equal(new SeededRng(parsed!).next(), new SeededRng(2849103841).next());
 });

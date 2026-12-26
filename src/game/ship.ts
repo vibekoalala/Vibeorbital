@@ -1,4 +1,4 @@
-import type { StepContext } from '../core/context';
+import type { Rng, StepContext } from '../core/context';
 import { createTrailBuffer, type CelestialBody, type Vec2 } from '../simulation/body';
 import { computeGravitationalAccelerationInto, type PhysicsConfig } from '../simulation/physics';
 import { triggerEmpPulse } from './abilities';
@@ -233,7 +233,7 @@ export function applyDamageToPlayer(
   rawDamage: number,
   hitX: number,
   hitY: number,
-  ctx: Pick<StepContext, 'effects' | 'audio'>,
+  ctx: Pick<StepContext, 'effects' | 'audio'> & { rng?: Rng },
   options?: { shieldGating?: boolean },
 ): void {
   const player = state.player;

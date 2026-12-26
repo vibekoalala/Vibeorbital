@@ -1,4 +1,5 @@
 import type { AudioSink } from '../core/audio';
+import type { Rng } from '../core/context';
 import type { VisualEffectEvent } from '../core/effects';
 import { clearTrail } from '../simulation/body';
 import { isStationInContractTargetSystem } from './contracts';
@@ -122,6 +123,7 @@ export function executeHyperdriveJump(
   targetStation: Station,
   effects: VisualEffectEvent[],
   sound: AudioSink,
+  rng: Rng = Math.random,
 ): boolean {
   if (isStationInContractTargetSystem(targetStation, state.activeContract)) {
     pushAlert(
@@ -146,7 +148,7 @@ export function executeHyperdriveJump(
   state.player.dockedState = null;
   state.shopOpen = false;
 
-  const angle = Math.random() * Math.PI * 2;
+  const angle = rng() * Math.PI * 2;
   const destX = targetStation.position.x + Math.cos(angle) * 110;
   const destY = targetStation.position.y + Math.sin(angle) * 110;
   state.player.prevPosition.x = destX;
@@ -157,7 +159,7 @@ export function executeHyperdriveJump(
   state.player.velocity.y = targetStation.velocity.y;
   clearTrail(state.player.trail);
   targetStation.discovered = true;
-  discoverSystem(state, targetStation.systemName, destX, destY, sound);
+  discoverSystem(state, targetStation.systemName, destX, destY, sound, rng);
 
   effects.push(
     {

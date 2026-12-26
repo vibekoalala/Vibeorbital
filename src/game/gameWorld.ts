@@ -189,6 +189,7 @@ export function stepGameWorld(
   physDt: number,
   physics: PhysicsConfig,
   sound: AudioSink,
+  rng: Rng = Math.random,
 ): VisualEffectEvent[] {
   const effects: VisualEffectEvent[] = [];
 
@@ -200,11 +201,11 @@ export function stepGameWorld(
   if (!state.player.gameOver && !state.player.dockedStationId) {
     state.nextEventTimer -= dt;
     if (state.nextEventTimer <= 0) {
-      state.nextEventTimer = 38 + Math.random() * 14;
-      const roll = Math.floor(Math.random() * 3);
+      state.nextEventTimer = 38 + rng() * 14;
+      const roll = Math.floor(rng() * 3);
       if (roll === 0) {
         for (let i = 0; i < 4; i++) {
-          spawnRichAsteroidNearPlayer(state, bodies, physics);
+          spawnRichAsteroidNearPlayer(state, bodies, physics, rng);
         }
         pushAlert(
           state,
@@ -213,7 +214,7 @@ export function stepGameWorld(
           5.0,
         );
       } else if (roll === 1) {
-        spawnElitePursuerSquad(state, bodies, 2);
+        spawnElitePursuerSquad(state, bodies, 2, rng);
       } else {
         state.solarStormTimer = 15;
         pushAlert(
@@ -226,7 +227,7 @@ export function stepGameWorld(
     }
   }
 
-  const ctx = createStepContext(physics, sound, effects);
+  const ctx = createStepContext(physics, sound, effects, rng);
 
   stepStations(state.stations, bodies, physDt, physics, destroyedBodyIds, effects);
   stepWormholes(state, bodies, physDt, ctx);
@@ -234,8 +235,8 @@ export function stepGameWorld(
   stepPlayerShip(state, controls, bodies, state.stations, dt, physDt, ctx);
   tryFirePlayerWeapon(state, controls.firing, ctx);
   stepPlayerDrones(state, dt, ctx);
-  stepLazyGuardianSpawning(state, bodies, physics);
-  stepEnemySpawner(state, bodies, dt);
+  stepLazyGuardianSpawning(state, bodies, physics, rng);
+  stepEnemySpawner(state, bodies, dt, rng);
   stepEnemies(state, bodies, dt, physDt, ctx);
   stepProjectiles(state, bodies, physDt, ctx);
   stepPowerups(state, dt, physDt, ctx);
@@ -310,7 +311,7 @@ export function dockAtNearestStation(
 
   const st = status.station;
   st.discovered = true;
-  discoverSystem(state, st.systemName, st.position.x, st.position.y, sound);
+  discoverSystem(state, st.systemName, st.position.x, st.position.y, sound, rng);
   if (st.contracts.length === 0) {
     st.contracts = generateContractsForStation(
       st,
@@ -364,7 +365,7 @@ export function dockAtNearestStation(
   pushAlert(state, `Arrimé à ${st.name} — Coque & énergie restaurées`, 'success', 3.0);
 
   if (state.activeContract?.type === 'delivery' && state.activeContract.targetStationId === st.id) {
-    completeActiveContract(state, sound);
+    completeActiveContract(state, sound, rng);
   }
 
   return true;

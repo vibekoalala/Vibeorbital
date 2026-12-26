@@ -375,6 +375,7 @@ export function acceptContract(
   bodies: CelestialBody[],
   physics: PhysicsConfig,
   sound: AudioSink,
+  rng: Rng = Math.random,
 ): boolean {
   if (state.activeContract) {
     pushAlert(state, 'Terminez ou abandonnez d’abord votre contrat actif.', 'warning', 3.5);
@@ -397,6 +398,7 @@ export function acceptContract(
       () => `en-${state.nextEntityId++}`,
       state.difficulty,
       state.threatLevel,
+      rng,
     );
     copy.targetEnemyId = boss.id;
   }
@@ -413,7 +415,11 @@ export function acceptContract(
   return true;
 }
 
-export function completeActiveContract(state: GameState, sound: AudioSink): void {
+export function completeActiveContract(
+  state: GameState,
+  sound: AudioSink,
+  rng: Rng = Math.random,
+): void {
   const contract = state.activeContract;
   if (!contract || contract.completed) return;
 
@@ -437,7 +443,7 @@ export function completeActiveContract(state: GameState, sound: AudioSink): void
     2.0,
   );
   sound.playContractComplete();
-  grantPlayerXp(state, 90, sound);
+  grantPlayerXp(state, 90, sound, rng);
   state.activeContract = null;
 }
 
@@ -458,7 +464,7 @@ export function stepContracts(
   state: GameState,
   bodies: CelestialBody[],
   dt: number,
-  ctx: Pick<StepContext, 'audio'>,
+  ctx: Pick<StepContext, 'audio'> & { rng?: Rng },
 ): void {
   const sound = ctx.audio;
   const c = state.activeContract;
@@ -468,7 +474,7 @@ export function stepContracts(
     const alive = state.enemies.some((e) => e.id === c.targetEnemyId && e.hp > 0);
     if (!alive) {
       if (c.targetDefeated) {
-        completeActiveContract(state, sound);
+        completeActiveContract(state, sound, ctx.rng);
       } else {
         pushAlert(
           state,
@@ -490,7 +496,7 @@ export function stepContracts(
       return;
     }
     if (state.player.dockedStationId === c.targetStationId) {
-      completeActiveContract(state, sound);
+      completeActiveContract(state, sound, ctx.rng);
     }
     return;
   }
@@ -511,7 +517,7 @@ export function stepContracts(
     if (dist <= scanR) {
       c.scanProgress = Math.min(c.scanRequired, c.scanProgress + dt);
       if (c.scanProgress >= c.scanRequired) {
-        completeActiveContract(state, sound);
+        completeActiveContract(state, sound, ctx.rng);
       }
     }
   }

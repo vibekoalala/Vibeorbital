@@ -1,4 +1,4 @@
-import type { StepContext } from '../core/context';
+import type { Rng, StepContext } from '../core/context';
 import type { CelestialBody } from '../simulation/body';
 import {
   getDamageMultiplier,
@@ -36,7 +36,7 @@ export interface EmpPulseOptions {
 export function triggerEmpPulse(
   state: GameState,
   options: EmpPulseOptions,
-  ctx: Pick<StepContext, 'effects' | 'audio'>,
+  ctx: Pick<StepContext, 'effects' | 'audio'> & { rng?: Rng },
 ): void {
   const {
     originX,
@@ -101,7 +101,7 @@ export function triggerEmpPulse(
       e.hp -= damage;
       if (e.hp <= 0) {
         e.hp = 0;
-        awardEnemyKillRewards(state, e, ctx.effects, ctx.audio);
+        awardEnemyKillRewards(state, e, ctx.effects, ctx.audio, true, ctx.rng);
       }
     }
   }
@@ -137,7 +137,7 @@ export function tryTriggerWarpDash(
   aimWorldX: number,
   aimWorldY: number,
   bodies: CelestialBody[],
-  ctx: Pick<StepContext, 'effects' | 'audio'>,
+  ctx: Pick<StepContext, 'effects' | 'audio'> & { rng?: Rng },
 ): boolean {
   const player = state.player;
   if (player.gameOver || player.dockedStationId || player.warpCooldown > 0) return false;
@@ -238,7 +238,7 @@ export function tryTriggerWarpDash(
 
 export function tryTriggerEmpNova(
   state: GameState,
-  ctx: Pick<StepContext, 'effects' | 'audio'>,
+  ctx: Pick<StepContext, 'effects' | 'audio'> & { rng?: Rng },
 ): boolean {
   const player = state.player;
   if (player.gameOver || player.dockedStationId || player.empCooldown > 0) return false;

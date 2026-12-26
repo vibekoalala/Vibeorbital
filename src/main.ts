@@ -9,7 +9,9 @@ import {
   type MusicMode,
 } from './audio/musicEngine';
 import { SoundEngine } from './audio/soundEngine';
+import type { Rng } from './core/context';
 import type { VisualEffectEvent } from './core/effects';
+import { parseSeedParam, SeededRng } from './core/rng';
 import { tryTriggerEmpNova, tryTriggerWarpDash } from './game/abilities';
 import {
   getEmpStats,
@@ -103,8 +105,12 @@ const RESPAWN_DELAY_SECONDS = 4.0;
 const HUD_STATS_INTERVAL_SEC = 0.2;
 const PERF_OVERLAY_INTERVAL_SEC = 0.2;
 
-function rollNextSystemMargin(): number {
-  return 8 + Math.floor(Math.random() * 4);
+function rollNextSystemMargin(rng: Rng = Math.random): number {
+  return 8 + Math.floor(rng() * 4);
+}
+
+function generateRunSeed(): number {
+  return (Math.random() * 0x1_0000_0000) >>> 0;
 }
 
 async function main(): Promise<void> {
@@ -145,13 +151,18 @@ async function main(): Promise<void> {
   let inHomeScreen = true;
 
   // Simulation & Game state
+  const urlSeed = parseSeedParam(new URLSearchParams(window.location.search).get('seed'));
+  let currentRunSeed: number | string = urlSeed ?? generateRunSeed();
+  let runRng = new SeededRng(currentRunSeed);
+  let worldRng = runRng.fork('world');
+  let simRng = runRng.fork('sim');
   let bodies: CelestialBody[] = [];
   let gameState: GameState;
   let simTime = 0;
   let accumulator = 0;
   let stepCounter = 0;
   let respawnTimer = 0;
-  let plannedNextSystemSize = rollNextSystemMargin();
+  let plannedNextSystemSize = rollNextSystemMargin(worldRng.next);
   let hudStatsElapsed = 0;
   let perfOverlayElapsed = 0;
   let cachedPrediction: TrajectoryPrediction | null = null;
@@ -227,7 +238,7 @@ async function main(): Promise<void> {
     }
 
     const fx: ReturnType<typeof stepGameWorld> = [];
-    if (dockAtNearestStation(gameState, bodies, fx, sound)) {
+    if (dockAtNearestStation(gameState, bodies, fx, sound, simRng.next)) {
       renderer.addEffects(fx);
       input.clearAllInputs();
       shopModal.sync(gameState, bodies);
@@ -273,7 +284,7 @@ async function main(): Promise<void> {
   }
 
   function handleAcceptContract(contract: Contract): void {
-    acceptContract(gameState, contract, bodies, physicsConfig, sound);
+    acceptContract(gameState, contract, bodies, physicsConfig, sound, simRng.next);
     shopModal.sync(gameState);
     hud.updateGameHud(gameState, bodies);
   }
@@ -286,7 +297,7 @@ async function main(): Promise<void> {
 
   function handleHyperdriveJump(targetStation: Station): void {
     const fx: ReturnType<typeof stepGameWorld> = [];
-    if (executeHyperdriveJump(gameState, targetStation, fx, sound)) {
+    if (executeHyperdriveJump(gameState, targetStation, fx, sound, simRng.next)) {
       if (paused) {
         paused = false;
         hud.setPaused(false);
@@ -306,7 +317,7 @@ async function main(): Promise<void> {
   }
 
   function handlePickPerk(id: PerkId): void {
-    if (selectPerkChoice(gameState, id, sound)) {
+    if (selectPerkChoice(gameState, id, sound, simRng.next)) {
       if (!gameState.perkModalOpen && paused) {
         paused = false;
         hud.setPaused(false);
@@ -362,7 +373,13 @@ async function main(): Promise<void> {
     }
     const aim = camera.getAimWorldPos(app.screen.width, app.screen.height);
     const fx: VisualEffectEvent[] = [];
-    if (tryTriggerWarpDash(gameState, aim.x, aim.y, bodies, { effects: fx, audio: sound })) {
+    if (
+      tryTriggerWarpDash(gameState, aim.x, aim.y, bodies, {
+        effects: fx,
+        audio: sound,
+        rng: simRng.next,
+      })
+    ) {
       renderer.addEffects(fx);
     }
   }
@@ -372,7 +389,7 @@ async function main(): Promise<void> {
       return;
     }
     const fx: VisualEffectEvent[] = [];
-    if (tryTriggerEmpNova(gameState, { effects: fx, audio: sound })) {
+    if (tryTriggerEmpNova(gameState, { effects: fx, audio: sound, rng: simRng.next })) {
       renderer.addEffects(fx);
     }
   }
@@ -384,9 +401,16 @@ async function main(): Promise<void> {
     paused = false;
     hud.setPaused(false);
 
+    currentRunSeed = urlSeed ?? generateRunSeed();
+    runRng = new SeededRng(currentRunSeed);
+    const galaxyRng = runRng.fork('galaxy');
+    worldRng = runRng.fork('world');
+    simRng = runRng.fork('sim');
+
     bodies = createGalaxy({
       targetObjectCount: DEFAULT_TARGET_OBJECT_COUNT,
       physics: physicsConfig,
+      rng: galaxyRng.next,
     });
 
     for (let i = 0; i < bodies.length; i++) {
@@ -400,13 +424,14 @@ async function main(): Promise<void> {
       shipSkin: metaProfile.selectedSkin,
       difficulty: metaProfile.selectedDifficulty,
       bonuses,
+      rng: worldRng.next,
     });
 
     simTime = 0;
     accumulator = 0;
     stepCounter = 0;
     respawnTimer = 0;
-    plannedNextSystemSize = rollNextSystemMargin();
+    plannedNextSystemSize = rollNextSystemMargin(worldRng.next);
     cachedPrediction = null;
     hudStatsElapsed = 0;
     isNewRecordThisRun = false;
@@ -573,13 +598,14 @@ async function main(): Promise<void> {
   });
 
   debugModal = new DebugModalController({
+    getRunSeed: () => String(currentRunSeed),
     onOpenBalance: () => {
       input.clearAllInputs();
       balanceModal.toggle();
     },
     onDockNearest: () => {
       const fx: VisualEffectEvent[] = [];
-      if (debugDockNearest(gameState, bodies, fx, sound)) {
+      if (debugDockNearest(gameState, bodies, fx, sound, simRng.next)) {
         renderer.addEffects(fx);
         input.clearAllInputs();
         camera.snapToShip(gameState.player.position);
@@ -599,7 +625,7 @@ async function main(): Promise<void> {
       pushAlert(gameState, `Debug : +${n} ✦ (total ${metaProfile.quantumShards})`, 'info', 2.5);
     },
     onSpawnEnemies: (type, count, elite) => {
-      const n = debugSpawnEnemies(gameState, bodies, type, count, elite);
+      const n = debugSpawnEnemies(gameState, bodies, type, count, elite, simRng.next);
       pushAlert(gameState, `Debug : ${n} ennemi(s) créé(s)`, 'warning', 2.0);
     },
     onClearEnemies: () => {
@@ -627,7 +653,7 @@ async function main(): Promise<void> {
       debugRefresh();
     },
     onAddXp: (n) => {
-      debugAddXp(gameState, n, sound);
+      debugAddXp(gameState, n, sound, simRng.next);
       debugRefresh();
     },
     onToggleInvincible: handleToggleInvincible,
@@ -864,6 +890,7 @@ async function main(): Promise<void> {
             physDt,
             physicsConfig,
             sound,
+            simRng.next,
           );
           if (gameFx.length > 0) {
             renderer.addEffects(gameFx);
@@ -880,16 +907,22 @@ async function main(): Promise<void> {
         if (deficit >= plannedNextSystemSize) {
           respawnTimer += FIXED_DT;
           if (respawnTimer >= RESPAWN_DELAY_SECONDS) {
-            const spawned = spawnNewStarSystem(bodies, physicsConfig, simTime);
+            const spawned = spawnNewStarSystem(bodies, physicsConfig, simTime, worldRng.next);
             for (let i = 0; i < spawned.spawnedBodies.length; i++) {
               const sb = spawned.spawnedBodies[i];
               pushTrailPoint(sb.trail, sb.position.x, sb.position.y);
             }
-            onNewStarSystemSpawned(gameState, spawned.spawnedBodies, bodies, physicsConfig);
+            onNewStarSystemSpawned(
+              gameState,
+              spawned.spawnedBodies,
+              bodies,
+              physicsConfig,
+              worldRng.next,
+            );
             renderer.syncBodies(bodies);
             renderer.addEffects([spawned.event]);
             respawnTimer = 0;
-            plannedNextSystemSize = rollNextSystemMargin();
+            plannedNextSystemSize = rollNextSystemMargin(worldRng.next);
           }
         } else {
           respawnTimer = 0;
